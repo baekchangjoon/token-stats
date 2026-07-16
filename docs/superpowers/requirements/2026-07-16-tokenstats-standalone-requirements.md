@@ -32,6 +32,39 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
     When `token-stats --ledger <F> --runs <D> --endpoints <F> --sut <D> --out <F>`를
     실행하면, Then 종료코드 0으로 리포트가 생성된다.
 - 검증 레벨: E2E black-box
+- 원자성 비고: 이 REQ는 두 도구를 하나로 묶는다(REQ-003/004는 도구별로 분리). **의도된
+  예외**다 — 경로 인자화는 두 도구가 **같은 계약을 공유**하는 단일 행위인 반면, 골든
+  재현은 도구마다 데이터셋·골든 파일·판정이 달라 별개 행위이기 때문이다.
+
+#### REQ-026 — 프로파일을 파일 경로로도 지정할 수 있다
+- 유형: Functional
+- 우선순위: Should
+- 설명: `--profile NAME|FILE` — 내장 프로파일 이름(`rv3`, `session1`)뿐 아니라 임의
+  TOML 파일 경로를 받는다. 새 데이터셋 지원 비용을 "코드 수정"에서 "TOML 1개"로
+  내리는 것이 독립화의 실질이므로(design spec §9), 사용자가 자기 TOML을 넣을 수
+  있어야 한다.
+- 수용기준:
+  - Given 저장소 밖에 놓인 사용자 작성 프로파일 TOML,
+    When `stage-stats --profile <그 파일 경로>`를 실행하면,
+    Then 종료코드 0이고 그 프로파일의 셀 선언대로 렌더된다.
+  - Given 존재하지 않는 프로파일 이름,
+    When `--profile <오타>`를 실행하면,
+    Then 종료코드 2 + 사용 가능한 내장 프로파일 목록이 안내된다.
+- 검증 레벨: E2E black-box
+
+#### REQ-027 — --reps가 프로파일 기본 rep을 덮어쓴다
+- 유형: Functional
+- 우선순위: Should
+- 설명: 프로파일이 `default_reps`를 주고 `--reps`가 그것을 덮어쓴다. 두 CLI 공통 규약.
+- 수용기준:
+  - Given `default_reps = [41, 42, 43]`인 `--profile rv3`,
+    When `stage-stats --reps 41`만 지정해 실행하면,
+    Then rep 41만 집계되고(리포트가 "1회차 단일 측정" 취지로 표기), 42·43은 포함되지
+    않는다.
+  - Given `--profile session1`,
+    When `token-stats --reps 1 2`를 실행하면,
+    Then rep 1·2만 집계된다.
+- 검증 레벨: E2E black-box
 
 #### REQ-002 — stage-stats는 원장을 요구하지 않는다
 - 유형: Functional
@@ -49,19 +82,37 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 
 ### 그룹 B — 행위 보존 게이트 (HANDOFF §4)
 
+#### 용어 — "표 수치 순서열" (REQ-003/004의 P3 판정 기준)
+
+리포트에서 다음을 추출한 **순서 있는 목록**:
+1. `|`로 시작하는 줄(마크다운 표 행)과 코드펜스 내 `α(실측) = …` 줄만 대상으로 한다.
+2. 그 안의 수치 토큰(`$X.XX`, `N%`, `N.NK`, `N.NM`, `α=X.XX`, `r=X.XX`, 정수)을 순서대로.
+
+**산문 줄의 숫자는 제외한다.** P3이 제거하는 정적 산문에는 숫자가 들어 있어("83%"),
+전체 텍스트 기준으로 비교하면 의도된 변경이 회귀로 오탐된다. 표 행에는 도구가 계산한
+값만 살기 때문에 이 한정이 게이트의 의도("계산 결과가 안 바뀌었다")를 정확히 포착한다.
+
+**골든 파일은 P3에서도 교체하지 않는다** — 산문 있는 P0 골든과 산문 없는 P3 출력을 위
+방식으로 비교해 일치하는 것이 "수치는 그대로, 산문만 빠졌다"의 가장 강한 증명이다.
+
 #### REQ-003 — stage-stats가 rv3 기준선을 재현한다
 - 유형: Functional
 - 우선순위: Must
 - 설명: rv3 데이터(rep 41/42/43)로 실행한 출력이 시딩 커밋본 `results/stage-stats.md`와
-  동등해야 한다. P1까지는 byte-identical, P3(정적 산문 제거) 이후에는 수치 동일.
+  동등해야 한다. P1까지는 byte-identical, P3(정적 산문 제거) 이후에는 표 수치 순서열 동일.
 - 수용기준:
-  - Given rv3 데이터와 `--profile rv3 --reps 41 42 43`,
-    When `stage-stats`를 실행하면,
-    Then P1 시점 출력은 골든 `tests/golden/stage-stats.rv3.md`와 **byte-identical**이다.
-  - Given 동일 조건,
-    When P3 이후 실행하면,
-    Then 출력의 **수치 토큰 순서열**(REQ-011 정의)이 골든의 그것과 완전히 일치한다.
+  - **(P0)** Given rv3 데이터,
+    When **`python3.12 tools/stage_stats.py 41 42 43`**(현행 진입점)을 실행하면,
+    Then 출력이 골든 `tests/golden/stage-stats.rv3.md`와 **byte-identical**이다.
+  - **(P1~P2)** Given rv3 데이터,
+    When `stage-stats --profile rv3 --reps 41 42 43`(신규 CLI)을 실행하면,
+    Then 출력이 **같은 골든**과 여전히 **byte-identical**이다.
+  - **(P3 이후)** Given 동일 조건,
+    When 실행하면,
+    Then 출력의 **표 수치 순서열**(위 용어 정의)이 골든의 그것과 완전히 일치한다.
 - 검증 레벨: E2E black-box
+- 비고: P0 AC는 CLI가 없는 시점에도 성립하도록 현행 진입점을 쓴다. 골든 파일과 비교
+  로직은 세 AC가 공유한다.
 
 #### REQ-004 — token-stats가 세션1 기준선을 재현한다
 - 유형: Functional
@@ -69,13 +120,20 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 - 설명: 세션1 데이터(`results/prior-e44fa24/`)로 실행한 출력이 시딩 커밋본
   `results/token-stats.md`와 동등해야 한다.
 - 수용기준:
-  - Given 세션1 데이터와 `--profile session1`,
-    When `token-stats`를 실행하면,
-    Then P1 시점 출력은 골든 `tests/golden/token-stats.session1.md`와 **byte-identical**이다.
-  - Given 동일 조건,
-    When P3 이후 실행하면,
-    Then 출력의 수치 토큰 순서열이 골든의 그것과 완전히 일치한다.
+  - **(P0)** Given 세션1 데이터를 `results/` 자리에 놓은 루트,
+    When **`python3.12 tools/token_stats.py`**(현행 진입점)을 실행하면,
+    Then 출력이 골든 `tests/golden/token-stats.session1.md`와 **byte-identical**이다.
+  - **(P1~P2)** Given 세션1 데이터,
+    When `token-stats --profile session1 --ledger … --runs …`을 실행하면,
+    Then 출력이 **같은 골든**과 여전히 **byte-identical**이다.
+  - **(P3 이후)** Given 동일 조건,
+    When 실행하면,
+    Then 출력의 표 수치 순서열이 골든의 그것과 완전히 일치한다.
 - 검증 레벨: E2E black-box
+- 비고: 이 골든은 **kn_estimator↔`core.endpoints` 어댑터의 양성 경로**도 함께 검증한다
+  (세션1 데이터는 뷰 C가 실제로 렌더되므로 `build_slices`가 성공 호출된다). REQ-013은
+  부재 경로만 다루므로, 어댑터 검증은 **REQ-004(존재 경로) + REQ-013(부재 경로)** 쌍으로
+  완성된다 (리뷰 I6 반영).
 
 #### REQ-005 — token-stats가 rv3 데이터에서 죽지 않는다
 - 유형: Functional
@@ -113,14 +171,34 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
   6/10 셀 — 마커부재=정상 판정 제어)는 서로 다른 술어다. 하나에서 파생시키면 골든의
   `prebundled/opus` step2b 증거값 144가 무너진다.
 - 수용기준:
-  - Given `--profile rv3`,
+  - **(E2E)** Given `--profile rv3`,
     When `stage-stats`를 실행하면,
     Then `prebundled/opus` 대사 표의 step2b 증거값이 **144**이고 판정이
     "△ 프리번들 수행(정상)"이다.
-  - Given 동일 조건,
-    When 렌더된 `flat+template/opus` 셀을 보면,
-    Then `template_like`는 적용(VTC 카운팅)되지만 `pack_based` 판정은 적용되지 않는다.
-- 검증 레벨: E2E black-box
+  - **(unit)** Given `rv3.toml`을 병합한 셀 설정,
+    When 10개 셀의 `(template_like, pack_based)` 쌍을 읽으면,
+    Then 정확히 다음과 같다 — `flat`/`flat_sonnet`=(False, False),
+    `flat_template`/`flat_template_sonnet`=(**True, False**),
+    `prebundled*`/`graph_rag*`/`ctx_clear*`=(True, True).
+- 검증 레벨: E2E black-box **+ unit** (아래 사유로 E2E 단독으로는 불충분)
+
+> **골든의 탐지력이 비대칭이다 — 유닛 테스트가 반드시 필요하다** (리뷰 I1 지적, 실측 확인).
+>
+> `pack_based`는 코드상 `if not mk and ev and pack_based and st in analysis_stages`,
+> 즉 **마커가 0인 단계에서만** 판정에 영향을 준다. 실측:
+>
+> | 셀 | rep41의 단계별 마커 | mk==0 단계 |
+> |---|---|---|
+> | `prebundled` | `[1, 0, 0, 0, 0, 0, 8, 8]` | 5개 → pack_based 분기 발동 |
+> | `flat_template` | `[1, 1, 8, 8, 8, 7, 8, 8]` | **0개** → 분기 자체가 안 탐 |
+>
+> 귀결: `pack_based`를 **넓게** 잘못 구현해(flat_template 포함) 놓아도
+> `flat_template` 셀의 출력은 **byte-identical로 동일**하다 — 골든이 못 잡는다.
+> (반대로 **좁게** 잘못 구현하면 prebundled의 판정이 바뀌어 골든이 잡는다.)
+>
+> 따라서 두 술어의 독립성은 **프로파일 병합 결과를 코드에서 직접 단언하는 유닛
+> 테스트**로 지킨다. 설계 §3.3이 "P1 게이트의 급소"라 부른 지점을 골든에만 맡기면
+> 무방비다.
 
 #### REQ-008 — 프로파일 없이도 동작하되 보류 사실을 밝힌다
 - 유형: Functional
@@ -132,17 +210,32 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
   - Given rv3 데이터, `--profile` 미지정,
     When `stage-stats`를 실행하면,
     Then 종료코드 0이고, 존재하는 셀만 렌더되며, 보류된 판정 목록이 출력에 명시된다.
+  - Given rv3 데이터, `--profile` 미지정,
+    When **`token-stats`**를 실행하면,
+    Then 종료코드 0이고, 원장의 `role`/`unit`에서 추론 가능한 뷰만 렌더되며, 추론 실패로
+    생략된 뷰는 사유와 함께 보고된다(REQ-010).
 - 검증 레벨: E2E black-box
 
 #### REQ-009 — 프로파일과 데이터가 어긋나면 정직하게 실패한다
 - 유형: Functional
 - 우선순위: Must
-- 설명: 선택된 run이 0건이면 리포트를 만들지 않고 진단과 함께 종료한다.
+- 설명: 선택된 run이 0건이면 리포트를 만들지 않고 진단과 함께 종료한다. 진단은
+  **run_id 수준**으로 낸다 — rv3와 세션1의 **arm 집합은 겹치므로**(교집합
+  `{flat, flat_template}` 2건, 실측 확인) "arm 교집합 0"은 거짓 진단이다. 0인 것은
+  run_id 수준이다(기대 `flat-n8-r1..r3` vs 실재 `flat-n8-r41..r43`).
 - 수용기준:
   - Given rv3 데이터에 `--profile session1`을 강제,
     When `token-stats`를 실행하면,
-    Then 종료코드 **2**이고, 리포트 파일이 생성되지 않으며, 진단에 원장의 실제 arm 집합과
-    프로파일이 기대한 arm 집합, 그 교집합이 0건임이 포함된다.
+    Then 종료코드 **2**이고, 리포트 파일이 생성되지 않으며, 진단에 (a) 프로파일이 기대한
+    run_id 목록, (b) `runs/`에 실재하는 run_id 표본, (c) 그 **교집합이 0건**임,
+    (d) rep 대역 불일치 힌트가 포함된다.
+  - Given 동일 조건,
+    When 진단 문구를 검사하면,
+    Then "arm 교집합이 0"이라는 취지의 **거짓 문구가 없다**.
+  - Given rv3 데이터에 `--profile session1`을 강제,
+    When **`stage-stats`**를 실행하면,
+    Then 종료코드 **2** + 동등한 run_id 수준 진단이 나온다 (종료코드 규약은 두 CLI
+    공통이다 — design spec §5).
 - 검증 레벨: E2E black-box
 
 ---
@@ -155,21 +248,35 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 - 설명: 데이터 부족으로 뷰를 건너뛰면 반드시 사유를 리포트 본문과 stderr 양쪽에 남긴다.
   이 도구의 존재 이유가 "조용한 생략 탐지"이므로 도구 자신이 그 죄를 지어서는 안 된다.
 - 수용기준:
-  - Given rv3 데이터(per_endpoint arm 부재)와 `--profile rv3`,
+  - **(P2)** Given rv3 데이터(per_endpoint arm 부재)와 `--profile rv3`,
     When `token-stats`를 실행하면,
-    Then 종료코드 0이고, 뷰 C·D가 생략되며, 각 생략 사유가 리포트 본문과 stderr에
-    모두 나타나고, `stats.json`에 `rendered: false` + `skipped_reason`이 기록된다.
+    Then 종료코드 0이고, 뷰 C·D가 생략되며, 각 생략 사유가 **리포트 본문과 stderr에
+    모두** 나타난다.
 - 검증 레벨: E2E black-box
+- 비고: `stats.json`의 `rendered: false` + `skipped_reason` 기록은 **REQ-016(P3)**이
+  단언한다. P2 시점엔 `stats.json` 자체가 없으므로 여기서 요구하지 않는다 (리뷰 C2 —
+  의존 역전 지적 반영).
 
 #### REQ-011 — 종료코드 규약을 따른다
 - 유형: Non-functional
 - 우선순위: Must
-- 설명: 0 = 요청한 뷰 전부 산출 또는 일부 생략(사유 명시); 2 = 선택 run 0건 또는 입력
-  경로 부재·손상.
+- 설명: 종료코드 전체 규약을 하나의 매트릭스로 고정한다.
+
+  | 상황 | 종료코드 | 단언 위치 |
+  |---|---|---|
+  | 요청한 뷰 전부 산출 | 0 | REQ-003, REQ-004 |
+  | 일부 뷰 생략 (사유 명시) | 0 | REQ-005, REQ-010 |
+  | 선택된 run 0건 | 2 | REQ-009 |
+  | 입력 경로 부재·손상 | 2 | 이 REQ |
+
 - 수용기준:
   - Given 존재하지 않는 `--runs` 경로,
     When 두 CLI를 각각 실행하면,
     Then 종료코드 **2**이고, 어느 경로가 왜 실패했는지가 stderr에 나타난다.
+  - Given 위 매트릭스의 4개 상황,
+    When 각각을 실행하면,
+    Then 실제 종료코드가 매트릭스와 일치한다. (`test_e2e_exit_code_matrix`가 4행 전부를
+    교차 검증 — 개별 REQ에 흩어진 단언을 한 곳에서 묶어 규약 완전성을 보장)
 - 검증 레벨: E2E black-box
 
 ---
@@ -188,9 +295,29 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
     Then 종료코드 0으로 사용법이 출력된다.
   - Given 설치된 패키지 소스,
     When `tokenstats/` 이하에서 `sys.path.insert`를 grep하면,
-    Then 프로덕션 코드에 해당 패턴이 없다(§4.3 어댑터의 `sys.modules` 선주입은 예외로
-    허용하며 그 사유가 주석에 있다).
+    Then 프로덕션 코드에 **0건**이다.
+  - Given 동일 소스,
+    When `sys.modules`를 grep하면,
+    Then 허용되는 유일한 사용처는 **kn_estimator 어댑터의
+    `sys.modules.setdefault("endpoints", …)`** 한 곳이며, 그 사유가 주석에 있다
+    (vendored `scan.py`가 `import endpoints`를 요구하므로 — design spec §4.3).
 - 검증 레벨: E2E black-box
+- 의도적 생략: `requires-python`의 **강제력**(3.12 미만에서 pip이 거부하는지)은 검증하지
+  않는다. `requires-python` 선언 자체는 위 AC의 `pyproject.toml`에 포함되며, 설치 도구의
+  동작을 우리가 테스트할 실익이 낮다고 판단했다 (리뷰 I9 — 명시적 생략, 묵시 아님).
+
+#### REQ-028 — 3층 합성 산출물이 깨지지 않는다
+- 유형: Non-functional
+- 우선순위: Could
+- 설명: 도구 리포트 + 서술기 해설을 `cat`으로 이어붙인 최종 리포트가 일관된 문서인지
+  최소 스모크로 확인한다. 전용 합성 도구는 만들지 않는다(YAGNI, design spec §3.1).
+- 수용기준:
+  - Given `report.md`와 `report.commentary.md`,
+    When `cat report.md report.commentary.md > report.full.md`를 실행하면,
+    Then 결과가 두 부분의 내용을 모두 포함하고, UTF-8로 유효하며, 최상위 `#` 헤더가
+    중복되지 않는다.
+- 검증 레벨: E2E black-box
+- 비고: REQ-017(서술기)이 연기되면 이 REQ도 함께 연기된다.
 
 #### REQ-013 — kn_estimator 부재 시 뷰 C만 격하된다
 - 유형: Functional
@@ -236,16 +363,26 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
     Then 리포트의 수치 토큰 순서열은 골든과 동일하다(REQ-004).
 - 검증 레벨: E2E black-box
 
-#### REQ-016 — 도구가 stats.json을 산출한다
+#### REQ-016 — 두 도구가 stats.json을 산출한다
 - 유형: Functional
 - 우선순위: Must
 - 설명: 표에 렌더된 모든 수치를 기계가 읽을 수 있는 JSON으로 낸다. `schema_version`,
   뷰별 `rendered`/`skipped_reason`, `attribution`(measured|heuristic)을 포함한다.
+  **두 CLI 모두** `--json`을 지원한다 (design spec §4.1 — 비대칭이면 서술기가 stage
+  리포트를 다룰 수 없다). 스키마는 design spec §4.2가 정본.
 - 수용기준:
   - Given 세션1 데이터와 `--json <F>`,
     When `token-stats`를 실행하면,
     Then `<F>`가 유효한 JSON이고 `schema_version`을 가지며, 리포트 표의 모든 수치가
     JSON에서 발견되고, 각 뷰에 `rendered` 필드가 있다.
+  - Given rv3 데이터와 `--json <F>`,
+    When **`stage-stats`**를 실행하면,
+    Then `<F>`가 유효한 JSON이고 `schema_version`을 가지며, A′/B′/C′ 표의 모든 수치가
+    JSON에서 발견된다.
+  - Given 뷰 C·D가 생략된 실행,
+    When JSON을 읽으면,
+    Then 해당 뷰에 `rendered: false`와 비어있지 않은 `skipped_reason`이 있다
+    (REQ-010의 P3 대응분).
   - Given 뷰 A의 flat 계열 그룹(마커 휴리스틱 귀속),
     When JSON을 읽으면,
     Then 해당 그룹의 `attribution`이 `"heuristic"`이고, 서브에이전트 암은 `"measured"`다.
@@ -254,6 +391,18 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 ---
 
 ### 그룹 G — LLM 서술기 (옵셔널)
+
+> **`tokenstats-narrate` 종료코드 규약** (REQ-011은 두 통계 CLI 전용이므로 별도 정의):
+>
+> | 상황 | 코드 |
+> |---|---|
+> | 해설 생성 + 가드 통과 | 0 |
+> | 환각 가드 위반 (거짓 수치 탐지) | **1** |
+> | 러너 실행 실패 — 부재·비0 종료·타임아웃·빈 출력 | **3** |
+> | 입력 `stats.json` 부재·손상·`schema_version` 불일치 | **2** |
+>
+> 가드 위반(1)과 러너 실패(3)를 구분하는 이유: 전자는 프롬프트·모델 문제, 후자는 환경
+> 문제라 대응이 완전히 다르다.
 
 #### REQ-017 — 서술기가 stats.json에서 해설을 생성한다
 - 유형: Functional
@@ -276,13 +425,19 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 - 수용기준:
   - Given `stats.json`에 존재하지 않는 수치("step4가 99.9%")를 삽입한 조작 산문,
     When 환각 가드를 적용하면,
-    Then 종료코드가 비0이고, 위반 토큰과 그 위치가 보고된다. (음성 통제)
+    Then 종료코드 **1**이고, 위반 토큰과 그 위치가 보고된다. (음성 통제 — E2E-7)
   - Given 모든 수치가 `stats.json`에서 온 정상 산문,
     When 환각 가드를 적용하면,
-    Then 종료코드 0으로 통과한다.
-  - Given 산문의 날짜·`n=8`·`schema_version` 같은 비통계 수치,
+    Then 종료코드 0으로 통과한다. (양성 경로 — E2E-6의 일부)
+  - Given 산문이 `n=8`·`schema_version`을 인용 (이들은 `stats.json`의 실제 리프 필드),
     When 환각 가드를 적용하면,
-    Then 화이트리스트로 면제되어 오탐이 발생하지 않는다.
+    Then **허용 집합 매칭(1단계)**으로 통과한다 — 화이트리스트 경로가 아니다.
+  - Given 산문이 문서 작성 날짜(`2026-07-16`)를 인용 (`stats.json`에 없는 수치),
+    When 환각 가드를 적용하면,
+    Then **화이트리스트(4단계)**로 면제되어 오탐이 발생하지 않는다.
+  - Given `stats.json`에 `5.4321`로 있는 값을 산문이 `$5.43`으로 인용,
+    When 환각 가드를 적용하면,
+    Then **표시 정밀도 기준**으로 일치 판정되어 통과한다(반올림 오탐 없음).
 - 검증 레벨: E2E black-box
 
 #### REQ-019 — 러너 실패가 도구 산출물을 훼손하지 않는다
@@ -293,8 +448,8 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 - 수용기준:
   - Given 존재하지 않는 러너 이름,
     When `tokenstats-narrate --runner <없는러너>`를 실행하면,
-    Then 종료코드 비0 + 사유가 나오고, 이미 생성된 리포트 md와 `stats.json`은
-    변경되지 않는다.
+    Then 종료코드 **3** + 사유가 나오고, 이미 생성된 리포트 md와 `stats.json`은
+    **바이트 단위로 변경되지 않는다**.
 - 검증 레벨: E2E black-box
 
 ---
@@ -317,15 +472,23 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
     Then 출력이 골든과 여전히 동등하다(rv3에 `vtc-red/`가 없으므로 무변화).
 - 검증 레벨: integration (합성 fixture — 골든으로는 원리적으로 검증 불가)
 
-#### REQ-021 — 죽은 코드를 제거한다
+#### REQ-021 — 죽은 코드를 제거한다 (삭제 범위 엄격 한정)
 - 유형: Non-functional
 - 우선순위: Should
-- 설명: `stage_stats.py:262-263`(`fields` 이중 대입), `:221-223`(본문이 `pass`뿐인 `for`
-  루프를 감싼 `if` 블록 전체가 no-op).
+- 설명: 삭제 대상은 **정확히 두 곳뿐**이다:
+  - `stage_stats.py:262` — 즉시 덮어써지는 `fields` 첫 대입
+  - `stage_stats.py:222-223` — `for f in (...).glob(...): pass` (본문이 `pass`뿐)
+- **삭제 금지 (중요)**: `:221`의 `if is_template_like(arm):` 와 `:224-229`의 VTC-in-spec
+  카운팅은 **살아있는 로직**이다. `:224-229`가 골든의 `prebundled/opus` step2b = 144를
+  만든다(REQ-007). `if` 블록 전체를 no-op으로 오인해 지우면 REQ-003·REQ-007이 함께
+  깨진다.
 - 수용기준:
-  - Given 해당 코드 삭제 후,
-    When `stage-stats --profile rv3 --reps 41 42 43`을 실행하면,
+  - Given `:262`와 `:222-223`만 삭제한 상태,
+    When `stage-stats`로 rv3 골든을 재현하면,
     Then 출력이 골든과 byte-identical이다(수치 무영향 확인).
+  - Given 삭제 후 소스,
+    When `:221`(`if is_template_like`)과 `:224-229`(VTC 가산)를 찾으면,
+    Then 두 곳 모두 **존재한다**. (REQ-007이 이 로직의 산출값 144를 별도로 단언한다)
 - 검증 레벨: E2E black-box
 
 ---
@@ -387,22 +550,22 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 |---|---|---|---|---|
 | REQ-001 | 데이터 경로 CLI 인자화 | `test_e2e_arbitrary_paths` (E2E-4) | E2E | 🔴 planned |
 | REQ-002 | stage-stats는 원장 불요 | `test_e2e_stage_stats_without_ledger` | E2E | 🔴 planned |
-| REQ-003 | stage-stats rv3 기준선 재현 | `test_e2e_golden_stage_stats_rv3` (E2E-1) | E2E | 🔴 planned |
-| REQ-004 | token-stats 세션1 기준선 재현 | `test_e2e_golden_token_stats_session1` (E2E-2) | E2E | 🔴 planned |
+| REQ-003 | stage-stats rv3 기준선 재현 | `test_e2e_golden_stage_stats_rv3` (E2E-1) — P0=legacy 진입점 / P1+=CLI / P3+=표 수치 순서열 | E2E | 🔴 planned |
+| REQ-004 | token-stats 세션1 기준선 재현 | `test_e2e_golden_token_stats_session1` (E2E-2) — 동일 3형태 | E2E | 🔴 planned |
 | REQ-005 | token-stats가 rv3에서 안 죽음 | `test_e2e_token_stats_on_rv3` (E2E-3) | E2E | 🔴 planned |
 | REQ-006 | 프로파일이 측정 매트릭스 고정 | `test_e2e_profile_freezes_cells` | E2E | 🔴 planned |
-| REQ-007 | 두 술어 독립 (step2b=144) | `test_e2e_template_like_vs_pack_based` | E2E | 🔴 planned |
+| REQ-007 | 두 술어 독립 (step2b=144) | `test_e2e_prebundled_step2b_144` **+** `test_unit_profile_predicates_per_cell` | E2E+unit | 🔴 planned |
 | REQ-008 | 프로파일 없이 보수 동작 | `test_e2e_autodetect_only` | E2E | 🔴 planned |
-| REQ-009 | 프로파일 오적용 시 정직한 실패 | `test_e2e_profile_mismatch_exit2` (E2E-3b) | E2E | 🔴 planned |
-| REQ-010 | 생략된 뷰는 사유 보고 | `test_e2e_skipped_views_have_reasons` | E2E | 🔴 planned |
-| REQ-011 | 종료코드 규약 | `test_e2e_exit_codes` | E2E | 🔴 planned |
+| REQ-009 | 프로파일 오적용 시 정직한 실패 (양 CLI) | `test_e2e_profile_mismatch_exit2` (E2E-3b) | E2E | 🔴 planned |
+| REQ-010 | 생략된 뷰는 사유 보고 (본문+stderr) | `test_e2e_skipped_views_have_reasons` | E2E | 🔴 planned |
+| REQ-011 | 종료코드 규약 (4행 매트릭스) | `test_e2e_exit_code_matrix` | E2E | 🔴 planned |
 | REQ-012 | 정식 패키지 / sys.path 조작 없음 | `test_e2e_installed_console_scripts` | E2E | 🔴 planned |
 | REQ-013 | kn_estimator 부재 시 뷰 C만 격하 | `test_e2e_without_kn_estimator` (E2E-5) | E2E | 🔴 planned |
 | REQ-014 | 뷰 D는 뷰 C 없이 부분 동작 | `test_e2e_view_d_degrades_external_call_only` | E2E | 🔴 planned |
 | REQ-015 | 데이터에 없는 결론 단언 금지 | `test_e2e_no_static_claims_on_rv3` | E2E | 🔴 planned |
-| REQ-016 | stats.json 산출 | `test_e2e_stats_json_contract` | E2E | 🔴 planned |
-| REQ-017 | 서술기가 해설 생성 | `test_e2e_narrate_generates` (E2E-6) | E2E | 🔴 planned |
-| REQ-018 | 환각 가드 (음성 통제 포함) | `test_e2e_narrate_guard_rejects_fabricated` (E2E-7) | E2E | 🔴 planned |
+| REQ-016 | stats.json 산출 (**양 CLI**) | `test_e2e_stats_json_contract` | E2E | 🔴 planned |
+| REQ-017 | 서술기가 해설 생성 + 가드 통과 | `test_e2e_narrate_generates_and_passes_guard` (E2E-6) | E2E | 🔴 planned |
+| REQ-018 | 환각 가드가 거짓 수치 반려 | `test_e2e_narrate_guard_rejects_fabricated` (E2E-7) | E2E | 🔴 planned |
 | REQ-019 | 러너 실패가 산출물 훼손 안 함 | `test_e2e_runner_failure_isolated` | E2E | 🔴 planned |
 | REQ-020 | vtc glob 중복집계 제거 | `test_vtc_double_count_fixture` | integration | 🔴 planned |
 | REQ-021 | 죽은 코드 제거 | REQ-003 골든이 겸함 (`test_e2e_golden_stage_stats_rv3`) | E2E | 🔴 planned |
@@ -410,14 +573,23 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 | REQ-023 | 계약 문서화 | 문서동기화 게이트 (PR 전 확인) | 문서 | 🔴 planned |
 | REQ-024 | README 신규 사용자 실행 | 문서 usability 체크 (완료 시점) | 문서 | 🔴 planned |
 | REQ-025 | 세션1 해설 보존 | 문서 리뷰 (P5) | 문서 | 🔴 planned |
+| REQ-026 | 프로파일 파일 경로 지정 | `test_e2e_profile_from_file_path` | E2E | 🔴 planned |
+| REQ-027 | --reps가 프로파일 기본값 오버라이드 | `test_e2e_reps_override` | E2E | 🔴 planned |
+| REQ-028 | 3층 합성 산출물 스모크 | `test_e2e_report_concat_smoke` | E2E | 🔵 deferred |
 
-**Coverage: 0/25 green (0%) — target 100%**
+**Coverage: 0/27 green (0%) — target 100%**
 
-커버리지 대상(분모) = Must + 미연기 Should = **25건 전부**.
-- Must: REQ-001~007, 009~016, 018, 020, 022, 023 (19건)
-- Should (미연기): REQ-008, 017, 019, 021, 024, 025 (6건)
-- Could/Won't: 없음
-- 현재 연기(🔵) 항목: 없음
+커버리지 대상(분모) = Must + 미연기 Should = **27건**.
+- Must (19): REQ-001~007, 009~016, 018, 020, 022, 023
+- Should 미연기 (8): REQ-008, 017, 019, 021, 024, 025, 026, 027
+- **Could — 연기(🔵, 분모 제외) (1): REQ-028** — 3층 합성은 `cat` 한 줄이라 스모크의
+  한계효용이 낮다. REQ-017(서술기)이 green이 되면 재검토한다.
+- Won't: 없음
+
+> **REQ-018의 의존성**: REQ-018(Must)은 REQ-017(Should)이 연기되면 함께 연기된다 —
+> 서술기가 없으면 가드를 테스트할 대상이 없다. 현재 REQ-017은 미연기이므로 REQ-018도
+> 분모에 포함된다. REQ-017을 연기하기로 결정하면 REQ-018·REQ-019·REQ-028을 함께
+> 🔵로 내리고 분모를 23으로 재계산한다.
 
 ---
 
@@ -425,13 +597,14 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 
 | 단계 | REQ-IDs |
 |---|---|
-| P0 | REQ-003, REQ-004 (골든 하네스), REQ-022 |
-| P1 | REQ-001, REQ-002, REQ-006, REQ-007, REQ-012, REQ-013, REQ-014, REQ-021 |
+| P0 | REQ-003·REQ-004 (골든 하네스 — **현행 진입점** AC만), REQ-022 |
+| P1 | REQ-001, REQ-002, REQ-006, REQ-007, REQ-012, REQ-013, REQ-014, REQ-021, REQ-026, REQ-027 + REQ-003·REQ-004의 **CLI AC** |
 | P2 | REQ-005, REQ-008, REQ-009, REQ-010, REQ-011 |
-| P3 | REQ-015, REQ-016 |
+| P3 | REQ-015, REQ-016 + REQ-003·REQ-004의 **표 수치 순서열 AC**로 판정 전환 |
 | P4 | REQ-017, REQ-018, REQ-019 |
 | P5 | REQ-023, REQ-024, REQ-025 |
 | P6 | REQ-020 |
+| (연기) | REQ-028 🔵 |
 
 > REQ-003/REQ-004는 P0에서 green이 된 뒤 **모든 후속 단계에서 계속 green이어야 한다**
 > (설계 §6: 각 단계 종료 시 골든 스위트 전체 실행). P3에서 판정 기준만
