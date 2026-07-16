@@ -60,6 +60,48 @@ def test_percent_not_generated_for_out_of_range_leaf():
     assert violations
 
 
+def test_km_not_generated_for_round_to_zero_leaf():
+    """task-12 Fix round 1, Finding 1 — 리뷰어가 라이브 코드에서 재현한 미탐.
+
+    STATS의 cost_usd=5.4321은 어떤 실제 렌더러도 K/M으로 표시하지 않는 작은
+    리프인데, 예전 구현은 값 크기와 무관하게 K/M형을 만들어서
+    5.4321/1e6 ≈ 0 이 "0M"/"0.0M"을 허용 집합에 흘려보냈다. share=0.41도
+    /1000·/1e6 하면 마찬가지로 반올림 결과가 0이다. 이 두 리프 때문에
+    output_tokens=12345(진짜 12.3K)짜리 stats에서 "0M"/"0.0M"/"0K"가
+    허용되면 안 된다."""
+    allowed = build_allowed(STATS)
+    assert "0M" not in allowed
+    assert "0.0M" not in allowed
+    assert "0K" not in allowed
+
+
+def test_verify_rejects_reviewer_reproduction():
+    """리뷰어가 재현한 CRITICAL 미탐 그 자체 — cost_usd의 우연한 "0M"/"0.0M"이
+    output_tokens=8_400_000(진짜 8.4백만)을 "사실상 0"이라 부르는 지어낸
+    산문을 통과시키면 안 된다."""
+    stats = {"schema_version": 1, "selection": {"n": 8, "reps": [1, 2, 3]},
+             "views": {"A": {"rendered": True, "groups": [{"label": "batched", "stages": [
+                 {"stage": "step3", "cost_usd": 5.4321, "share": 0.41,
+                  "output_tokens": 8_400_000}]}]}}}
+    violations_zero_point_m = verify(
+        "output_tokens는 실제로는 0.0M 이었다 (사실상 없음).\n", stats)
+    assert violations_zero_point_m
+    assert any("0.0M" in v[0] for v in violations_zero_point_m)
+
+    violations_zero_m = verify("총 사용량은 0M 토큰.\n", stats)
+    assert violations_zero_m
+    assert any("0M" in v[0] for v in violations_zero_m)
+
+
+def test_dollar_form_not_generated_for_negative_leaf():
+    """task-12 Fix round 1, Finding 2 — 상관계수 r처럼 음수인 리프에는 `$`형을
+    만들지 않는다. 이 코드베이스에서 `$`로 렌더링되는 리프(cost_usd)는 항상
+    ≥0이라, 음수 리프의 `$`형은 애초에 실제로 나타날 수 없는 표시형이다."""
+    allowed = build_allowed({"elasticity": {"r": -0.12}})
+    assert "$-0.12" not in allowed
+    assert "-0.12" in allowed  # $ 없는 형은 그대로 허용
+
+
 def test_raw_full_precision_citation_passes():
     """실측 회귀 — 실제 claude 러너(task-12 수동 E2E)가 cost_usd:5.4321을 반올림
     없이 '$5.4321' 그대로 인용했는데, 표시-정밀도 반올림형만 있던 이전 구현은
