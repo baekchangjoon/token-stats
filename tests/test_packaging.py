@@ -5,13 +5,12 @@
 2. 프로덕션 코드에 sys.path.insert 사용처 0건
 3. sys.modules 사용처가 kn_estimator 어댑터(c_endpoint.py) 한 곳뿐, 사유 주석 있음
 """
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from conftest import PY, REPO
+from conftest import REPO
 
 
 class TestConsoleScripts:
@@ -119,11 +118,7 @@ class TestNoSysPathInsert:
             # (주석 #과 문자열 """ 경계를 무시하기보다는)
             # ast를 쓰면 완벽하지만, 더 간단하게: 실행 가능한지 확인
             in_string = False
-            string_char = None
             for i, line in enumerate(content.split("\n"), 1):
-                # 간단한 상태머신으로 docstring 추적
-                stripped = line.strip()
-
                 # """ 또는 '''로 시작/끝나는 docstring 추적
                 if '"""' in line:
                     in_string = not in_string

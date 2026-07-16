@@ -1,12 +1,10 @@
 """REQ-013 — kn_estimator는 optional 의존이다."""
 import subprocess
-import sys
-from pathlib import Path
 
-from conftest import PY, run
+from conftest import PY
 
 
-def test_req013_view_c_skipped_without_kn_estimator(repo, sut, tmp_path, monkeypatch):
+def test_req013_view_c_skipped_without_kn_estimator(repo, sut, tmp_path):
     """kn_estimator를 import 불가로 만들어도 뷰 C만 생략되고 나머지는 정상."""
     prior = repo / "results" / "prior-e44fa24"
     out = tmp_path / "r.md"

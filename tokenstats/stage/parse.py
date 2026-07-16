@@ -22,8 +22,6 @@ ART_PATTERNS = [
     ("분석 산출물(.legacy-exp)", re.compile(r"\.legacy-exp/artifacts/")),
     ("환경/기타 파일", re.compile(r".")),
 ]
-WRITE_STAGE = {"SQL": "step3", "TestCode": "step4", "Spec(template)": "step4",
-               "Stub(WireMock)": "step3"}
 
 CLASSIFIER = Classifier(ART_PATTERNS, fallback="환경/기타 파일")
 
@@ -67,7 +65,7 @@ def parse_run(runs: Path, run_id: str, ep_keys):
                 n_markers += len(mks)
                 # 직전 assistant 턴(배치 실행)을 소급 재귀속: (첫 마커, batch)
                 if len(mks) > 1 and turns:
-                    st0, _, c0, o0, w0 = turns[-1]
+                    _, _, c0, o0, w0 = turns[-1]
                     turns[-1] = (mks[0][0], "(batch)", c0, o0, w0)
                 stage, target = mks[-1]
             continue

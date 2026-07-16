@@ -144,7 +144,5 @@ if __name__ == "__main__":
 # ── 이하 tokenstats 이관 시 추가 (기존 API는 불변 — vendored kn_estimator가 의존) ──
 def load_endpoints(path):
     """endpoints.json → (keys, eps). keys는 "GET /path" 형태."""
-    import json as _json
-    from pathlib import Path as _Path
-    eps = _json.loads(_Path(path).read_text())["n8"]
+    eps = json.loads(Path(path).read_text())["n8"]
     return [f"{e['method']} {e['path']}" for e in eps], eps

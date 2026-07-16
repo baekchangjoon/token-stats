@@ -153,13 +153,16 @@ def main(argv=None) -> int:
 
     report, views = build_report(ledger=args.ledger, runs=args.runs, endpoints=args.endpoints,
                                  sut=args.sut, profile=profile)
+    # REQ-010: 조용한 생략 금지 — 본문에 남긴 "생략" 사유를 stderr에도 반향한다.
+    # _AUTODETECT_NOTE를 리포트에 붙이기 *전에* 뽑아야 한다 — 그 노트 자체에
+    # "…전부 생략됩니다" 문구가 있어, 붙인 뒤에 스캔하면 마크다운으로 장식된 노트
+    # 조각이 진짜 스킵 사유와 섞여 stats.json warnings/stderr로 새어 나간다.
+    skip_lines = [line.strip() for line in report.splitlines() if "생략" in line]
     if autodetect_mode:
         report = _AUTODETECT_NOTE + report
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report)
     print(f"written: {args.out}")
-    # REQ-010: 조용한 생략 금지 — 본문에 남긴 "생략" 사유를 stderr에도 반향한다.
-    skip_lines = [line.strip() for line in report.splitlines() if "생략" in line]
     if skip_lines:
         print("생략된 항목:", file=sys.stderr)
         for line in skip_lines:
