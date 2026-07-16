@@ -11,6 +11,7 @@ dev = ["pytest>=8"]
 [project.scripts]
 stage-stats = "tokenstats.cli_stage:main"
 token-stats = "tokenstats.cli_token:main"
+tokenstats-narrate = "tokenstats.cli_narrate:main"
 
 [build-system]
 requires = ["setuptools>=68"]
