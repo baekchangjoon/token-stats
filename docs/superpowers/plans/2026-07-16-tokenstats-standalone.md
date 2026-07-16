@@ -508,7 +508,7 @@ Expected: **8 passed**
 - [ ] **Step 6: 골든이 아직 안 깨졌는지 확인**
 
 Run: `.venv/bin/python -m pytest tests -v`
-Expected: **10 passed** (골든 2 + 유닛 8) — 이 task는 아직 legacy 도구를 안 건드렸으므로
+Expected: **13 passed** (골든 2 + 유닛 11) — 이 task는 아직 legacy 도구를 안 건드렸으므로
 골든은 당연히 통과해야 한다.
 
 - [ ] **Step 7: 커밋**
@@ -788,7 +788,7 @@ head -141 tokenstats/core/endpoints.py | diff /tmp/orig_ep.py - && echo "이관 
 - [ ] **Step 7: 테스트 실행**
 
 Run: `.venv/bin/python -m pytest tests -v`
-Expected: **골든 2 + 유닛 13 = 15 passed**
+Expected: **골든 2 + 유닛 16 = 18 passed** (transcript 3 + classify 2 추가)
 
 - [ ] **Step 8: 커밋**
 
