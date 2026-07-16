@@ -180,6 +180,11 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
     Then 정확히 다음과 같다 — `flat`/`flat_sonnet`=(False, False),
     `flat_template`/`flat_template_sonnet`=(**True, False**),
     `prebundled*`/`graph_rag*`/`ctx_clear*`=(True, True).
+  - **(unit — 사용처 고정)** Given `template_like=True, pack_based=False`인 셀과,
+    마커 0 + 증거 존재인 분석 단계,
+    When 대사(reconcile) 판정을 구하면,
+    Then `"△ 증거만 — 마커 누락"`이다 (`"△ 프리번들 수행(정상)"`이 **아니다**).
+    즉 판정은 **`pack_based`가 게이트**하며 `template_like`가 아니다.
 - 검증 레벨: E2E black-box **+ unit** (아래 사유로 E2E 단독으로는 불충분)
 
 > **골든의 탐지력이 비대칭이다 — 유닛 테스트가 반드시 필요하다** (리뷰 I1 지적, 실측 확인).
@@ -199,6 +204,19 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 > 따라서 두 술어의 독립성은 **프로파일 병합 결과를 코드에서 직접 단언하는 유닛
 > 테스트**로 지킨다. 설계 §3.3이 "P1 게이트의 급소"라 부른 지점을 골든에만 맡기면
 > 무방비다.
+>
+> **2026-07-16 Task 6에서 실측으로 확인된 추가 구멍** (세 번째 AC를 신설한 근거):
+> 프로파일 필드만 고정해서는 부족하다. `reconcile`에서 `cell.pack_based`를
+> `cell.template_like`로 바꿔치기해도 **36개 테스트 전부 green**이었다 — 필드는
+> 맞게 선언돼 있지만 그 필드를 **어떻게 쓰는지**는 아무것도 안 지켰기 때문이다.
+> 뮤테이션 방향별 탐지력:
+>
+> | 뮤테이션 | 골든 | 유닛(필드) | 유닛(사용처, 신설) |
+> |---|---|---|---|
+> | line 221 `template_like` → `pack_based` | ❌ 잡음 | — | — |
+> | line 235 `pack_based` → `template_like` | ✅ 통과(=못 잡음) | ✅ 통과(=못 잡음) | ❌ 잡음 |
+>
+> 세 번째 AC(사용처 고정)가 이 칸을 메운다.
 
 #### REQ-008 — 프로파일 없이도 동작하되 보류 사실을 밝힌다
 - 유형: Functional

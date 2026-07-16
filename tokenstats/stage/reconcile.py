@@ -15,6 +15,24 @@ from tokenstats.core.profile import Cell
 from tokenstats.stage.marker import MARKER_RE, SKILL_STAGE, STAGES, norm_stage
 from tokenstats.stage.parse import load_entries
 
+# pack 기반 암(prebundled/graph_rag/ctx_clear-팩주입)은 분석(step0~3)을 하네스가
+# 프리번들로 수행하므로 마커 부재+증거 존재가 정상이다 (rv2 백서 §5.3, agy R1).
+ANALYSIS_STAGES = {"step0", "step1", "step2", "step2b", "step3"}
+
+
+def _verdict_for_stage(mk: int, ev: int, cell: Cell, stage: str, analysis_stages: set) -> str:
+    """단계 하나의 판정. reconcile()에서 추출 — 순수 함수라 단위 테스트로 직접
+    구동할 수 있고(tests/unit/test_reconcile_predicates.py 참고), 로직은 옮기기만
+    했을 뿐 바꾸지 않았다.
+
+    반드시 cell.pack_based만 읽는다 — cell.template_like로 바뀌면 프리번들 암이
+    아닌데도 '정상'으로 오판정된다. 두 술어는 독립이다(core/profile.py 참고)."""
+    if not mk and ev and cell.pack_based and stage in analysis_stages:
+        return "△ 프리번들 수행(정상)"
+    return ("✅ 일치" if mk and ev else
+            "⚠️ 마커만 — 작업 생략 의심" if mk else
+            "△ 증거만 — 마커 누락" if ev else "—")
+
 
 def reconcile(runs: Path, run_id: str, cell: Cell):
     """단계별: 마커 수 vs 실행/산출물 증거 → 일치/마커만/증거만."""
@@ -62,16 +80,8 @@ def reconcile(runs: Path, run_id: str, cell: Cell):
                 pass
     art["step2b"] += vtc
     rows = []
-    # pack 기반 암(prebundled/graph_rag/ctx_clear-팩주입)은 분석(step0~3)을 하네스가
-    # 프리번들로 수행하므로 마커 부재+증거 존재가 정상이다 (rv2 백서 §5.3, agy R1).
-    analysis_stages = {"step0", "step1", "step2", "step2b", "step3"}
     for st in STAGES:
         mk, ev = markers.get(st, 0), skills.get(st, 0) + art.get(st, 0)
-        if not mk and ev and cell.pack_based and st in analysis_stages:
-            verdict = "△ 프리번들 수행(정상)"
-        else:
-            verdict = ("✅ 일치" if mk and ev else
-                       "⚠️ 마커만 — 작업 생략 의심" if mk else
-                       "△ 증거만 — 마커 누락" if ev else "—")
+        verdict = _verdict_for_stage(mk, ev, cell, st, ANALYSIS_STAGES)
         rows.append((st, mk, skills.get(st, 0), art.get(st, 0), verdict))
     return rows
