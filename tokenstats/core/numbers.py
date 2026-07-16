@@ -17,10 +17,18 @@ _TOKEN_RE = re.compile(
     r"|\b\d+\b"                # n=8
 )
 # α/r 실측 값이 나오는 줄만 골라낸다. 두 실제 산출 형식(views/c_endpoint.py의
-# "α(실측) = 0.06, 상관계수 r = -0.12", stage/render.py의 "α=0.47, r=0.57")을
-# 토큰 모양(α 뒤에 선택적 "(...)" 다음 "=")으로 잡는다 — "실측"/"상관계수"라는
-# 산문 낱말에 의존하면 형식이 다른 산출처를 놓친다.
-_ALPHA_LINE_RE = re.compile(r"α\(?[^()=\n]*\)?\s*=")
+# "α(실측) = 0.06, 상관계수 r = -0.12", stage/render.py의 "α=0.47, r=0.57")은
+# 공통적으로 "α...=<숫자>"와 "r...=<숫자>"가 **같은 줄**에 함께 나온다. 이 두
+# 토큰을 모두 요구해야 "α=1이면 '코드 2배 → 비용 2배'"처럼 α가 무엇을 뜻하는지
+# 설명하는 산문(같은 줄에 r= 없음)을 걸러낼 수 있다 — α 뒤에 아무 "="나 있으면
+# 매치하던 이전 폭넓은 패턴은 이런 산문까지 잘못 집어냈다(Finding 1 회귀).
+_ALPHA_EQ_RE = re.compile(r"α\(?[^()=\n]*\)?\s*=\s*-?\d")
+_R_EQ_RE = re.compile(r"\br\s*=\s*-?\d")
+
+
+def _is_measured_alpha_line(line: str) -> bool:
+    """α=<숫자>와 r=<숫자>가 같은 줄에 함께 있어야 '실측 α/r 줄'로 인정한다."""
+    return bool(_ALPHA_EQ_RE.search(line) and _R_EQ_RE.search(line))
 
 
 def extract_table_numbers(md: str) -> list[str]:
@@ -28,7 +36,7 @@ def extract_table_numbers(md: str) -> list[str]:
     out: list[str] = []
     for line in md.splitlines():
         stripped = line.strip()
-        if not (stripped.startswith("|") or _ALPHA_LINE_RE.search(stripped)):
+        if not (stripped.startswith("|") or _is_measured_alpha_line(stripped)):
             continue
         if set(stripped) <= set("|- "):      # 표 구분선
             continue

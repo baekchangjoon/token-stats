@@ -1,5 +1,11 @@
 """REQ-016 지원 — extract_table_numbers는 표 행·α 줄만 본다, 산문은 제외한다."""
+from pathlib import Path
+
 from tokenstats.core.numbers import extract_table_numbers
+
+_GOLDEN = (Path(__file__).parents[1] / "golden" / "token-stats.session1.md").read_text(
+    encoding="utf-8"
+).splitlines()
 
 
 def test_extracts_from_table_rows_only():
@@ -45,3 +51,24 @@ def test_comma_grouped_integer_is_one_token():
 
 def test_comma_grouped_integer_multi_group():
     assert extract_table_numbers("| EP | 23,258 | 18.7x |") == ["23,258", "18.7"]
+
+
+def test_prose_explaining_alpha_meaning_is_excluded():
+    """Finding 1 회귀 재현 — golden token-stats.session1.md 167행을 그대로 읽어와
+    검증한다. α=1/α=0가 같은 줄에 있지만 r=이 없는 '설명' 산문이라 실측 줄이 아니다."""
+    line = _GOLDEN[166]  # "  α=1이면 '코드 2배 → 비용 2배', α=0이면 '코드 크기 무관'"
+    assert "α=1이면" in line  # 골든 파일 라인 번호가 밀리지 않았는지 확인
+    assert extract_table_numbers(line) == []
+
+
+def test_prose_about_kn_estimator_default_is_excluded():
+    """Finding 1 회귀 재현 — golden token-stats.session1.md 176행을 그대로 읽어와
+    검증한다. kn-estimator의 정적 기본값 α=0.5/α=0/n=8을 언급하는 산문이며 r=이
+    없어 실측 줄이 아니다."""
+    line = _GOLDEN[175]  # "**kn-estimator 함의**: 기본 α=0.5는 ... 단 n=8 ..."
+    assert "kn-estimator" in line  # 골든 파일 라인 번호가 밀리지 않았는지 확인
+    assert extract_table_numbers(line) == []
+
+
+def test_prose_with_percent_numbers_yields_nothing():
+    assert extract_table_numbers("산문에 83% 와 71%가 있다.\n") == []

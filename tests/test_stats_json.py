@@ -3,6 +3,8 @@ import json
 
 from conftest import run
 
+from tokenstats.stage.render import limits_text
+
 
 def test_req016_token_stats_emits_stats_json(repo, sut, tmp_path):
     prior = repo / "results" / "prior-e44fa24"
@@ -32,6 +34,11 @@ def test_req016_stage_stats_emits_stats_json(repo, sut, tmp_path):
     data = json.loads(js.read_text())
     assert data["schema_version"] == 1
     assert data["tool"] == "stage-stats"
+    # Finding 2 — cli_stage.py의 "limits" 필드가 render.py와 같은 소스
+    # (limits_text())에서 나오는지 실제 CLI 배선까지 검증한다. render.py
+    # 단위 테스트(test_stage_limits.py)만으로는 cli_stage.py의 배선이
+    # 어긋나도 잡히지 않는다.
+    assert data["limits"] == limits_text()
 
 
 def test_req016_skipped_view_records_reason(repo, sut, tmp_path):
