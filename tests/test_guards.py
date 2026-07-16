@@ -71,6 +71,72 @@ def test_req011_exit_code_matrix_missing_path(repo, sut, tmp_path):
     assert "nope" in p.stderr
 
 
+def test_req011_exit_code_matrix_corrupt_endpoints_json(repo, sut, tmp_path):
+    """REQ-011: --endpoints가 손상된 JSON이면 exit 2 (raw traceback 금지) — 두 CLI 공통."""
+    bad_endpoints = tmp_path / "bad_endpoints.json"
+    bad_endpoints.write_text("not json{{{")
+
+    p_stage = run(["-m", "tokenstats.cli_stage",
+                  "--runs", str(repo / "results" / "runs"),
+                  "--endpoints", str(bad_endpoints),
+                  "--sut", str(sut), "--profile", "rv3", "--reps", "41",
+                  "--out", str(tmp_path / "stage.md")], cwd=repo)
+    assert p_stage.returncode == 2
+    assert "Traceback" not in p_stage.stderr
+    assert "--endpoints" in p_stage.stderr and str(bad_endpoints) in p_stage.stderr
+
+    p_token = run(["-m", "tokenstats.cli_token",
+                  "--ledger", str(repo / "results" / "run_ledger.jsonl"),
+                  "--runs", str(repo / "results" / "runs"),
+                  "--endpoints", str(bad_endpoints),
+                  "--sut", str(sut), "--profile", "rv3",
+                  "--out", str(tmp_path / "token.md")], cwd=repo)
+    assert p_token.returncode == 2
+    assert "Traceback" not in p_token.stderr
+    assert "--endpoints" in p_token.stderr and str(bad_endpoints) in p_token.stderr
+
+
+def test_req011_exit_code_matrix_corrupt_ledger_jsonl(repo, sut, tmp_path):
+    """REQ-011: --ledger가 손상된 JSONL이면 exit 2 (raw traceback 금지) — cli_token 전용 인자."""
+    bad_ledger = tmp_path / "bad_ledger.jsonl"
+    bad_ledger.write_text("not jsonl{{{")
+
+    p = run(["-m", "tokenstats.cli_token",
+            "--ledger", str(bad_ledger),
+            "--runs", str(repo / "results" / "runs"),
+            "--endpoints", str(repo / "results" / "endpoints.json"),
+            "--sut", str(sut), "--profile", "rv3",
+            "--out", str(tmp_path / "r.md")], cwd=repo)
+    assert p.returncode == 2
+    assert "Traceback" not in p.stderr
+    assert "--ledger" in p.stderr and str(bad_ledger) in p.stderr
+
+
+def test_req011_exit_code_matrix_runs_not_a_directory(repo, sut, tmp_path):
+    """REQ-011: --runs가 디렉터리가 아니라 파일이면 exit 2 (NotADirectoryError 금지) — 두 CLI 공통."""
+    not_a_dir = tmp_path / "not_a_dir"
+    not_a_dir.write_text("")
+
+    p_stage = run(["-m", "tokenstats.cli_stage",
+                  "--runs", str(not_a_dir),
+                  "--endpoints", str(repo / "results" / "endpoints.json"),
+                  "--sut", str(sut), "--profile", "rv3", "--reps", "41",
+                  "--out", str(tmp_path / "stage.md")], cwd=repo)
+    assert p_stage.returncode == 2
+    assert "Traceback" not in p_stage.stderr
+    assert "--runs" in p_stage.stderr and str(not_a_dir) in p_stage.stderr
+
+    p_token = run(["-m", "tokenstats.cli_token",
+                  "--ledger", str(repo / "results" / "run_ledger.jsonl"),
+                  "--runs", str(not_a_dir),
+                  "--endpoints", str(repo / "results" / "endpoints.json"),
+                  "--sut", str(sut), "--profile", "rv3",
+                  "--out", str(tmp_path / "token.md")], cwd=repo)
+    assert p_token.returncode == 2
+    assert "Traceback" not in p_token.stderr
+    assert "--runs" in p_token.stderr and str(not_a_dir) in p_token.stderr
+
+
 def test_req008_autodetect_without_profile(repo, sut, tmp_path):
     """REQ-008: --profile 없이도 동작하고 보류된 판정을 밝힌다."""
     out = tmp_path / "r.md"
@@ -84,3 +150,18 @@ def test_req008_autodetect_without_profile(repo, sut, tmp_path):
     assert "보류" in text, "의미론이 필요한 판정을 보류했음을 밝혀야 한다"
     # 자동탐지는 존재하는 셀만 렌더 → sonnet 열이 없다
     assert "flat/sonnet" not in text
+
+
+def test_req008_autodetect_without_profile_token_stats(repo, sut, tmp_path):
+    """REQ-008: token-stats도 --profile 없이 동작하고 보류된 판정을 밝힌다 (Finding 3 — 지금까지 수동 확인만 있었다)."""
+    out = tmp_path / "r.md"
+    p = run(["-m", "tokenstats.cli_token",
+             "--ledger", str(repo / "results" / "run_ledger.jsonl"),
+             "--runs", str(repo / "results" / "runs"),
+             "--endpoints", str(repo / "results" / "endpoints.json"),
+             "--sut", str(sut),
+             "--out", str(out)], cwd=repo)
+    assert p.returncode == 0, p.stderr
+    assert "Traceback" not in p.stderr
+    text = out.read_text()
+    assert "보류" in text, "의미론이 필요한 판정을 보류했음을 밝혀야 한다"

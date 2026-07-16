@@ -85,7 +85,7 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         # HANDOFF §3-2 개선 1호: per_endpoint 토폴로지 arm이 데이터셋에 없으면(예: rv3)
         # per_ep가 전 엔드포인트에서 비어 rows_c가 0건 — min()이 ValueError로 죽는다.
         # kn_estimator는 있지만(build_slices 성공) EP 귀속 표본이 없는 경우다.
-        empty_reason = "EP 귀속 표본 0건 (per_endpoint 토폴로지 arm이 이 데이터셋에 없습니다)"
+        empty_reason = "EP 귀속 표본 0건 — per_endpoint 토폴로지 arm이 이 데이터셋에 없습니다"
         return ([_HEADER[0], "", f"> **생략** — {empty_reason}", ""],
                 {"ext_flag": None, "reason": empty_reason})
     w_min = min(r[1] for r in rows_c) or 1

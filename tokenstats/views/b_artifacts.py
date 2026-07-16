@@ -66,6 +66,9 @@ def render(runs: Path, profile: Profile) -> list[str]:
         rt = med([r for _, r in per_run])
         gen_map = {k: med([a[k][1] for a, _ in per_run if k in a]) / 4 for k in kinds}
         grand = sum(gen_map.values()) + rt or 1
+        # denom은 grand와 달리 0을 1로 위장하지 않는다 — 아래 비율 열이 fabricated
+        # 0%를 찍지 않도록 렌더 여부를 이걸로 가른다 (Finding 1).
+        denom = sum(gen_map.values()) + rt
         out += [f"### {label}", "",
                 "| 산출물 유형 | write 호출 | 콘텐츠 환산 토큰 (chars/4) | **비율** | 생성 비용 근사 | (참고) 턴 귀속 output |",
                 "|---|---|---|---|---|---|"]
@@ -75,21 +78,22 @@ def render(runs: Path, profile: Profile) -> list[str]:
             toks_ref = med([a[k][2] for a, _ in per_run if k in a])
             gen = gen_map[k]
             gen_total += gen
-            out.append(f"| {k} | {calls:.0f} | {gen/1000:.1f}K | {gen/grand:.0%} "
+            ratio = f"{gen/grand:.0%}" if denom else "—"
+            out.append(f"| {k} | {calls:.0f} | {gen/1000:.1f}K | {ratio} "
                        f"| ${gen*p_out:.2f} | {toks_ref/1000:.1f}K |")
+        rt_ratio = f"**{rt/grand:.0%}**" if denom else "—"
         out.append(f"| **추론/탐색/보고 (write 없는 턴, usage 실측)** | — | {rt/1000:.1f}K "
-                   f"| **{rt/grand:.0%}** | ${rt*p_out:.2f} | — |")
+                   f"| {rt_ratio} | ${rt*p_out:.2f} | — |")
         out.append("")
         # HANDOFF §3-2 개선 1호: write도 없고(gen_total=0) 추론 output도 없으면(rt=0)
         # 이 그룹은 비교할 산출물이 아예 없다는 뜻이라 비율 문장 자체가 무의미하다.
         # 조용히 0%를 찍으면 "측정된 0%"로 오독되므로, 문장을 생략하고 사유를 남긴다.
-        denom = rt + gen_total
         if denom:
             out.append(f"- 생성(write) 합계 ≈ {gen_total/1000:.0f}K vs 추론/탐색 "
                        f"{rt/1000:.0f}K — output의 {rt/denom:.0%}가 산출물이 아닌 "
                        f"오케스트레이션·추론에 쓰임")
         else:
-            out.append(f"- **생략** — {label} 그룹은 write도 추론 output도 0건이라"
+            out.append(f"- **생략** — {label}: write도 추론 output도 0건이라"
                        f" 산출물/추론 비율을 계산할 수 없습니다.")
         out.append("")
     return out

@@ -21,7 +21,13 @@ def _write_zero_output_transcript(run_dir):
 
 
 def test_zero_writes_and_zero_reasoning_output_skips_with_reason(tmp_path):
-    """write도 없고(gen_total=0) 추론 output도 없으면(rt=0) division 없이 생략 문구를 낸다."""
+    """write도 없고(gen_total=0) 추론 output도 없으면(rt=0) division 없이 생략 문구를 낸다.
+
+    Finding 1 회귀 테스트: 생략 사유 문장이 있어도 표의 '추론/탐색/보고' 행이
+    grand=1 폴백 때문에 fabricated **0%**를 찍으면 "측정된 0%"로 오독된다 —
+    그 행은 반드시 '—'여야 한다. 라벨이 이미 '그룹'을 포함해도 문구가
+    '그룹 그룹'으로 겹치지 않아야 한다.
+    """
     runs = tmp_path / "runs"
     _write_zero_output_transcript(runs / "fake-n1-r1")
     profile = Profile(
@@ -35,3 +41,7 @@ def test_zero_writes_and_zero_reasoning_output_skips_with_reason(tmp_path):
     assert "ZeroDivisionError" not in body  # render 자체가 크래시하지 않았다는 방증
     assert "생략" in body
     assert "제로 그룹" in body
+    assert "그룹 그룹" not in body, "라벨에 이미 '그룹'이 있으면 단어가 겹치면 안 된다"
+    reasoning_row = next(line for line in lines if "추론/탐색/보고" in line)
+    assert "0%" not in reasoning_row, "denom=0인데도 fabricated 0%가 렌더되면 안 된다"
+    assert "—" in reasoning_row, "denom=0이면 비율 열은 '—'여야 한다"

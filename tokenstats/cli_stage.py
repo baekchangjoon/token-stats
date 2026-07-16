@@ -1,10 +1,12 @@
 """stage-stats — 단계 구분자 기반 토큰 통계."""
 import argparse
+import json
 import sys
 from collections import Counter
 from pathlib import Path
 
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
+from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.profile import Cell, Profile, ProfileNotFound, builtin_names, load_profile
 from tokenstats.stage.render import build_report
 
@@ -65,6 +67,14 @@ def main(argv=None) -> int:
         if not p.exists():
             print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
             return 2
+    if not args.runs.is_dir():
+        print(f"--runs 경로가 디렉터리가 아닙니다: {args.runs}", file=sys.stderr)
+        return 2
+    try:
+        load_endpoints(args.endpoints)
+    except json.JSONDecodeError as e:
+        print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+        return 2
 
     autodetect_mode = args.profile is None
     if autodetect_mode:

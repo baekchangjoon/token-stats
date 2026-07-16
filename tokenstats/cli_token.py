@@ -7,6 +7,7 @@
   D. 외부 연동 유무별 — 스텁 산출 엔드포인트 vs 비산출 비교
 """
 import argparse
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -115,6 +116,19 @@ def main(argv=None) -> int:
         if not p.exists():
             print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
             return 2
+    if not args.runs.is_dir():
+        print(f"--runs 경로가 디렉터리가 아닙니다: {args.runs}", file=sys.stderr)
+        return 2
+    try:
+        load_endpoints(args.endpoints)
+    except json.JSONDecodeError as e:
+        print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+        return 2
+    try:
+        load_ledger(args.ledger)
+    except json.JSONDecodeError as e:
+        print(f"--ledger JSONL 파싱 실패: {args.ledger} ({e})", file=sys.stderr)
+        return 2
 
     autodetect_mode = args.profile is None
     if autodetect_mode:
