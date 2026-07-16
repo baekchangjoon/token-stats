@@ -597,7 +597,7 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 | REQ-009 | 프로파일 오적용 시 정직한 실패 (양 CLI) | `test_guards.py::test_req009_profile_mismatch_exits_2_with_runid_diagnostic` + `test_req009_stage_stats_also_exits_2` | E2E | 🟢 green |
 | REQ-010 | 생략된 뷰는 사유 보고 (본문+stderr) | `test_guards.py::test_req010_skip_reasons_in_body_and_stderr` | E2E | 🟢 green |
 | REQ-011 | 종료코드 규약 (4행 매트릭스) | 경로 부재·손상(exit 2): `test_guards.py::test_req011_exit_code_matrix_missing_path` + `_corrupt_endpoints_json` + `_corrupt_ledger_jsonl` + `_runs_not_a_directory`. 나머지 3행은 다른 REQ의 테스트가 겸함 — 전부 산출(exit 0)=REQ-003/004, 뷰 생략(exit 0)=REQ-005/010, run 0건(exit 2)=REQ-009 | E2E | 🟢 green |
-| REQ-012 | 정식 패키지 / sys.path 조작 없음 | **테스트 없음 — 자동화 커버리지 갭 (아래 §2.1)** | E2E | 🟡 gap |
+| REQ-012 | 정식 패키지 / sys.path 조작 없음 | `test_packaging.py::TestConsoleScripts::test_req012_console_scripts_runnable_from_outside_repo` (콘솔 스크립트 실행) + `test_packaging.py::TestNoSysPathInsert::test_req012_no_syspath_insert_in_production` (sys.path.insert 0건) + `test_packaging.py::TestSysModulesOnlyInAdapter::test_req012_sys_modules_only_in_adapter` (sys.modules 어댑터만) | E2E | 🟢 green |
 | REQ-013 | kn_estimator 부재 시 뷰 C만 격하 | `test_optional_dep.py::test_req013_view_c_skipped_without_kn_estimator` + `test_req013_load_build_slices_returns_same_arity_both_paths` | E2E | 🟢 green |
 | REQ-014 | 뷰 D는 뷰 C 없이 부분 동작 | `test_view_d_decoupled.py::test_view_d_renders_without_kn_estimator` + `test_view_d_ext_flag_line_present_when_available` (레벨: 계획은 E2E였으나 실측은 `d_external.render()` 직접 호출하는 integration 레벨 — CLI 전체 경로 테스트는 없음) | integration | 🟢 green |
 | REQ-015 | 데이터에 없는 결론 단언 금지 | `test_no_false_claims.py::test_req015_no_claims_about_absent_arms` + `test_req015_no_static_view_a_commentary` + `test_req015_view_c_keeps_computed_elasticity` + `test_req015_run_count_claim_is_computed_not_hardcoded` + `test_req015_stage_report_names_a_file_that_exists` | E2E | 🟢 green |
@@ -615,7 +615,7 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 | REQ-027 | --reps 오버라이드 (**stage-stats 전용**) | `test_golden.py::test_req027_reps_override` | E2E | 🟢 green |
 | REQ-028 | 3층 합성 산출물 스모크 | (연기 유지 — 아래 사유) | E2E | 🔵 deferred |
 
-**Coverage: 26/27 green (96%) — REQ-012 1건 gap, target 100%**
+**Coverage: 27/27 green (100%) — REQ-012 커버리지 갭 해소**
 
 커버리지 대상(분모) = Must + 미연기 Should = **27건**(변동 없음).
 - Must (19): REQ-001~007, 009~016, 018, 020, 022, 023
@@ -627,26 +627,6 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 
 > **REQ-018의 의존성**: REQ-017이 green이 되어 REQ-018도 예정대로 분모에 포함된 채 green.
 
-### 2.1 REQ-012 커버리지 갭 (Must, 미충족)
-
-REQ-012의 3개 AC 중 자동 테스트가 있는 것이 **하나도 없다**:
-1. **설치된 콘솔 스크립트로 저장소 밖에서 실행 → exit 0.** 수동 확인: `.venv/bin/stage-stats
-   --help`가 실제로 exit 0으로 사용법을 출력함을 이번 세션에서 직접 실행해 확인했다
-   (`.venv`가 editable install돼 있어 `stage-stats`/`token-stats`/`tokenstats-narrate`
-   바이너리가 존재). 그러나 **모든 E2E 테스트는 `conftest.py::run()`을 통해
-   `python -m tokenstats.cli_*`로만 도구를 기동한다** — 설치된 콘솔 스크립트 경로를 타는
-   테스트는 `tests/` 전체에 0건이다(`grep -rn 'run(\["' tests/*.py | grep -v '"-m"'`
-   결과 0건).
-2. **프로덕션 코드에 `sys.path.insert` 0건.** 수동 grep으로 확인(`tokenstats/vendor/`
-   제외 시 코드 내 실사용 0건, 주석 언급 1건뿐) — 이 grep을 실행하는 테스트는 없다.
-3. **`sys.modules` 사용처가 kn_estimator 어댑터 한 곳뿐.** 수동 grep으로 확인
-   (`tokenstats/views/c_endpoint.py`의 `sys.modules.setdefault` 한 곳) — 이 grep을
-   실행하는 테스트도 없다.
-
-세 AC 모두 **구조적으로는 충족돼 보이나(수동 확인)**, "테스트로 검증된 것만 green"
-원칙에 따라 이 REQ는 green으로 표시하지 않는다. 후속 작업: `test_e2e_installed_console_scripts`
-류의 테스트를 추가해 (a) 설치된 바이너리 실행, (b) 두 grep 불변조건을 코드로 고정해야
-분모 27건이 실제 100%가 된다.
 
 ---
 
