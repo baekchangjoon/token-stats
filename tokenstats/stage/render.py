@@ -1,0 +1,188 @@
+"""집계·렌더.
+
+출력 문자열은 legacy `tools/stage_stats.py`와 byte-identical 해야 한다.
+문구·서식·순서를 바꾸지 않는다.
+"""
+from collections import defaultdict
+from pathlib import Path
+
+from tokenstats.core.elasticity import loglog
+from tokenstats.core.endpoints import load_endpoints
+from tokenstats.core.profile import Profile
+from tokenstats.core.stats import med
+from tokenstats.stage.marker import STAGE_ROLE, STAGES
+from tokenstats.stage.parse import parse_run
+from tokenstats.stage.reconcile import reconcile
+from tokenstats.stage.sizes import method_sizes
+
+
+def aggregate(runs: Path, profile: Profile, reps, ep_keys):
+    data = {}
+    for cell in profile.cells:
+        for rep in reps:
+            run_id = profile.run_id(cell, rep)
+            turns = parse_run(runs, run_id, ep_keys)
+            if turns is None:
+                continue
+            st_cost = defaultdict(lambda: [0.0, 0])
+            art = defaultdict(lambda: [0, 0])
+            reason = defaultdict(int)
+            ep_cost = defaultdict(float)
+            for stage, target, cost, out_t, writes in turns:
+                st_cost[stage][0] += cost
+                st_cost[stage][1] += out_t
+                if target not in ("GLOBAL", "(batch)"):
+                    ep_cost[target] += cost
+                if writes:
+                    for kind, sz, _ in writes:
+                        art[kind][0] += 1
+                        art[kind][1] += sz
+                else:
+                    reason[stage] += out_t
+            data.setdefault(cell.label, {})[rep] = {
+                "stage": st_cost, "art": art, "reason": reason, "ep": ep_cost,
+                "total": sum(v[0] for v in st_cost.values()),
+                "recon": reconcile(runs, run_id, cell)}
+    return data
+
+
+def render(data, reps, version_note, cells, ms):
+    all_stages = STAGES + ["초기(마커 이전)"]
+    L = ["# 단계 구분자 기반 토큰 통계 (뷰 A′/B′/C′ + 대사)", "",
+         f"> {version_note}",
+         "> 측정: flat / flat+template × opus / sonnet, N=8. 오케스트레이터가 단계 시작마다",
+         "> `LEGACY_STAGE_BEGIN <단계> <대상>`을 실행 — command 텍스트와 **tool_result",
+         "> stdout(루프 echo)** 양쪽에서 결정적으로 회수한다. 저작 턴은 write 파일 슬러그로",
+         "> 엔드포인트를 교차 보정. flat+template의 단계 라벨은 표준 매핑",
+         "> (분석→step3, 케이스 설계→step2/2b, spec+렌더→step4, 검증→step5) 강제.",
+         "> 생성: `tools/stage_stats.py`.", ""]
+
+    # A′
+    L += ["## A′. 단계별 비용 — 4셀 비교", "",
+          "셀 값은 `비용 (그 run 총비용 대비 비중)`. "
+          + ("**1회차(rep4) 단일 측정 — 3회 완료 후 중앙값으로 갱신 예정.**"
+             if len(reps) == 1 else f"{len(reps)}회 중앙값."), "",
+          "| 단계 | 역할 | " + " | ".join(c.label for c in cells) + " |",
+          "|" + "---|" * (len(cells) + 2)]
+    for st in all_stages:
+        row, any_val = [], False
+        for cell in cells:
+            label = cell.label
+            cs = [data[label][r]["stage"][st][0] for r in reps
+                  if label in data and r in data[label] and st in data[label][r]["stage"]]
+            tot = med([data[label][r]["total"] for r in reps
+                       if label in data and r in data[label]])
+            if cs:
+                any_val = True
+                c = med(cs)
+                row.append(f"${c:.2f} ({c/tot:.0%})" if tot else f"${c:.2f}")
+            else:
+                row.append("—")
+        if any_val:
+            L.append(f"| {st} | {STAGE_ROLE.get(st, '')} | " + " | ".join(row) + " |")
+    tot_row = []
+    for cell in cells:
+        label = cell.label
+        ts = [data[label][r]["total"] for r in reps if label in data and r in data[label]]
+        tot_row.append(f"**${med(ts):.2f}**" if ts else "—")
+    L += ["| **합계** | | " + " | ".join(tot_row) + " |", ""]
+
+    # 대사
+    L += ["## 대사(Reconciliation): 마커 vs 실행·산출물 증거", "",
+          "마커는 '단계를 시작했다는 선언'일 뿐이므로, 스킬 실행 횟수와 산출물 존재로 실제",
+          "수행 여부를 교차 검증한다. **⚠️는 마커는 찍었으나 작업 증거가 없는 단계** —",
+          "게이트(커버리지·컴파일)가 잡지 못하는 조용한 생략의 탐지기다.", ""]
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        rep0 = reps[0]
+        if rep0 not in data[label] or not data[label][rep0]["recon"]:
+            continue
+        L += [f"### {label} (rep{rep0})", "",
+              "| 단계 | 마커 | 스킬 실행 | 산출물 증거 | 판정 |", "|---|---|---|---|---|"]
+        for st, mk, sk, ar, verdict in data[label][rep0]["recon"]:
+            L.append(f"| {st} | {mk} | {sk} | {ar} | {verdict} |")
+        L.append("")
+
+    # B′
+    L += ["## B′. 산출물 유형별 + 추론/탐색의 단계 귀속", "",
+          "산출물 행 = 콘텐츠 환산 토큰(chars/4). '추론/탐색 @ 단계' 행 = write 없는 턴의",
+          "output 실측을 그 턴이 속한 단계로 귀속 — 기존 뷰 B의 단일 '추론/탐색 79%' 행이",
+          "어느 단계의 추론이었는지로 분해된다.", ""]
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        L += [f"### {label}", "", "| 항목 | 토큰 | 비율 |", "|---|---|---|"]
+        arts = sorted({k for r in reps if r in data[label] for k in data[label][r]["art"]},
+                      key=lambda k: -med([data[label][r]["art"][k][1] for r in reps
+                                          if r in data[label] and k in data[label][r]["art"]]))
+        gen_map = {k: med([data[label][r]["art"][k][1] for r in reps
+                           if r in data[label] and k in data[label][r]["art"]]) / 4 for k in arts}
+        reason_map = {st: med([data[label][r]["reason"].get(st, 0) for r in reps
+                               if r in data[label]]) for st in all_stages}
+        reason_map = {k: v for k, v in reason_map.items() if v > 100}
+        grand = sum(gen_map.values()) + sum(reason_map.values()) or 1
+        for k in arts:
+            L.append(f"| 생성: {k} | {gen_map[k]/1000:.1f}K | {gen_map[k]/grand:.0%} |")
+        for st in all_stages:
+            if st in reason_map:
+                L.append(f"| 추론/탐색 @ {st} ({STAGE_ROLE.get(st, '')}) "
+                         f"| {reason_map[st]/1000:.1f}K | {reason_map[st]/grand:.0%} |")
+        L.append("")
+
+    # C′
+    keys = list(ms)
+    L += ["## C′. 엔드포인트별 비용 vs 메소드 크기", "",
+          "w_m = 핸들러 메소드 + 호출되는 서비스 메소드 본문 크기(bytes/4) — 파일 단위",
+          "슬라이스보다 좁은 '실제 로직' 척도. 비용은 마커 `<대상>` + write 슬러그로 귀속된",
+          "엔드포인트 단위 합계 (루프 배치 턴은 EP 미분리라 제외 — 하단 한계 참조).", ""]
+    wm_min = min(v["w_m_tokens"] for v in ms.values()) or 1
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        ep_meds = {}
+        for key in keys:
+            cs = [data[label][r]["ep"].get(key, 0) for r in reps if r in data[label]]
+            cs = [c for c in cs if c > 0]
+            if cs:
+                ep_meds[key] = med(cs)
+        if len(ep_meds) < 4:
+            L += [f"### {label}", "", f"(EP 귀속 표본 부족: {len(ep_meds)}건 — 루프 배치 비중이 큼)", ""]
+            continue
+        c_min = min(ep_meds.values()) or 1
+        L += [f"### {label}", "",
+              "| Endpoint | w_m | w_m 배수 | 귀속 비용 | 비용 배수 |", "|---|---|---|---|---|"]
+        for key in keys:
+            if key not in ep_meds:
+                continue
+            wm, c = ms[key]["w_m_tokens"], ep_meds[key]
+            L.append(f"| {key} | {wm:,} | {wm/wm_min:.1f}x | ${c:.2f} | {c/c_min:.2f}x |")
+        pairs = [(ms[k]["w_m_tokens"], v) for k, v in ep_meds.items()]
+        beta, r, n = loglog(pairs)
+        L += ["", f"- log-log 탄성 α={beta:.2f}, r={r:.2f} (n={n})", ""]
+
+    L += ["## 한계", "",
+          "- 마커는 지시 준수 의존 — 대사 뷰가 준수·수행을 교차 검증하고, 마커<3 run은 무효.",
+          "- 루프 배치 턴(스킬 N회를 Bash 1호출로)은 EP별 분리 불가 → '(batch)'로 묶여 C′",
+          "  표본에서 제외. flat의 효율 일부가 이 배치에서 나온다는 것 자체가 관찰 결과다.",
+          "- 마커-증거 대사에서 '증거'는 정적 산출물 기준 — 산출물 없이 머리로만 수행한 설계"
+          " 단계는 '마커만'으로 보일 수 있어 산출물 요구가 있는 단계(step2b 등)에서만 강한 신호다.",
+          "- w_m은 정적 추출 — 리플렉션·동적 디스패치 호출은 누락 가능."]
+    return "\n".join(L) + "\n"
+
+
+def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps):
+    """(리포트 문자열, missing 목록)."""
+    ep_keys, _ = load_endpoints(endpoints)
+    data = aggregate(runs, profile, reps, ep_keys)
+    missing = [(c.label, r) for c in profile.cells for r in reps
+               if c.label not in data or r not in data.get(c.label, {})]
+    note = ("**v1 — 1회차(rep4) 단일 측정. 중앙값 아님 — 3회 완료 후 갱신 예정.**"
+            if reps == [4] else f"v2 — rep {reps} 중앙값.")
+    if missing:
+        note += f" (구분자 파싱 실패/미실행: {missing})"
+    ms = method_sizes(sut, endpoints)
+    return render(data, reps, note, profile.cells, ms), missing

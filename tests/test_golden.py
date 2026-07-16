@@ -10,21 +10,64 @@ from conftest import run
 GOLDEN = Path(__file__).parent / "golden"
 
 
-def test_req003_stage_stats_rv3_byte_identical(repo, sut):
-    """REQ-003 (P0): stage_stats가 rv3 데이터로 커밋본을 byte-identical 재현."""
-    out = repo / "results" / "stage-stats.md"
-    before = out.read_bytes()
-    try:
-        p = run(["tools/stage_stats.py", "41", "42", "43"], cwd=repo)
-        assert p.returncode == 0, p.stderr
-        assert out.read_bytes() == (GOLDEN / "stage-stats.rv3.md").read_bytes()
-    finally:
-        out.write_bytes(before)
-
-
 def test_req004_token_stats_session1_byte_identical(session1_root):
     """REQ-004 (P0): token_stats가 세션1 데이터로 커밋본을 byte-identical 재현."""
     p = run(["tools/token_stats.py"], cwd=session1_root)
     assert p.returncode == 0, p.stderr
     produced = session1_root / "results" / "token-stats.md"
     assert produced.read_bytes() == (GOLDEN / "token-stats.session1.md").read_bytes()
+
+
+def test_req003_stage_stats_cli_byte_identical(repo, sut, tmp_path):
+    """REQ-003 (P1): 신규 CLI가 같은 골든을 여전히 byte-identical 재현."""
+    out = tmp_path / "stage-stats.md"
+    p = run(["-m", "tokenstats.cli_stage",
+             "--runs", str(repo / "results" / "runs"),
+             "--endpoints", str(repo / "results" / "endpoints.json"),
+             "--sut", str(sut),
+             "--profile", "rv3",
+             "--reps", "41", "42", "43",
+             "--out", str(out)], cwd=repo)
+    assert p.returncode == 0, p.stderr
+    assert out.read_bytes() == (GOLDEN / "stage-stats.rv3.md").read_bytes()
+
+
+def test_req001_stage_stats_runs_outside_repo(repo, sut, tmp_path):
+    """REQ-001: 저장소 루트 가정 없이 임의 경로로 동작."""
+    out = tmp_path / "deep" / "nested" / "r.md"
+    p = run(["-m", "tokenstats.cli_stage",
+             "--runs", str(repo / "results" / "runs"),
+             "--endpoints", str(repo / "results" / "endpoints.json"),
+             "--sut", str(sut),
+             "--profile", "rv3", "--reps", "41",
+             "--out", str(out)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert out.exists()
+
+
+def test_req002_stage_stats_needs_no_ledger(repo, sut, tmp_path):
+    """REQ-002: 원장 없이도 동작한다 (stage_stats는 원장을 읽지 않는다)."""
+    runs = tmp_path / "runs"
+    runs.symlink_to(repo / "results" / "runs")
+    # 원장 파일이 없는 디렉터리다 — --ledger 인자 자체가 존재하지 않아야 한다
+    p = run(["-m", "tokenstats.cli_stage",
+             "--runs", str(runs),
+             "--endpoints", str(repo / "results" / "endpoints.json"),
+             "--sut", str(sut),
+             "--profile", "rv3", "--reps", "41", "42", "43",
+             "--out", str(tmp_path / "r.md")], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert (tmp_path / "r.md").read_bytes() == (GOLDEN / "stage-stats.rv3.md").read_bytes()
+
+
+def test_req027_reps_override(repo, sut, tmp_path):
+    """REQ-027: --reps가 프로파일 default_reps를 덮어쓴다."""
+    out = tmp_path / "r.md"
+    p = run(["-m", "tokenstats.cli_stage",
+             "--runs", str(repo / "results" / "runs"),
+             "--endpoints", str(repo / "results" / "endpoints.json"),
+             "--sut", str(sut), "--profile", "rv3", "--reps", "41",
+             "--out", str(out)], cwd=repo)
+    assert p.returncode == 0, p.stderr
+    # rep 41 단독이면 legacy가 "1회차 단일 측정" 취지 문구를 낸다
+    assert "v2 — rep [41] 중앙값" in out.read_text()
