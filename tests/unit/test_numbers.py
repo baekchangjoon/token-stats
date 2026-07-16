@@ -110,3 +110,23 @@ def test_w_span_lookalike_prose_is_still_excluded():
     """'w 배수' 문구가 있어도 emitter의 고정 골격(비용 배수는 …안에 머문다)이 없으면
     표 줄로 오인하지 않는다."""
     assert extract_table_numbers("위 표에서 w 배수는 흥미로운 지표다 24개 있다.\n") == []
+
+
+def test_km_boundary_survives_glued_hangul_particle():
+    """task-15 — 파이썬 \\b는 \\w(한글 음절 포함) 기준이라 'K였다'처럼 조사가 바로
+    붙으면 경계가 성립하지 않아 K/M 분기가 실패하고 소수 분기로 새어 '0.3'만
+    뽑혔다(버그). K/M 뒤 경계를 부정 전방탐색으로 바꿔 조사가 붙어도 'K'까지
+    통째로 뽑혀야 한다."""
+    md = "| step3 | 탐색은 0.3K였다 |\n"
+    assert extract_table_numbers(md) == ["0.3K"]
+
+
+def test_km_with_trailing_space_unchanged():
+    """공백이 뒤따르는 기존 케이스는 회귀 없이 그대로 'K'까지 뽑힌다."""
+    assert extract_table_numbers("| 12.3K |") == ["12.3K"]
+
+
+def test_km_not_matched_when_followed_by_letter():
+    """'100Kb'처럼 K 뒤에 영숫자가 곧바로 이어지면 단위 표기가 아니므로 K를
+    토큰에 포함시키면 안 된다(과다매치 방지)."""
+    assert extract_table_numbers("| 파일은 100Kb다 |") == []

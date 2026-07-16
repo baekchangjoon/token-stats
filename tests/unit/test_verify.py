@@ -108,3 +108,12 @@ def test_raw_full_precision_citation_passes():
     이를 미허용으로 잘못 반려했다. 지어내지 않은 정확한 인용을 오탐하면 안 된다."""
     assert verify("비용은 정확히 $5.4321이다.\n", STATS) == []
     assert verify("정확한 값은 5.4321이다.\n", STATS) == []
+
+
+def test_km_form_with_glued_particle_does_not_false_reject():
+    """task-15 — core.numbers.TOKEN_RE의 K/M 경계가 \\b(한글도 \\w라 조사 앞에서
+    경계가 안 생김)일 때는 'K였다'처럼 조사가 바로 붙은 실제 산문에서 K가
+    잘려나가 '12.3'만 뽑혔다. '12.3'은 output_tokens=12345의 허용 표시형에
+    없으므로(허용 표시형은 '12.3K') 정당한 인용이 미탐(오탐 반려)됐다. 경계를
+    고친 뒤에는 조사가 바로 붙어도 'K'까지 통째로 뽑혀 정상 통과해야 한다."""
+    assert verify("출력은 12.3K였다.\n", STATS) == []
