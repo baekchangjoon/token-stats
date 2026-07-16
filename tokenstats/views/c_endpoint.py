@@ -103,8 +103,16 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         return ([_TITLE, "", f"> **생략** — {empty_reason}", ""],
                 {"rendered": False, "skipped_reason": empty_reason, "ext_flag": None})
     # 귀속에 실제로 기여한 run 수 — 헤더의 'N run 중앙값'이 이 값에서 나온다.
-    contributing_runs = {run_id for key in keys for run_id in per_ep[key]}
-    out = _header(len(contributing_runs))
+    #
+    # Finding 3 (task-11 리뷰 라운드 1): 모든 엔드포인트의 run_id를 합집합하면 과대
+    # 계상된다 — median은 EP마다 별도로 잡히는데(위 costs = per_ep[key].values()),
+    # E1이 r1에서만, E2가 r3에서만 나왔다면 실제로는 EP당 단일 run median인데도
+    # 합집합 크기(2)가 "2 run 중앙값"이라고 주장하게 된다. 대신 EP별 기여 run 수의
+    # 최댓값을 쓴다 — 어떤 median도 실제 표본 수 이상으로 부풀려 보이지 않는다.
+    # session1은 EP 귀속이 사실상 단일 run(r3)에서만 나와(§_header 문서 참고) 이
+    # 값이 여전히 1이다 — 즉 이 변경으로 골든의 수치는 움직이지 않는다.
+    contributing_runs = max((len(per_ep[key]) for key in keys if per_ep[key]), default=0)
+    out = _header(contributing_runs)
     w_min = min(r[1] for r in rows_c) or 1
     c_min = min(r[2] for r in rows_c) or 1
     rows_data = []

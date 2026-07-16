@@ -72,3 +72,41 @@ def test_prose_about_kn_estimator_default_is_excluded():
 
 def test_prose_with_percent_numbers_yields_nothing():
     assert extract_table_numbers("산문에 83% 와 71%가 있다.\n") == []
+
+
+def test_extracts_gen_total_line():
+    """Finding 1 — views/b_artifacts.py의 '생성(write) 합계 ≈ …' 줄은 계산값이 산문에
+    보간된다. golden token-stats.session1.md 112행을 그대로 읽어와 검증한다."""
+    line = _GOLDEN[111]  # "- 생성(write) 합계 ≈ 15K vs 추론/탐색 57K — output의 79%가 …"
+    assert "생성(write) 합계" in line  # 골든 라인 번호가 밀리지 않았는지 확인
+    assert extract_table_numbers(line) == ["15K", "57K", "79%"]
+
+
+def test_extracts_w_span_line():
+    """Finding 1 — views/c_endpoint.py의 'w 배수는 최대 **Nx**…비용 배수는 **Nx**…' 줄도
+    계산값이 산문에 보간된다. golden token-stats.session1.md 162행을 그대로 읽어와 검증한다."""
+    line = _GOLDEN[161]  # "위 표에서 w 배수는 최대 **24x**까지 벌어지지만 비용 배수는 **2.5x** …"
+    assert "w 배수는 최대" in line  # 골든 라인 번호가 밀리지 않았는지 확인
+    assert extract_table_numbers(line) == ["24", "2.5"]
+
+
+def test_view_a_synthesis_bullet_still_excluded():
+    """Finding 1 회귀 방지 — P3에서 삭제된 '뷰 A 종합 해설' 불릿(계산값이 아니라 세션1
+    데이터를 사람이 해석해 소스에 타이핑했던 정적 산문)은 골든에만 남아있고 산출물에는
+    없다. 새로 넓힌 게이트가 이걸 다시 읽으면 모든 골든 테스트가 깨진다 — golden
+    token-stats.session1.md 89행을 그대로 읽어와 여전히 제외되는지 확인한다."""
+    line = _GOLDEN[88]  # "- **어느 토폴로지든 저작 단계가 지배한다**: batched는 step3+step4가 83%, …"
+    assert "어느 토폴로지든 저작 단계가 지배한다" in line  # 골든 라인 번호가 밀리지 않았는지 확인
+    assert extract_table_numbers(line) == []
+
+
+def test_gen_total_lookalike_prose_is_still_excluded():
+    """'생성(write) 합계' 문구가 있어도 emitter의 고정 골격(vs 추론/탐색 … 오케스트레이션·
+    추론에 쓰임)이 없으면 표 줄로 오인하지 않는다."""
+    assert extract_table_numbers("생성(write) 합계는 이 문서에서 다루지 않는다 83%.\n") == []
+
+
+def test_w_span_lookalike_prose_is_still_excluded():
+    """'w 배수' 문구가 있어도 emitter의 고정 골격(비용 배수는 …안에 머문다)이 없으면
+    표 줄로 오인하지 않는다."""
+    assert extract_table_numbers("위 표에서 w 배수는 흥미로운 지표다 24개 있다.\n") == []

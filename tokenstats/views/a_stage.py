@@ -122,12 +122,35 @@ def _flat_stage_section(runs: Path, label, run_ids, markers, order_hint, attribu
     return out, group_data
 
 
+def _attribution_sentence(profile: Profile) -> str:
+    """서브에이전트/flat 귀속 방식 설명 문장 — 이 프로파일에 **실제로 있는** arm에서 도출한다.
+
+    예전에는 "batched/per_endpoint/tiering"을 소스에 박아뒀는데, rv3 프로파일(서브에이전트
+    암 0개)로 이 도구를 돌리면 그 arm들이 데이터셋에 아예 없는데도 "실측 그대로 집계됐다"고
+    단언하는 거짓 문장이 나왔다 — 뷰 A 표는 전부 flat 마커-휴리스틱뿐인데도 (Finding 2).
+    두 목록(subagent_arms/heuristic_groups) 중 하나가 비어도 참인 문장이 되도록 조건을 나눈다.
+    """
+    subagent_arms = [c.arm for c in profile.cells if c.topology == "subagent"]
+    heuristic_groups = bool(profile.view_groups.get("A"))
+    if subagent_arms and heuristic_groups:
+        return (f"서브에이전트 암({'/'.join(subagent_arms)})은 스테이지가 별도 유닛"
+                "(트랜스크립트 파일)으로 분리되어 **실측 그대로** 집계되고, flat 계열은"
+                " 단일 세션이라 도구 호출 마커로 구간을 **휴리스틱 귀속**했다 (각 표 하단"
+                " 주의 참조).")
+    if subagent_arms:
+        return (f"서브에이전트 암({'/'.join(subagent_arms)})은 스테이지가 별도 유닛"
+                "(트랜스크립트 파일)으로 분리되어 **실측 그대로** 집계됐다 — 이 프로파일에는"
+                " flat 계열 마커-휴리스틱 귀속 그룹이 없다.")
+    if heuristic_groups:
+        return ("이 프로파일에는 서브에이전트 암이 없어, flat 계열은 단일 세션이라 도구"
+                " 호출 마커로 구간을 **휴리스틱 귀속**했다 (각 표 하단 주의 참조).")
+    return "이 프로파일에는 뷰 A로 귀속할 서브에이전트 암도 flat 마커-휴리스틱 그룹도 없다."
+
+
 def render(rows: list[dict], runs: Path, profile: Profile) -> tuple[list[str], dict]:
     out = [f"## A. 파이프라인 단계별 토큰·비용 (N={profile.n}, run 중앙값)", "",
            "**무엇을 보여주나**: 같은 일을 하는 파이프라인이라도 비용이 어느 단계에 몰리는지.",
-           "서브에이전트 암(batched/per_endpoint/tiering)은 스테이지가 별도 유닛(트랜스크립트"
-           " 파일)으로 분리되어 **실측 그대로** 집계되고, flat 계열은 단일 세션이라 도구 호출"
-           " 마커로 구간을 **휴리스틱 귀속**했다 (각 표 하단 주의 참조).", "",
+           _attribution_sentence(profile), "",
            "**읽는 법**: '비중'이 그 run 총비용에서 해당 단계가 차지하는 몫. cache_read가"
            " 크면 '큰 컨텍스트를 여러 턴 물고 돈' 단계, output이 크면 '많이 써낸' 단계다.", ""]
     groups: list[dict] = []
