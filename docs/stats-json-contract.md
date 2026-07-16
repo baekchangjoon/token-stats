@@ -118,10 +118,14 @@
     "cells": [
       {
         "label": "flat/opus", "rendered": true,
+        "elasticity": { "alpha": 0.46715123, "r": 0.57142574, "n": 8 },
         "rows": [
           { "endpoint": "GET /items/sync", "w_m_tokens": 1187,
             "w_m_ratio": 5.6794258, "cost_usd": 3.7065315, "cost_ratio": 8.1097737 }
-          // w_m = 메서드 단위 정적 슬라이스(SUT 코드 크기 근사)
+          // w_m = 메서드 단위 정적 슬라이스(SUT 코드 크기 근사).
+          // tokenstats/stage/sizes.py::method_sizes로 계산된 값
+          // ((handler_len + svc_len) // 4 휴리스틱).
+          // kn_estimator와 무관하고 build_slices와는 다른 경로에서 나온다.
         ]
       }
     ]
@@ -161,6 +165,19 @@
           // 값이라, 원장의 유닛별 실측치(measured)와 담는 필드 수가 다르다
         ],
         "total_usd": 12.05
+      },
+      {
+        "label": "script_driven (스크립트 원본 실행)", "arm": "script_driven",
+        "topology": "script_driven", "attribution": "measured",
+        "stages": [
+          { "stage": "legacy-exp-prestep",
+            "cost_usd": 1.1992932, "output_tokens": 17440,
+            "cache_read_tokens": 1837534 }
+          // script_driven 토폴로지의 stage 항목엔 role과 share가 없다.
+          // 역시 cache_write_tokens도 없다. 필드 부재는 topology에 따라
+          // 결정된다 (attribution이 아니라).
+        ],
+        "total_usd": 7.5
       }
     ]
   },
@@ -208,6 +225,10 @@
 `token-stats`의 뷰 C가 이 모양을 그대로 쓰고, `stage-stats`의 개별 셀(`cells[i]`)도
 `"rendered": false`로 같은 패턴을 따른다. **"생략을 데이터에 명시적으로 남긴다"**는
 design spec의 의도(§4.2)는 코드에 그대로 구현돼 있다.
+
+**`stage-stats` C_prime의 `elasticity`**: 각 셀에 `elasticity` 객체가 포함되며,
+구조는 `{ "alpha": <계수>, "r": <R값>, "n": <표본수> }` — `w_span`/`c_span` 키는 없다.
+이는 `token-stats` 뷰 C의 elasticity(`{ "alpha", "r", "n", "w_span", "c_span" }`)와 다르다.
 
 **spec과의 차이 정리**:
 
