@@ -3,7 +3,9 @@
 이 뷰만 kn_estimator(정적 슬라이스 w)에 의존한다. EP별 비용 귀속 자체는
 `_ep_attribution`이 담당하며 kn_estimator와 무관하다 — 뷰 D가 그것을 공유한다.
 
-출력 문자열은 legacy `tools/token_stats.py`와 byte-identical 해야 한다.
+표의 **수치**는 legacy `tools/token_stats.py`와 동일해야 한다(tests/test_golden.py의
+표 수치 순서열 게이트). 정적 해석 산문은 P3에서 제거됐으므로 byte-identical은 더 이상
+성립하지 않는다 — 계산되지 않는 결론을 이 모듈에 다시 넣지 않는다.
 """
 from pathlib import Path
 
@@ -32,17 +34,30 @@ def load_build_slices():
         return None, f"kn_estimator 사용 불가: {e}"
 
 
-_HEADER = ["## C. 엔드포인트별 비용 · SUT 코드 사이즈(w) 대비", "",
-           "**무엇을 보여주나**: \"코드가 큰 엔드포인트일수록 토큰이 많이 드는가?\"에 대한",
-           "실측 답. per_endpoint 암은 엔드포인트×스테이지마다 서브에이전트를 따로 스폰하므로,",
-           "각 서브에이전트의 메타(E1~E8)를 통해 **비용을 엔드포인트 단위로 정확히 귀속**할 수",
-           "있다 (3 run 중앙값, 프로젝트 공통 단계 prestep/step1 제외).", "",
-           "**w란**: kn-estimator의 정적 슬라이스 — 그 엔드포인트를 처리할 때 LLM이 읽게 될",
-           "코드량 근사 (핸들러 본문 + 주입된 서비스/DAO 추적 + MyBatis XML, bytes/4).", "",
-           "**읽는 법**: 'w 배수'와 '비용 배수'는 각 열의 최솟값을 1로 잡은 상대값이다. 두",
-           "배수가 비례하면 \"코드 크기가 비용을 결정\", 무관하면 \"고정 오버헤드가 지배\"다.", "",
-           "| Endpoint | w (tokens) | **w 배수** | EP당 비용 | **비용 배수** | $/1K·w | output |",
-           "|---|---|---|---|---|---|---|"]
+_TITLE = "## C. 엔드포인트별 비용 · SUT 코드 사이즈(w) 대비"
+
+
+def _header(n_runs: int) -> list[str]:
+    """표 헤더. run 수는 실제로 귀속에 기여한 run 수에서 계산한다.
+
+    legacy는 "3 run 중앙값"을 소스에 박아뒀는데, 세션1에서조차 거짓이었다:
+    EP 귀속은 서브에이전트 meta의 description이 `E#`로 시작하는 것만 집계하는데
+    per_endpoint-n8-r1/-r2는 그 형식이 아니어서 0/50건이 매치했고(-r3만 48/50건),
+    정규식에 걸리지 않은 r1·r2는 조용히 탈락해 실제로는 단일 run 수치였다.
+    귀속 계산 자체는 건드리지 않는다 — 바꾸면 표의 수치가 움직인다. 여기서는
+    수치가 실제로 몇 run에서 나왔는지를 사실대로 밝히기만 한다.
+    """
+    return [_TITLE, "",
+            "**무엇을 보여주나**: \"코드가 큰 엔드포인트일수록 토큰이 많이 드는가?\"에 대한",
+            "실측 답. per_endpoint 암은 엔드포인트×스테이지마다 서브에이전트를 따로 스폰하므로,",
+            "각 서브에이전트의 메타(E1~E8)를 통해 **비용을 엔드포인트 단위로 정확히 귀속**할 수",
+            f"있다 ({n_runs} run 중앙값, 프로젝트 공통 단계 prestep/step1 제외).", "",
+            "**w란**: kn-estimator의 정적 슬라이스 — 그 엔드포인트를 처리할 때 LLM이 읽게 될",
+            "코드량 근사 (핸들러 본문 + 주입된 서비스/DAO 추적 + MyBatis XML, bytes/4).", "",
+            "**읽는 법**: 'w 배수'와 '비용 배수'는 각 열의 최솟값을 1로 잡은 상대값이다. 두",
+            "배수가 비례하면 \"코드 크기가 비용을 결정\", 무관하면 \"고정 오버헤드가 지배\"다.", "",
+            "| Endpoint | w (tokens) | **w 배수** | EP당 비용 | **비용 배수** | $/1K·w | output |",
+            "|---|---|---|---|---|---|---|"]
 
 
 def _slices(build_slices, sut: Path, eps: list[dict]):
@@ -67,10 +82,9 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
     """
     build_slices, reason = load_build_slices()
     if build_slices is None:
-        return ([_HEADER[0], "", f"> **생략** — {reason}", ""],
+        return ([_TITLE, "", f"> **생략** — {reason}", ""],
                 {"rendered": False, "skipped_reason": reason, "ext_flag": None})
     w, ext = _slices(build_slices, sut, eps)
-    out = list(_HEADER)
     pairs = []
     rows_c = []
     for key in keys:
@@ -86,8 +100,11 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         # per_ep가 전 엔드포인트에서 비어 rows_c가 0건 — min()이 ValueError로 죽는다.
         # kn_estimator는 있지만(build_slices 성공) EP 귀속 표본이 없는 경우다.
         empty_reason = "EP 귀속 표본 0건 — per_endpoint 토폴로지 arm이 이 데이터셋에 없습니다"
-        return ([_HEADER[0], "", f"> **생략** — {empty_reason}", ""],
+        return ([_TITLE, "", f"> **생략** — {empty_reason}", ""],
                 {"rendered": False, "skipped_reason": empty_reason, "ext_flag": None})
+    # 귀속에 실제로 기여한 run 수 — 헤더의 'N run 중앙값'이 이 값에서 나온다.
+    contributing_runs = {run_id for key in keys for run_id in per_ep[key]}
+    out = _header(len(contributing_runs))
     w_min = min(r[1] for r in rows_c) or 1
     c_min = min(r[2] for r in rows_c) or 1
     rows_data = []
@@ -104,26 +121,17 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         w_span = max(p[0] for p in pairs) / min(p[0] for p in pairs)
         c_span = max(p[1] for p in pairs) / min(p[1] for p in pairs)
         elasticity = {"alpha": beta, "r": r, "n": n, "w_span": w_span, "c_span": c_span}
-        out += ["", "### 해설: 코드 크기와 비용은 거의 무관하다", "",
+        # 아래는 전부 실측값 보간이거나 α의 정의다 — 데이터가 바뀌면 값도 바뀐다.
+        # 여기 있던 고정 결론("사실상 **무상관**이다", 1·2·3 항목, kn-estimator 함의)은
+        # 세션1 데이터의 해석을 소스에 타이핑한 것이라 제거했다. 그 해석은
+        # docs/reports/2026-07-16-session1-token-stats-해설.md 에 보존돼 있다.
+        out += ["", "### 코드 크기(w) 대비 비용 탄성", "",
                 f"위 표에서 w 배수는 최대 **{w_span:.0f}x**까지 벌어지지만 비용 배수는"
                 f" **{c_span:.1f}x** 안에 머문다. 이를 정량화한 것이 log-log 탄성 α다:", "",
                 "```",
                 "비용 ∝ w^α 로 가정하고 로그-로그 회귀하면",
                 f"  α(실측) = {beta:.2f},  상관계수 r = {r:.2f}  (n={n})",
                 "  α=1이면 '코드 2배 → 비용 2배', α=0이면 '코드 크기 무관'",
-                "```", "",
-                f"α≈{beta:.2f}, r≈{r:.2f}은 사실상 **무상관**이다. 왜 그런가:", "",
-                "1. **고정 턴 오버헤드가 지배** — 엔드포인트 하나를 처리하려면 코드가 크든 작든"
-                " 스폰→지침 로드→파일 열기→산출물 작성→보고의 기본 턴 세트가 돈다. 이 고정분이"
-                " EP당 $5~6이고, 코드 크기가 더하는 변동분은 그 위의 ±$3 수준이다.",
-                "2. **LLM은 파일 전체를 읽지 않는다** — w는 '읽을 수 있는 코드량'의 상한이지"
-                " 실제 읽는 양이 아니다. 큰 서비스 파일도 핸들러 관련 부분만 Grep/부분 Read로"
-                " 접근하는 패턴이 트랜스크립트에서 관찰된다.",
-                "3. 예외가 규칙을 증명한다 — 표에서 비용 배수 상위(traffic excel, history excel)는"
-                " w가 아니라 **산출물 요구가 복잡한**(엑셀 생성 검증, 다단계 전처리) 엔드포인트다.",
-                "", "**kn-estimator 함의**: 기본 α=0.5는 이 SUT에서 w의 영향을 과대평가한다 —"
-                " 민감도 밴드 하한(α=0)이 실측에 가깝다. 단 n=8 단일 프로젝트 관측이므로 기본값"
-                " 변경 대신 밴드를 유지하고, w의 역할은 비용 예측보다 **청크 균형 배치**"
-                "(무거운 EP가 한 청크에 몰리지 않게)로 이해하는 것이 안전하다."]
+                "```", ""]
     return out, {"rendered": True, "ext_flag": {k: ext.get(k) for k in keys},
                 "rows": rows_data, "elasticity": elasticity}

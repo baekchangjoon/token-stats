@@ -78,7 +78,7 @@ def render(data, reps, version_note, cells, ms):
          "> stdout(루프 echo)** 양쪽에서 결정적으로 회수한다. 저작 턴은 write 파일 슬러그로",
          "> 엔드포인트를 교차 보정. flat+template의 단계 라벨은 표준 매핑",
          "> (분석→step3, 케이스 설계→step2/2b, spec+렌더→step4, 검증→step5) 강제.",
-         "> 생성: `tools/stage_stats.py`.", ""]
+         "> 생성: `stage-stats` CLI (`tokenstats/cli_stage.py`).", ""]
 
     # A′
     L += ["## A′. 단계별 비용 — 4셀 비교", "",

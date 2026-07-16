@@ -3,8 +3,9 @@
 서브에이전트 암은 스테이지가 별도 유닛으로 분리되어 원장에서 실측 그대로 집계되고,
 flat 계열은 단일 세션이라 도구 호출 마커로 구간을 휴리스틱 귀속한다.
 
-출력 문자열은 legacy `tools/token_stats.py`와 byte-identical 해야 한다.
-문구·서식·순서를 바꾸지 않는다.
+표의 **수치**는 legacy `tools/token_stats.py`와 동일해야 한다(tests/test_golden.py의
+표 수치 순서열 게이트). 정적 해석 산문은 P3에서 제거됐으므로 byte-identical은 더 이상
+성립하지 않는다 — 계산되지 않는 결론을 이 모듈에 다시 넣지 않는다.
 """
 import re
 from collections import defaultdict
@@ -196,17 +197,8 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> tuple[list[str], d
         groups.append({"label": cell.label, "arm": cell.arm, "topology": cell.topology,
                        "attribution": "measured", "stages": stages_data,
                        "total_usd": sum(r["cost_usd"] for r in sd)})
-    out += ["### 뷰 A 종합 해설", "",
-            "- **어느 토폴로지든 저작 단계가 지배한다**: batched는 step3+step4가 83%,"
-            " flat은 step4(준비 read 포함)가 ~71%, per_endpoint도 step3+step4가 55%."
-            " 절감 노력이 토폴로지가 아니라 저작 단계 자체(→템플릿화)로 향해야 하는 이유의"
-            " 단계별 증거다.",
-            "- **per_endpoint의 낭비는 모든 단계에서 균등하게 발생하지 않는다**: batched 대비"
-            " step2b(35배)·step5(10배)·step2(16배)처럼 '엔드포인트마다 반복된 가벼운 단계'의"
-            " 증폭이 크다 — 고정 스폰 오버헤드가 단계 수×엔드포인트 수만큼 곱해진 결과.",
-            "- **tiering의 절감 위치가 정확히 보인다**: haiku로 내린 step0/1/5가 $1.6→$0.16으로"
-            " 줄었고 저작 단계(step3/4)는 유지 — 의도한 대로 동작했다는 단계 수준 검증.",
-            "- **template의 구조 전환**: flat의 'step4 71%'가 template에서는 'spec 작성 82% +"
-            " 렌더 17%'로 재편된다. 저작이 사라진 게 아니라 **컴팩트한 spec 작성으로 압축**되고,"
-            " Java/SQL 본문 생성은 토큰 0의 렌더러가 맡는다.", ""]
+    # '뷰 A 종합 해설' 블록은 여기 있었다. 계산값이 아니라 세션1 데이터를 사람이 읽고
+    # 소스에 타이핑한 문자열이라, 어떤 데이터셋을 물리든 그대로 출력됐다 — batched도
+    # per_endpoint도 없는 rv3 원장에서도 그 arm들의 수치를 단언했다. 도구는 수치·표만
+    # 낸다. 원 해석은 docs/reports/2026-07-16-session1-token-stats-해설.md 로 이관했다.
     return out, {"rendered": True, "groups": groups}
