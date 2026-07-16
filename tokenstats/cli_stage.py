@@ -8,7 +8,7 @@ from pathlib import Path
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.profile import Cell, Profile, ProfileNotFound, builtin_names, load_profile
-from tokenstats.stage.render import build_report
+from tokenstats.stage.render import build_report, limits_text
 
 _AUTODETECT_NOTE = (
     "> **--profile 미지정 — 자동탐지 모드.** `--runs`에 실재하는 arm·rep만으로 셀을 "
@@ -119,13 +119,7 @@ def main(argv=None) -> int:
             "selection": {"arms": [c.arm for c in profile.cells], "reps": reps, "n": profile.n},
             "views": views,
             "warnings": [f"{label} rep{rep} 구분자 파싱 실패/미실행" for label, rep in warnings],
-            "limits": ["마커는 지시 준수 의존 — 대사 뷰가 준수·수행을 교차 검증하고, "
-                      "마커<3 run은 무효.",
-                      "루프 배치 턴(스킬 N회를 Bash 1호출로)은 EP별 분리 불가 → '(batch)'로 "
-                      "묶여 C′ 표본에서 제외.",
-                      "마커-증거 대사에서 '증거'는 정적 산출물 기준 — 산출물 없이 머리로만 "
-                      "수행한 설계 단계는 '마커만'으로 보일 수 있다.",
-                      "w_m은 정적 추출 — 리플렉션·동적 디스패치 호출은 누락 가능."],
+            "limits": limits_text(),
         }
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(stats, ensure_ascii=False, indent=2))

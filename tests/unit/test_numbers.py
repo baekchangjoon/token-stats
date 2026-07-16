@@ -17,3 +17,31 @@ def test_extracts_alpha_line_in_code_fence():
 
 def test_prose_only_document_yields_nothing():
     assert extract_table_numbers("산문 83% 뿐이다.\n") == []
+
+
+def test_extracts_alpha_line_stage_render_format():
+    """views/c_endpoint.py의 '실측'/'상관계수'가 없는 stage/render.py 형식도 잡아야 한다
+    (Finding 1) — 정규식이 '실측'/'상관계수' 낱말이 아니라 α=/r= 토큰 모양에 반응한다."""
+    md = "- log-log 탄성 α=0.47, r=0.57 (n=8)\n"
+    assert extract_table_numbers(md) == ["0.47", "0.57", "8"]
+
+
+def test_extracts_alpha_line_negative_values():
+    md = "- log-log 탄성 α=-0.08, r=-0.13 (n=8)\n"
+    assert extract_table_numbers(md) == ["-0.08", "-0.13", "8"]
+
+
+def test_prose_with_alpha_char_but_no_equals_is_still_excluded():
+    """α 문자가 산문에 등장해도 '='가 없으면 표 줄로 오인하지 않는다."""
+    assert extract_table_numbers("α라는 그리스 문자가 있다 83%.\n") == []
+
+
+def test_comma_grouped_integer_is_one_token():
+    """7,655 / 1,187 같은 콤마 구획 정수가 두 토큰으로 쪼개지지 않는다 (Finding 2)."""
+    assert extract_table_numbers("| GET /x | 7,655 | 6.2x |") == ["7,655", "6.2"]
+    assert extract_table_numbers("| GET /y | 1,187 | 5.7x | $3.71 | 8.11x |") == [
+        "1,187", "5.7", "$3.71", "8.11"]
+
+
+def test_comma_grouped_integer_multi_group():
+    assert extract_table_numbers("| EP | 23,258 | 18.7x |") == ["23,258", "18.7"]

@@ -20,3 +20,28 @@ def test_c_prime_records_skipped_reason_when_ep_sample_too_small():
     cell_view = views["C_prime"]["cells"][0]
     assert cell_view["rendered"] is False
     assert cell_view["skipped_reason"] and "2건" in cell_view["skipped_reason"]
+
+
+def test_declared_cell_absent_from_data_is_marked_not_dropped():
+    """Finding 3 — 프로파일이 선언했지만 `data`에 없는 셀(rv3의 sonnet 5셀 등)은
+    A′/B′/대사/C′ 모두 `rendered: False` + `skipped_reason`으로 남아야 한다.
+    이전에는 네 뷰 모두 이 셀을 `cells` 목록에서 조용히 빼버렸다."""
+    cells = [
+        Cell(label="measured", arm="m", model="opus", topology="direct",
+             template_like=False, pack_based=False),
+        Cell(label="unmeasured", arm="u", model="sonnet", topology="direct",
+             template_like=False, pack_based=False),
+    ]
+    data = {"measured": {1: {"stage": {}, "art": {}, "reason": {}, "ep": {},
+                             "total": 1.0,
+                             "recon": [("step1", "O", "0/0", "없음", "⚠️")]}}}
+    ms = {"EP1": {"w_m_tokens": 100}}
+
+    views = _stats_views(data, [1], cells, ms)
+
+    for view_name in ("A_prime", "reconciliation", "B_prime", "C_prime"):
+        labels = {c["label"]: c for c in views[view_name]["cells"]}
+        assert set(labels) == {"measured", "unmeasured"}, view_name
+        absent = labels["unmeasured"]
+        assert absent["rendered"] is False, view_name
+        assert absent["skipped_reason"], view_name

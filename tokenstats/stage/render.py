@@ -15,6 +15,29 @@ from tokenstats.stage.parse import parse_run
 from tokenstats.stage.reconcile import reconcile
 from tokenstats.stage.sizes import method_sizes
 
+# render()의 "## 한계" 절과 cli_stage.py의 stats.json "limits"가 문구를 각자
+# 하드코딩하다 어긋난 사고(Finding 4) — 이 상수 하나가 두 소비처의 유일한 출처다.
+# 한 항목(2번)은 byte-identical 보존을 위해 표시상 2줄로 감겨 있다 — limits_text()가
+# 그 줄바꿈을 다시 합쳐 완전한 문장으로 되돌린다.
+_LIMITS = ["## 한계", "",
+           "- 마커는 지시 준수 의존 — 대사 뷰가 준수·수행을 교차 검증하고, 마커<3 run은 무효.",
+           "- 루프 배치 턴(스킬 N회를 Bash 1호출로)은 EP별 분리 불가 → '(batch)'로 묶여 C′",
+           "  표본에서 제외. flat의 효율 일부가 이 배치에서 나온다는 것 자체가 관찰 결과다.",
+           "- 마커-증거 대사에서 '증거'는 정적 산출물 기준 — 산출물 없이 머리로만 수행한 설계"
+           " 단계는 '마커만'으로 보일 수 있어 산출물 요구가 있는 단계(step2b 등)에서만 강한 신호다.",
+           "- w_m은 정적 추출 — 리플렉션·동적 디스패치 호출은 누락 가능."]
+
+
+def limits_text() -> list[str]:
+    """`_LIMITS`의 표시용 md 줄을 완전한 문장 목록으로 되돌린다 (stats.json "limits"용)."""
+    items: list[str] = []
+    for line in _LIMITS:
+        if line.startswith("- "):
+            items.append(line[2:])
+        elif line.startswith("  ") and items:
+            items[-1] += " " + line.strip()
+    return items
+
 
 def aggregate(runs: Path, profile: Profile, reps, ep_keys):
     data = {}
@@ -164,14 +187,11 @@ def render(data, reps, version_note, cells, ms):
         beta, r, n = loglog(pairs)
         L += ["", f"- log-log 탄성 α={beta:.2f}, r={r:.2f} (n={n})", ""]
 
-    L += ["## 한계", "",
-          "- 마커는 지시 준수 의존 — 대사 뷰가 준수·수행을 교차 검증하고, 마커<3 run은 무효.",
-          "- 루프 배치 턴(스킬 N회를 Bash 1호출로)은 EP별 분리 불가 → '(batch)'로 묶여 C′",
-          "  표본에서 제외. flat의 효율 일부가 이 배치에서 나온다는 것 자체가 관찰 결과다.",
-          "- 마커-증거 대사에서 '증거'는 정적 산출물 기준 — 산출물 없이 머리로만 수행한 설계"
-          " 단계는 '마커만'으로 보일 수 있어 산출물 요구가 있는 단계(step2b 등)에서만 강한 신호다.",
-          "- w_m은 정적 추출 — 리플렉션·동적 디스패치 호출은 누락 가능."]
+    L += _LIMITS
     return "\n".join(L) + "\n"
+
+
+_CELL_NOT_MEASURED = "선언된 셀이나 runs/원장에 데이터가 없습니다 (측정 의도는 있었으나 미측정)."
 
 
 def _stats_views(data, reps, cells, ms) -> dict:
@@ -180,6 +200,11 @@ def _stats_views(data, reps, cells, ms) -> dict:
     render()와 같은 `data`/`ms`를 입력받아 같은 값을 계산하지만, 문자열 서식이
     아니라 리프 수치를 그대로 담는다 — render()의 표 렌더 로직은 건드리지 않고
     (골든 byte-identical 보존), 이 함수는 별도로 같은 순회를 한 번 더 한다.
+
+    프로파일이 선언했지만 데이터가 없는 셀(rv3의 sonnet 5셀 등)은 `rendered: False` +
+    `skipped_reason`으로 남긴다 — 그냥 건너뛰면 `warnings`에만 흔적이 남고 `cells`
+    목록에서는 조용히 사라져, C_prime이 표본 부족을 표시하는 방식과 어긋난다
+    (Finding 3). md의 A′ 표는 이 경우를 "—" 열로 이미 보여주고 있었다.
     """
     all_stages = STAGES + ["초기(마커 이전)"]
 
@@ -187,6 +212,8 @@ def _stats_views(data, reps, cells, ms) -> dict:
     for cell in cells:
         label = cell.label
         if label not in data:
+            a_cells.append({"label": label, "arm": cell.arm, "rendered": False,
+                            "skipped_reason": _CELL_NOT_MEASURED})
             continue
         tot = med([data[label][r]["total"] for r in reps if r in data[label]])
         stages_out = []
@@ -198,24 +225,29 @@ def _stats_views(data, reps, cells, ms) -> dict:
             c = med(cs)
             stages_out.append({"stage": st, "role": STAGE_ROLE.get(st, ""), "cost_usd": c,
                                "share": (c / tot) if tot else None})
-        a_cells.append({"label": label, "arm": cell.arm, "stages": stages_out, "total_usd": tot})
+        a_cells.append({"label": label, "arm": cell.arm, "rendered": True,
+                        "stages": stages_out, "total_usd": tot})
 
     recon_cells = []
     for cell in cells:
         label = cell.label
         if label not in data:
+            recon_cells.append({"label": label, "rendered": False,
+                                "skipped_reason": _CELL_NOT_MEASURED})
             continue
         rep0 = reps[0]
         if rep0 not in data[label] or not data[label][rep0]["recon"]:
             continue
         rows = [{"stage": st, "marker": mk, "skill_exec": sk, "artifact_evidence": ar,
                  "verdict": verdict} for st, mk, sk, ar, verdict in data[label][rep0]["recon"]]
-        recon_cells.append({"label": label, "rep": rep0, "rows": rows})
+        recon_cells.append({"label": label, "rendered": True, "rep": rep0, "rows": rows})
 
     b_cells = []
     for cell in cells:
         label = cell.label
         if label not in data:
+            b_cells.append({"label": label, "rendered": False,
+                            "skipped_reason": _CELL_NOT_MEASURED})
             continue
         arts = sorted({k for r in reps if r in data[label] for k in data[label][r]["art"]},
                       key=lambda k: -med([data[label][r]["art"][k][1] for r in reps
@@ -230,7 +262,7 @@ def _stats_views(data, reps, cells, ms) -> dict:
                  for k in arts]
         reasoning = [{"stage": st, "role": STAGE_ROLE.get(st, ""), "output_tokens": reason_map[st],
                      "share": reason_map[st] / grand} for st in all_stages if st in reason_map]
-        b_cells.append({"label": label, "kinds": kinds, "reasoning": reasoning})
+        b_cells.append({"label": label, "rendered": True, "kinds": kinds, "reasoning": reasoning})
 
     keys = list(ms)
     wm_min = min(v["w_m_tokens"] for v in ms.values()) or 1
@@ -238,6 +270,8 @@ def _stats_views(data, reps, cells, ms) -> dict:
     for cell in cells:
         label = cell.label
         if label not in data:
+            c_cells.append({"label": label, "rendered": False,
+                            "skipped_reason": _CELL_NOT_MEASURED})
             continue
         ep_meds = {}
         for key in keys:
