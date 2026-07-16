@@ -27,13 +27,19 @@ def _stub_endpoints(runs: Path, run_ids: list[str]) -> set[str]:
     return stub_eps
 
 
-def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag) -> list[str]:
-    """ext_flag가 None이면 external_call 줄만 생략한다."""
+def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
+          ext_flag_reason: str | None = None) -> list[str]:
+    """ext_flag가 None이면 external_call 줄만 생략한다.
+
+    ext_flag_reason: 뷰 C가 왜 ext_flag를 못 냈는지(kn_estimator 부재 vs EP 귀속
+    표본 0건 등). 안 주면 legacy 문구(kn_estimator 없음)로 폴백한다 — 두 원인을
+    구분하지 않으면 kn_estimator가 멀쩡히 있는데도 "없다"고 잘못 말하게 된다.
+    """
     stub_eps = _stub_endpoints(runs, profile.view_groups.get("D", {}).get("stub_manifest_runs", []))
     out = ["## D. 외부 연동(스텁 산출) 유무별", ""]
     if ext_flag is None:
-        out.append("- 정적 스캔 external_call 플래그: 생략 (kn_estimator 없음 — 이 항목의"
-                   " 대체 출처가 없다)")
+        reason = ext_flag_reason or "kn_estimator 없음 — 이 항목의 대체 출처가 없다"
+        out.append(f"- 정적 스캔 external_call 플래그: 생략 ({reason})")
     else:
         out.append(f"- 정적 스캔 external_call 플래그: "
                    f"{sum(1 for v in ext_flag.values() if v)}건 / {len(keys)}")

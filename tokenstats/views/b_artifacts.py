@@ -80,7 +80,16 @@ def render(runs: Path, profile: Profile) -> list[str]:
         out.append(f"| **추론/탐색/보고 (write 없는 턴, usage 실측)** | — | {rt/1000:.1f}K "
                    f"| **{rt/grand:.0%}** | ${rt*p_out:.2f} | — |")
         out.append("")
-        out.append(f"- 생성(write) 합계 ≈ {gen_total/1000:.0f}K vs 추론/탐색 {rt/1000:.0f}K — "
-                   f"output의 {rt/(rt+gen_total):.0%}가 산출물이 아닌 오케스트레이션·추론에 쓰임")
+        # HANDOFF §3-2 개선 1호: write도 없고(gen_total=0) 추론 output도 없으면(rt=0)
+        # 이 그룹은 비교할 산출물이 아예 없다는 뜻이라 비율 문장 자체가 무의미하다.
+        # 조용히 0%를 찍으면 "측정된 0%"로 오독되므로, 문장을 생략하고 사유를 남긴다.
+        denom = rt + gen_total
+        if denom:
+            out.append(f"- 생성(write) 합계 ≈ {gen_total/1000:.0f}K vs 추론/탐색 "
+                       f"{rt/1000:.0f}K — output의 {rt/denom:.0%}가 산출물이 아닌 "
+                       f"오케스트레이션·추론에 쓰임")
+        else:
+            out.append(f"- **생략** — {label} 그룹은 write도 추론 output도 0건이라"
+                       f" 산출물/추론 비율을 계산할 수 없습니다.")
         out.append("")
     return out

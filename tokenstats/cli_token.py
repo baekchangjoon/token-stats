@@ -8,12 +8,52 @@
 """
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
+from tokenstats.core.dataset import SelectionEmpty, autodetect, check_selection
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.ledger import load_ledger
-from tokenstats.core.profile import ProfileNotFound, builtin_names, load_profile
+from tokenstats.core.profile import Cell, Profile, ProfileNotFound, builtin_names, load_profile
 from tokenstats.views import _ep_attribution, a_stage, b_artifacts, c_endpoint, d_external
+
+_AUTODETECT_NOTE = (
+    "> **--profile 미지정 — 자동탐지 모드.** `--ledger`/`--runs`에 실재하는 variant만으로 "
+    "셀을 구성했습니다. 다음 판정은 데이터만으로 유도할 수 없어 **보류**합니다:\n"
+    ">   - 어느 arm이 pack_based(프리번들)인지 — 대사 판정을 내지 않습니다.\n"
+    ">   - 미측정 셀 WARNING — 없는 arm은 아예 나타나지 않습니다(측정 의도를 추론하지 않음).\n"
+    ">   - 열 순서·표시 라벨 — 발견된 variant 이름 알파벳순으로 대체했습니다.\n"
+    ">   - 뷰 A의 flat 계열 마커-휴리스틱 그룹, 뷰 B의 산출물 그룹, 뷰 C/D의 run 선택 — "
+    "프로파일 TOML의 `view_groups` 선언이 있어야만 구성할 수 있어 전부 생략됩니다.\n"
+    ">\n"
+    "> 정확한 판정이 필요하면 `--profile`로 내장 프로파일"
+    f"({', '.join(builtin_names())}) 또는 TOML 경로를 지정하십시오.\n\n"
+)
+
+
+def _autodetect_profile(runs: Path, ledger: Path) -> Profile:
+    """`--profile` 생략 시의 폴백. ledger에 실재하는 variant만 셀로 선언한다 — REQ-008.
+
+    stage-stats(`cli_stage._autodetect_profile`)와 달리 token-stats는 `--reps` 인자가
+    없다(REQ-027 스코프 밖 — 619b5a7). 대신 `--ledger`가 항상 필수이므로 거기서
+    variant·rep·role을 직접 얻는다.
+    """
+    info = autodetect(runs, ledger)
+    variants = info.get("variants", [])
+    if not variants:
+        return Profile(name="(autodetect)", cells=[], default_reps=info.get("reps", []),
+                       n=0, run_id_template="{arm}-n{n}-r{rep}")
+    rows = load_ledger(ledger)
+    n_counts = Counter(r["n"] for r in rows if "n" in r)
+    n_val = n_counts.most_common(1)[0][0] if n_counts else 8
+    subagent_arms = {r["variant"] for r in rows if r.get("role") == "subagent"}
+    cells = [Cell(label=arm, arm=arm, model="",
+                  topology="subagent" if arm in subagent_arms else "direct",
+                  template_like=False, pack_based=False)
+             for arm in sorted(variants)]
+    return Profile(name="(autodetect)", cells=cells, default_reps=info.get("reps", []),
+                   n=n_val, run_id_template="{arm}-n{n}-r{rep}", view_groups={})
+
 
 _HEAD = ["# 토큰 사용량 다중 뷰 통계", "",
          "> 원천: `run_ledger.jsonl`(유닛별 실측) + run별 메인/서브에이전트 트랜스크립트"
@@ -61,23 +101,52 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
                                         per_ep=per_ep, per_ep_out=per_ep_out)
     parts += c_lines + [""]
     parts += d_external.render(runs=runs, profile=profile, keys=keys, per_ep=per_ep,
-                               ext_flag=(c_data or {}).get("ext_flag"))
+                               ext_flag=(c_data or {}).get("ext_flag"),
+                               ext_flag_reason=(c_data or {}).get("reason"))
     parts += _LIMITS
     return "\n".join(parts) + "\n"
 
 
 def main(argv=None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
-    try:
-        profile = load_profile(args.profile)
-    except ProfileNotFound as e:
-        print(str(e), file=sys.stderr)
-        return 2
+    # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
+    for label, p in (("--ledger", args.ledger), ("--runs", args.runs),
+                     ("--endpoints", args.endpoints), ("--sut", args.sut)):
+        if not p.exists():
+            print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
+            return 2
+
+    autodetect_mode = args.profile is None
+    if autodetect_mode:
+        profile = _autodetect_profile(args.runs, args.ledger)
+    else:
+        try:
+            profile = load_profile(args.profile)
+        except ProfileNotFound as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        try:
+            check_selection(profile, args.runs, profile.default_reps)
+        except SelectionEmpty as e:
+            print(e.diagnostic(), file=sys.stderr)
+            return 2
+
     report = build_report(ledger=args.ledger, runs=args.runs, endpoints=args.endpoints,
                           sut=args.sut, profile=profile)
+    if autodetect_mode:
+        report = _AUTODETECT_NOTE + report
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report)
     print(f"written: {args.out}")
+    # REQ-010: 조용한 생략 금지 — 본문에 남긴 "생략" 사유를 stderr에도 반향한다.
+    skip_lines = [line.strip() for line in report.splitlines() if "생략" in line]
+    if skip_lines:
+        print("생략된 항목:", file=sys.stderr)
+        for line in skip_lines:
+            print(f"  {line}", file=sys.stderr)
+    if autodetect_mode:
+        print("--profile 미지정 — 자동탐지 모드로 실행했습니다 (보류 판정 목록은 리포트 참고).",
+              file=sys.stderr)
     return 0
 
 

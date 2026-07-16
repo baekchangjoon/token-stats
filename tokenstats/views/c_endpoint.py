@@ -57,10 +57,18 @@ def _slices(build_slices, sut: Path, eps: list[dict]):
 
 
 def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
-    """(md 줄 목록, view_data). kn_estimator 부재 시 view_data는 None이고 표는 생략된다."""
+    """(md 줄 목록, view_data).
+
+    표가 생략되면 view_data는 `{"ext_flag": None, "reason": <사유>}`다 — ext_flag가
+    None인 두 원인(① kn_estimator 자체가 없음 ② kn_estimator는 있지만 EP 귀속
+    표본이 0건)을 뷰 D가 구분해서 밝힐 수 있도록 사유를 함께 낸다. 사유 없이
+    ext_flag=None만 보이면 뷰 D가 "kn_estimator 없음"이라고 잘못 단정하게 된다
+    (HANDOFF §3-2 개선 1호 — rv3는 kn_estimator가 멀쩡히 있고 EP 귀속 표본만 0건).
+    """
     build_slices, reason = load_build_slices()
     if build_slices is None:
-        return ([_HEADER[0], "", f"> **생략** — {reason}", ""], None)
+        return ([_HEADER[0], "", f"> **생략** — {reason}", ""],
+                {"ext_flag": None, "reason": reason})
     w, ext = _slices(build_slices, sut, eps)
     out = list(_HEADER)
     pairs = []
@@ -73,6 +81,13 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         c, o = med(costs), med(outs)
         pairs.append((w[key], c))
         rows_c.append((key, w[key], c, o))
+    if not rows_c:
+        # HANDOFF §3-2 개선 1호: per_endpoint 토폴로지 arm이 데이터셋에 없으면(예: rv3)
+        # per_ep가 전 엔드포인트에서 비어 rows_c가 0건 — min()이 ValueError로 죽는다.
+        # kn_estimator는 있지만(build_slices 성공) EP 귀속 표본이 없는 경우다.
+        empty_reason = "EP 귀속 표본 0건 (per_endpoint 토폴로지 arm이 이 데이터셋에 없습니다)"
+        return ([_HEADER[0], "", f"> **생략** — {empty_reason}", ""],
+                {"ext_flag": None, "reason": empty_reason})
     w_min = min(r[1] for r in rows_c) or 1
     c_min = min(r[2] for r in rows_c) or 1
     for key, wv, c, o in rows_c:
