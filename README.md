@@ -1,0 +1,133 @@
+# token-stats
+
+실험 run 원장·트랜스크립트에서 **단계별·산출물종류별 토큰 사용량**을 추출하는 통계 도구.
+
+- `stage-stats` — 단계별(prestep, step0~5) 토큰·비용 + 마커-증거 대사(조용한 생략 탐지)
+- `token-stats` — 다중 뷰(단계별 / 산출물 유형별 / 엔드포인트별·코드크기 대비 / 외부연동 유무별)
+- `tokenstats-narrate` — (옵셔널) 위 산출물의 JSON을 LLM에 물려 해설 산문 생성
+
+두 CLI는 수치·표만 낸다. 해석 산문은 별도 층(`tokenstats-narrate`)이나 `docs/reports/`가
+담당한다 — 이유는 CLAUDE.md 참고.
+
+## 전제조건
+
+- **Python 3.12 이상.** 이 프로젝트는 `requires-python = ">=3.12"`를 강제한다 — 시스템에
+  기본으로 깔린 python3가 3.9나 3.10이면 설치가 바로 실패한다(아래에서 실제로 확인한
+  에러: `Package 'tokenstats' requires a different Python: 3.9.6 not in '>=3.12'`).
+  Python 3.12를 별도로 설치하고(`brew install python@3.12`, `pyenv install 3.12` 등) 그
+  인터프리터로 가상환경을 만든다. `uv venv --python 3.12`는 PATH에서 `python3.12`를
+  찾는다 — 설치했는데도 `uv`가 못 찾으면 `which python3.12`로 PATH에 있는지 먼저
+  확인한다.
+- **SUT(테스트 대상) 소스 트리.** `method_sizes`/`build_slices` 계산에 코드 크기를 재는
+  용도로 쓰인다. **이 저장소엔 포함돼 있지 않다** — `.gitignore`에 `legacy-sut/`가
+  올라 있고, 실제로는 특정 커밋에 고정된 별도 클론이다. 클론을 준비해 `--sut`로 경로를
+  넘긴다. 이걸 빼먹고 실행하면 "이 저장소 안 어딘가에 SUT가 있겠지"라는 잘못된 가정으로
+  막히는 게 이 프로젝트에서 신규 사용자가 가장 먼저 부딪히는 지점이다. `--sut`는 Spring
+  프로젝트의 소스 루트(`src/main/java/...`가 그 아래 있는 디렉터리)를 기대한다 —
+  `endpoints.json`에 적힌 컨트롤러 파일 경로가 그 루트 기준 상대경로이기 때문이다.
+- 실험 데이터(run 원장·트랜스크립트)도 마찬가지로 경로 인자(`--runs`, `--ledger`,
+  `--endpoints`)로 명시해서 넘긴다 — 저장소 루트를 기준으로 자동으로 찾지 않는다.
+
+## 설치
+
+```bash
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python -e ".[dev]"
+```
+
+`uv`가 없으면 `python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"`로 대체할 수
+있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate` 세
+콘솔 스크립트가 생긴다.
+
+## 첫 실행
+
+이 저장소에는 두 데이터셋의 샘플이 이미 들어 있다 — `results/`(rv3 실험, 5개 arm ×
+rep 41~43)와 `results/prior-e44fa24/`(세션1 실험, 12개 arm × rep 1~3). `--sut`만
+실제 SUT 클론 경로로 바꾸면 아래 명령이 그대로 돈다.
+
+```bash
+.venv/bin/stage-stats \
+  --runs results/runs \
+  --endpoints results/endpoints.json \
+  --sut /path/to/legacy-sut \
+  --profile rv3 --reps 41 42 43 \
+  --out results/stage-stats.md
+```
+
+→ `results/stage-stats.md`가 생성된다. 표준에러에 찍히는 `WARNING missing: [...]`은
+정상이다 — rv3 실험에서 sonnet 셀 다섯 개를 애초에 측정하지 않았다는 사실을, 도구가
+조용히 넘기지 않고 그대로 보고하는 것이다.
+
+```bash
+.venv/bin/token-stats \
+  --ledger results/prior-e44fa24/run_ledger.jsonl \
+  --runs results/prior-e44fa24/runs \
+  --endpoints results/prior-e44fa24/endpoints.json \
+  --sut /path/to/legacy-sut \
+  --profile session1 \
+  --out results/token-stats.md --json results/token-stats.json
+```
+
+→ `results/token-stats.md`(사람이 읽는 리포트)와 `results/token-stats.json`(기계가 읽는
+계약 — 스키마는 `docs/stats-json-contract.md` 참고)이 생성된다.
+
+`token-stats`에는 `--reps`가 없다 — `stage-stats`와 달리 어느 rep을 볼지는 항상
+프로파일의 `default_reps`를 그대로 따른다(이유: `docs/profile-schema.md` 참고).
+
+## 새 데이터셋 쓰기
+
+프로파일 TOML 하나를 추가하면 된다 — **코드를 고치지 않는다.** 필드 설명은
+`docs/profile-schema.md`를 참고한다.
+
+```bash
+.venv/bin/token-stats --profile /path/to/my-dataset.toml \
+  --ledger /path/to/run_ledger.jsonl --runs /path/to/runs \
+  --endpoints /path/to/endpoints.json --sut /path/to/sut \
+  --out /path/to/out/token-stats.md
+```
+
+(`--ledger`/`--runs`/`--endpoints`/`--sut`/`--out`는 위 "첫 실행" 절과 같은 인자다 —
+바뀌는 건 데이터가 가리키는 경로와 `--profile`뿐이다.)
+
+`--profile`을 아예 생략하면 자동탐지만으로 동작한다. 다만 어느 arm이 프리번들(사전
+번들링) 수행인지, 어느 셀을 측정하려다 실패했는지처럼 데이터만으로는 알 수 없는
+판정은 보류하고, 그 사실을 리포트 상단에 명시한다.
+
+## 종료코드
+
+`stage-stats` / `token-stats` 공통:
+
+| 코드 | 뜻 |
+|---|---|
+| 0 | 리포트 산출 완료(일부 뷰가 데이터 부족으로 생략됐으면 사유를 리포트 본문·표준에러 양쪽에 명시) |
+| 2 | 선택된 run이 0건이거나(프로파일이 기대한 run_id와 실제 데이터가 안 겹침), 입력 경로가 없거나 손상됨 |
+
+`tokenstats-narrate`(서술기)는 두 코드가 더 있다 — 도구(1층)와 서술기(3층)의 실패
+원인이 다르기 때문에 따로 구분한다:
+
+| 코드 | 뜻 |
+|---|---|
+| 0 | 해설 산문 생성 완료, 환각 가드 통과 |
+| 1 | 환각 가드 위반 — 산문이 `stats.json`에 없는 수치를 인용함 |
+| 2 | 입력 문제 — `--json` 경로 부재, JSON 파싱 실패, `schema_version` 불일치 |
+| 3 | 러너(LLM CLI) 실패 — 미설치, 비0 종료, 타임아웃, 빈 출력 |
+
+## 테스트
+
+```bash
+.venv/bin/python -m pytest tests -v
+```
+
+골든 테스트(`tests/golden/`)는 커밋된 리포트를 정답지로 삼아 회귀를 잡는다. 자세한
+안전그물 설명은 `CLAUDE.md` 참고.
+
+`TOKENSTATS_E2E_LLM=1`을 주면 실제 LLM CLI를 호출하는 서술기 E2E도 함께 돈다(기본은
+건너뜀 — 로컬에 인증된 CLI가 필요하기 때문).
+
+## 더 읽기
+
+- `docs/stats-json-contract.md` — `--json` 산출물의 스키마
+- `docs/profile-schema.md` — 프로파일 TOML 필드
+- `docs/kn-estimator-contract.md` — 뷰 C가 기대하는 `build_slices` 인터페이스
+- `docs/reports/2026-07-16-session1-token-stats-해설.md` — 세션1 데이터에 대한 사람의
+  인과 해석(도구가 내는 수치와는 별개 문서)

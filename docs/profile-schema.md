@@ -1,0 +1,148 @@
+# 프로파일 TOML 스키마
+
+프로파일은 "이 데이터셋에서 어떤 셀을 측정하려 했는가"를 선언하는 파일이다. 코드는
+`tokenstats/core/profile.py`(`load_profile`)가 이 TOML을 읽어 `Profile`/`Cell`
+객체로 만든다. 새 데이터셋을 추가할 때 **코드를 고치지 않고** TOML 파일 하나만
+추가하면 되는 이유가 이 계약이다.
+
+내장 프로파일은 `tokenstats/profiles/*.toml`에 있다(`rv3`, `session1`). `--profile`에
+내장 이름을 주면 그 파일을, 그렇지 않으면 임의 경로를 TOML 파일로 읽는다.
+
+## 왜 프로파일이 자동탐지를 대체하는가
+
+프로파일이 선언하는 것은 **데이터에서 유도할 수 없는 사실**이다. 예를 들어 rv3
+프로파일의 `flat_sonnet`, `flat_template_sonnet`, `prebundled_sonnet`,
+`graph_rag_sonnet`, `ctx_clear_sonnet` 다섯 셀은 실험 데이터에 실제로 존재하지
+않는다 — 측정하려고 설계했지만 실행하지 않았다. 이 "측정하려 했으나 미측정"이라는
+사실 자체가 실험 설계자만 아는 정보이고, 데이터의 부재로부터는 유도되지 않는다.
+자동탐지(`--profile` 생략)는 실재하는 arm만 셀로 보므로 이 다섯 개는 아예 나타나지
+않고, 결과적으로 "왜 sonnet 열이 없지?"에 답하지 못한다. `--profile`이 있으면 이
+셀들이 빈 열 + `WARNING`으로 렌더된다.
+
+## 최상위 필드
+
+```toml
+schema_version = 1
+name = "rv3"
+default_reps = [41, 42, 43]
+n = 8
+run_id_template = "{arm}-n{n}-r{rep}"
+```
+
+| 필드 | 타입 | 뜻 |
+|---|---|---|
+| `schema_version` | int | 프로파일 스키마 버전. 현재 `1`. `load_profile`은 이 값을 검사하지 않는다 — 있으면 읽히지만 강제되지 않는다 |
+| `name` | str | 프로파일 이름. `stats.json`의 `dataset.name`/`dataset.profile`에 그대로 들어간다 |
+| `default_reps` | int 배열 | `--reps`(`stage-stats`) 미지정 시 쓰는 rep 목록. `token-stats`엔 `--reps` 인자가 없어(REQ-027 범위 밖) 이 값이 항상 그대로 쓰인다 |
+| `n` | int | run_id 템플릿의 `{n}` — 실험의 표본 크기(엔드포인트 수 등) |
+| `run_id_template` | str | run 디렉터리 이름 패턴. `{arm}`/`{n}`/`{rep}`를 채워 `Profile.run_id(cell, rep)`가 실제 run_id를 만든다 |
+
+## `[[cells]]` — 측정 매트릭스
+
+```toml
+[[cells]]
+label = "prebundled/opus"
+arm = "prebundled"
+model = "opus"
+topology = "pack_based"
+template_like = true
+pack_based = true
+```
+
+| 필드 | 타입 | 뜻 |
+|---|---|---|
+| `label` | str | 리포트 표의 열 제목(사람이 읽는 표시 이름) |
+| `arm` | str | run 디렉터리 이름에 실제로 쓰이는 arm 식별자(`run_id_template`의 `{arm}`에 채워짐) |
+| `model` | str | 표시·문서용(`opus`/`sonnet` 등). 셀 선택 로직에는 쓰이지 않는다 |
+| `topology` | str | `direct` \| `pack_based` \| `template` \| `subagent` \| `script_driven`. 아래 "topology 값" 참고 |
+| `template_like` | bool | 넓은 술어. **아래 별도 절 참고** |
+| `pack_based` | bool | 좁은 술어. **아래 별도 절 참고** |
+
+### topology 값이 켜는 동작
+
+| topology | 효과 |
+|---|---|
+| `direct` | 표준 판정(마커만 있고 증거가 없으면 "생략 의심") |
+| `subagent` | 스테이지가 원장에서 별도 유닛(트랜스크립트 파일)으로 분리됨 — 원장 실측 그대로 집계 (`token-stats` 뷰 A가 `cell.topology == "subagent"`로 이 셀을 골라 원장을 집계한다) |
+| `script_driven` | 오케스트레이터 없이 스테이지별로 독립 호출됨 |
+| `template` | `flat_template` 계열 — 아래 두 술어 절 참고 |
+| `pack_based` | `prebundled`/`graph_rag`/`ctx_clear` 계열 — 아래 두 술어 절 참고 |
+
+`template`과 `pack_based`는 표시·구분 용도이며, 실제 판정 로직은 `template_like`/
+`pack_based`(불리언 필드, 아래)가 켠다 — 이름이 겹치는 것에 주의한다.
+
+### `template_like`와 `pack_based`가 왜 서로 다른 독립 필드인가
+
+이 프로젝트에서 가장 잘못 합치기 쉬운 지점이다. 겉보기엔 "template류 arm인가"라는
+하나의 질문처럼 보이지만, 실제로는 **서로 다른 두 개의 판정을 켜는 서로 다른 두
+개의 술어**다:
+
+| 술어 | 켜는 동작 |
+|---|---|
+| `template_like` (넓음) | spec JSON 안의 `VTC_`(변조 케이스) 항목을 step2b 증거 카운트에 가산한다 |
+| `pack_based` (좁음) | "마커가 없어도 증거가 있으면 정상"으로 판정한다(프리번들 arm은 애초에 프롬프트 단계 마커를 안 남기고 산출물만 내므로) |
+
+두 술어가 **갈리는 지점**이 `flat_template` 계열이다:
+
+| arm | `template_like` | `pack_based` |
+|---|---|---|
+| `flat`, `flat_sonnet` | `false` | `false` |
+| `flat_template`, `flat_template_sonnet` | **`true`** | **`false`** ← 갈리는 지점 |
+| `prebundled*`, `graph_rag*`, `ctx_clear*` | `true` | `true` |
+
+`flat_template`은 VTC-in-spec 카운팅은 받아야 하지만(spec을 실제로 생성하므로),
+"마커 없음=정상"은 적용받으면 안 된다(오케스트레이터가 마커를 정상적으로 남기는
+arm이므로 마커가 없으면 진짜로 생략 의심이 맞다).
+
+**이 두 필드를 하나로 합치면(예: `topology == "template"`이면 두 동작을 모두 켜는
+식으로 파생시키면) 골든 테스트가 깨진다.** 구체적으로: 커밋된 골든
+`tests/golden/stage-stats.rv3.md`의 `prebundled/opus` 대사(reconciliation) 표는
+`step2b` 증거값 = **144**를 담고 있는데, 이 값은 VTC-in-spec 보너스를 포함한
+값이다. `flat_template`이 `pack_based=false`인 이유를 모르고 두 술어를 하나로
+뭉치면(예: "template 계열이면 다 pack_based") `flat_template`에도 "마커 없음=정상"
+판정이 잘못 켜지고, 반대로 술어를 좁은 쪽(`pack_based`) 하나로만 관리하면
+`prebundled`가 VTC-in-spec 보너스를 받지 못해 144가 무너진다. 두 필드를 프로파일에
+독립적으로 유지하는 것 자체가 이 회귀를 막는 장치다.
+
+## `[view_groups]` — 뷰별 명시적 run 선택
+
+`cells`가 "무엇을 측정했는가"의 매트릭스라면, `view_groups`는 "`token-stats`의
+각 뷰가 어떤 run들을 어떻게 묶어 보여줄지"의 선언이다. `cells`만으로는 뷰 A의
+flat 계열(단일 세션이라 마커 휴리스틱 귀속이 필요) 같은 것을 구성할 수 없다.
+
+```toml
+[view_groups]
+[[view_groups.A]]
+label = "flat × opus"
+run_ids = ["flat-n8-r41"]
+model = "opus"
+attribution = "heuristic"
+markers = "flat"
+```
+
+| 뷰 | 형태 | 필드 |
+|---|---|---|
+| `view_groups.A` | 배열(`[[view_groups.A]]`) | `label`, `run_ids`(이 그룹에 포함할 run_id 목록), `model`, `attribution`(`"measured"` \| `"heuristic"`), `markers`(`"flat"` \| `"template"` — 어느 마커표를 쓸지) |
+| `view_groups.B` | 배열 | `label`, `run_ids`, `model` — 산출물 유형별 뷰의 run 묶음 |
+| `view_groups.C` | 단일 테이블 | `run_ids` — 엔드포인트 귀속이 가능한(per_endpoint 토폴로지) run 목록 |
+| `view_groups.D` | 단일 테이블 | `stub_manifest_runs` — 스텁 엔드포인트 존재 여부를 판정할 때 참조할 산출물 manifest가 있는 run |
+
+`view_groups.A`의 `markers` 필드가 고르는 마커표(`FLAT_MARKERS` vs `TPL_MARKERS`,
+`tokenstats/views/a_stage.py`)는 단일 세션 트랜스크립트에서 어느 도구 호출을 어느
+스테이지 경계로 볼지를 결정한다. `attribution`은 `stats.json`(`docs/stats-json-contract.md`
+참고)에도 그대로 실려, 서술기가 "실측"과 "추정"을 뒤섞어 서술하지 않게 한다.
+
+**`view_groups`가 없으면**: 그 뷰는 조용히 생략되지 않고, 리포트 본문과 표준에러
+양쪽에 생략 사유가 남는다(§조용한 생략 금지, `CLAUDE.md` 참고).
+
+## 새 데이터셋 추가 절차
+
+1. `[[cells]]`로 그 데이터셋에서 측정한(또는 측정하려 했던) arm×model 조합을 전부
+   선언한다. 실제로 없는 조합도 "측정 의도"로 선언해두면 빈 열 + WARNING으로
+   정직하게 렌더된다.
+2. `token-stats`의 뷰 A/B/C/D 중 쓰고 싶은 뷰가 있으면 그 뷰의 `[view_groups.X]`를
+   채운다. 채우지 않은 뷰는 자동으로 생략된다(크래시하지 않는다).
+3. `template_like`/`pack_based`는 그 arm의 실험 설계를 알고 있는 사람이 직접
+   판단해서 채운다 — 위 절의 표를 참고해 두 값을 각각 독립적으로 결정한다.
+4. `--profile /path/to/new.toml`로 실행해본다. `stage-stats`/`token-stats` 모두
+   내장 이름이 아니면 임의 경로를 그대로 TOML로 읽는다.
