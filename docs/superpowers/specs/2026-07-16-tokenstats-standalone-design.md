@@ -44,10 +44,22 @@
 | 위치 | 내용 | 수치 영향 |
 |---|---|---|
 | `stage_stats.py:262-263` | `fields`를 두 번 대입 — 첫 줄은 즉시 덮어써지는 죽은 코드 | 없음 |
-| `stage_stats.py:221-223` | 본문이 `pass`뿐인 `for` 루프 | 없음 |
-| `stage_stats.py:212` | `artifacts/vtc-red/*` + `artifacts/vtc*/*` — 후자가 전자를 포함해 중복집계 | **잠복** (현 데이터에 `vtc-red/`가 없어 현재 수치엔 영향 없음. 실측 확인) |
+| `stage_stats.py:222-223` | `for` 루프 본문이 `pass`뿐 (`:221`의 `if` 블록 전체가 no-op) | 없음 |
+| `stage_stats.py:212` | `artifacts/vtc-red/*` + `artifacts/vtc*/*` — 후자가 전자를 포함해 **중복집계** | **데이터 의존** — 아래 참조 |
 | `token_stats.py:316` | `rt/(rt+gen_total)` div/0 | 크래시 |
 | `token_stats.py:388` | 빈 `rows_c`에서 `min()` ValueError | 크래시 |
+
+**`:212` 중복집계의 정확한 사실관계** (리뷰어 2명이 상반된 주장을 해 직접 재확인):
+
+| 데이터셋 | `vtc-red/` 존재 | 이중집계 |
+|---|---|---|
+| rv3 (`results/runs/`) | **없음** (0건) | 발생 안 함 → **골든 `stage-stats.md` 수치는 안전** |
+| 세션1 (`results/prior-e44fa24/runs/`) | **있음** — `batched-n8-r3`에 8건 | `vtc-red/*=8` + `vtc*/*=8` → **8건이 실제로 중복 계상됨** |
+
+즉 이 버그는 "잠복"이 아니라 **저장소 안의 세션1 데이터에서 이미 살아 있다.** 다만
+`stage_stats`는 현재 rv3 셀에만 물려 있어 그 경로를 타지 않는다. **P1에서 데이터 루트를
+파라미터화하는 순간 `stage-stats --profile session1`이 가능해지고, 그때 즉시 발현한다.**
+이것이 §6에서 P6(수정)의 위치와 검증 방법에 영향을 준다.
 
 ## 2. 검증된 기준선 (이 설계의 토대)
 
@@ -186,8 +198,37 @@ label = "flat/sonnet"
 arm = "flat_sonnet"
 topology = "direct"
 model = "sonnet"
+template_like = false
+pack_based = false
 # ... prebundled/graph_rag/ctx_clear × opus/sonnet 동일 패턴
+
+# token-stats 뷰 A를 rv3에서 구동하려면 이것이 필요하다 (아래 근거 참조)
+[view_groups.A]
+groups = [
+  { label = "flat × opus",        run_ids = ["flat-n8-r41"],          model = "opus",
+    attribution = "heuristic", markers = "flat" },
+  { label = "flat+template × opus", run_ids = ["flat_template-n8-r41"], model = "opus",
+    attribution = "heuristic", markers = "template" },
+]
 ```
+
+**`view_groups.A`가 rv3에 반드시 필요한 이유** (리뷰 I3 지적, 실측 확인):
+
+`token_stats.view_stage()`의 서브에이전트 분기는 원장의 `role=subagent` + `unit ∈
+STAGE_ORDER`(`legacy-exp-stepN`)에 의존한다. rv3 원장 실측:
+
+- `role=subagent` 행: **20건, 전부 `ctx_clear`**
+- 그 `unit` 이름: `seg00_global`, `seg01_SampleController_getNotice`, …
+- `STAGE_ORDER`와 매칭되는 unit: **0건**
+
+즉 rv3의 어떤 arm도 서브에이전트 분기를 타지 못한다. 뷰 A가 rv3에서 무언가를 렌더하려면
+**오직 `_flat_stage_section`의 마커-휴리스틱 경로**뿐인데, 그 함수는 현재 세션1 rep 대역
+(`flat-n8-r1..r3`)을 인자로 박아 호출된다 — rv3는 `flat-n8-r41`이다. 그래서 프로파일이
+run_id를 공급하지 않으면 **뷰 A는 rv3에서 헤더만 남고 빈다.**
+
+`markers` 필드는 어느 마커 세트를 쓸지 고른다 (`FLAT_MARKERS` vs `TPL_MARKERS` —
+현재 코드가 호출부에서 고르는 것의 이관처). `attribution`은 §4.2의 동명 필드로 전달돼
+서술기가 "실측"과 "추정"을 뒤섞지 않게 한다.
 
 `session1.toml` — `token_stats` 본문에 박힌 run_id 목록의 이사처:
 
@@ -226,12 +267,66 @@ stub_manifest_runs = ["batched-n8-r3", "flat-n8-r1"]   # 현 코드의 스텁 EP
 | 열 순서·표시 라벨 | 선언이 없음 | arm 이름 알파벳순 |
 | 뷰 C/D의 run 선택 | 어느 arm이 EP 귀속 가능한지 모름 | 원장 role=subagent + meta의 E# 존재로 추론, 실패 시 뷰 생략 + 사유 |
 
-`topology`의 의미와 그것이 무엇을 바꾸는가 (현재 코드에 박힌 판정의 이관처):
+#### topology와 두 개의 독립 술어 (P1 게이트의 급소)
 
-| topology | 대사(reconcile)에서의 효과 | 현재 코드 대응 |
+> 리뷰 I1 지적을 실측 확인해 개정. 초안은 두 술어를 하나로 뭉개 서술했고, 그대로
+> 구현하면 **P1 byte-identical이 깨진다.**
+
+현재 코드에는 **서로 다른 두 술어**가 있고, 적용 범위가 다르다:
+
+```python
+# stage_stats.py:41 — 넓은 집합 (8/10 셀)
+def is_template_like(arm):
+    return "template" in arm or arm.startswith(("prebundled", "graph_rag", "ctx_clear"))
+
+# stage_stats.py:235 — 좁은 집합 (6/10 셀). flat_template* 를 제외한다
+pack_based = is_template_like(arm) and not ("template" in arm)
+```
+
+실측한 참값 (10개 셀 전수):
+
+| arm | `is_template_like` (넓음) | `pack_based` (좁음) |
 |---|---|---|
-| `pack_based` | 분석 단계(step0~3)의 **마커 부재 + 증거 존재 = 정상**(하네스가 프리번들 수행) | `pack_based = is_template_like(arm) and not ("template" in arm)` |
-| `template` | spec→렌더러 합성. SQL/스텁 증거를 step4로 귀속 | `is_template_like(arm)` |
+| `flat`, `flat_sonnet` | False | False |
+| `flat_template`, `flat_template_sonnet` | **True** | **False** ← 두 술어가 갈리는 지점 |
+| `prebundled*`, `graph_rag*`, `ctx_clear*` | True | True |
+
+두 술어가 켜는 것이 다르다:
+
+| 술어 | 켜는 동작 | 코드 위치 |
+|---|---|---|
+| `template_like` (넓음) | **VTC-in-spec 카운팅** — spec JSON의 `VTC_` 케이스를 step2b 증거에 가산 | `:221` `if is_template_like(arm):` |
+| `pack_based` (좁음) | **마커 부재 + 증거 존재 = 정상** 판정("△ 프리번들 수행") | `:235`, `:238` |
+
+**왜 급소인가**: 골든 `results/stage-stats.md`의 `prebundled/opus` 대사 표는
+`step2b` 증거 = **144**를 렌더하는데, 이 값은 VTC-in-spec 보너스를 **포함한** 값이다
+(`prebundled`는 `is_template_like`=True이므로). 구현자가 위 표 없이 "template → VTC 카운팅"
+이라고만 읽으면 `prebundled`에 보너스를 적용하지 않아 144가 무너진다.
+
+따라서 프로파일은 **두 불리언을 독립 필드로** 갖는다 — enum 하나에서 파생시키지 않는다:
+
+```toml
+[[cells]]
+label = "prebundled/opus"
+arm = "prebundled"
+model = "opus"
+topology = "pack_based"   # 표시·문서용
+template_like = true      # VTC-in-spec 카운팅 (넓은 술어)
+pack_based    = true      # 마커부재=정상 판정 (좁은 술어)
+
+[[cells]]
+label = "flat+template/opus"
+arm = "flat_template"
+model = "opus"
+topology = "template"
+template_like = true      # ← True
+pack_based    = false     # ← False. 두 술어가 갈린다
+```
+
+나머지 topology 값의 의미:
+
+| topology | 효과 | 현재 코드 대응 |
+|---|---|---|
 | `direct` | 표준 판정 (마커만 = 생략 의심) | 기본 |
 | `subagent` | 스테이지가 별도 유닛으로 분리 — 원장 실측 그대로 집계 | 뷰 A의 `batched/per_endpoint/tiering` 분기 |
 | `script_driven` | 오케스트레이터 없는 스테이지별 독립 호출 | 뷰 A의 `script_driven` 분기 |
@@ -247,9 +342,17 @@ stub_manifest_runs = ["batched-n8-r3", "flat-n8-r1"]   # 현 코드의 스텁 EP
 ```
 tokenstats/
   core/      pricing.py      PRICING, msg_cost(usage, model), resolve_model()
-             transcript.py   message.id 병합 시퀀스 로딩 (assistant / tool_result)
+             transcript.py   message.id 병합 시퀀스 로딩
+                             ※ 소비처가 3종이고 요구가 다르다 — 시그니처로 흡수:
+                               load_sequence(path, include_tool_results: bool)
+                               (1) stage_stats.load_entries: assistant+tool_result 순서대로
+                               (2) token_stats._segment_session: assistant만
+                               (3) token_stats.view_artifacts: assistant만, main+subagent 파일별
              ledger.py       원장 로드·필터
-             endpoints.py    endpoints.json + Java 메소드 파서(_methods, harness/에서 이관)
+             endpoints.py    endpoints.json + harness/endpoints.py **전체** 이관
+                             (_methods뿐 아니라 scan/select_n8/_attr까지 — vendored
+                              kn_estimator가 `import endpoints`로 이 모듈을 통째 기대하므로
+                              API를 쪼개면 §4.3 어댑터가 깨진다)
              elasticity.py   log-log 회귀 → (alpha, r, n)
              stats.py        med()
              dataset.py      Dataset(runs, endpoints, sut, ledger=None) + 프로파일 병합
@@ -266,9 +369,18 @@ tokenstats/
 tests/
   golden/    stage-stats.rv3.md         ← 커밋본 고정
              token-stats.session1.md    ← 커밋본 고정
-  unit/      마커 파싱·분류·탄성·자동탐지·빈입력 가드
-pyproject.toml   콘솔 스크립트: stage-stats / token-stats / tokenstats-narrate
+  fixtures/  vtc_double_count/          ← vtc-red + vtc-* 동시 보유 합성 run (P6 검증용)
+             no_kn_estimator/           ← E2E-5용
+  unit/      마커 파싱 · 분류(Classifier) · 탄성 회귀 · 프로파일 병합 · 빈입력 가드
+             · vtc glob 중복집계 방지 · 환각 가드 매칭(허용집합/화이트리스트/반올림)
+pyproject.toml   requires-python = ">=3.12"   (HANDOFF §5 작업 규약)
+                 콘솔 스크립트: stage-stats / token-stats / tokenstats-narrate
 ```
+
+`harness/`의 거취: `harness/endpoints.py`는 `tokenstats/core/endpoints.py`로 **이관**되고
+원본 디렉터리는 **삭제**한다. 두 도구 외에 이 저장소에서 `harness/`를 쓰는 코드는 없다
+(vendored `kn_estimator/scan.py`가 유일한 추가 소비자이며 §4.3 어댑터가 대체한다).
+E2E-5가 `harness/` 삭제 상태를 검증하므로 잔존 의존이 있으면 그 테스트가 잡는다.
 
 ### 4.1 CLI 계약
 
@@ -370,22 +482,58 @@ import endpoints as _ep
 
 ```python
 # tokenstats/views/c_endpoint.py
-def _load_build_slices():
+def load_build_slices():
     """kn_estimator.scan.build_slices를 가져오되, 그 모듈의 harness 의존을
-    core.endpoints로 미리 충족시킨다. 실패는 None을 반환해 뷰 C 생략으로 격하."""
+    core.endpoints로 미리 충족시킨다.
+
+    반환: (build_slices | None, reason | None) — 성공/실패 모두 동일한 2-튜플.
+    """
     try:
         import sys
         from tokenstats.core import endpoints as _core_ep
         sys.modules.setdefault("endpoints", _core_ep)   # vendored scan의 import 충족
         from tokenstats.vendor.kn_estimator import scan
-        return scan.build_slices
+        return scan.build_slices, None
     except Exception as e:
         return None, f"kn_estimator 사용 불가: {e}"
 ```
 
+반환 타입은 성공·실패 경로가 **같은 arity**여야 한다 (리뷰 I2 지적 — 초안은 성공 시
+콜러블, 실패 시 2-튜플이라 호출부가 언패킹할 수 없었다). 호출부:
+`fn, reason = load_build_slices(); if fn is None: skip_view("C", reason)`.
+
 전제: `core.endpoints`가 `harness.endpoints`의 API(`_methods`, `scan`, `select_n8`)를
 그대로 제공한다. P1에서 이관 시 **API를 바꾸지 않는다**(바꾸면 vendored scan이 조용히
 깨진다). 이 전제는 E2E-5로 검증한다.
+
+### 4.4 뷰 C ↔ 뷰 D 결합 해체 (필수)
+
+리뷰어 2명이 독립적으로 지적했고 코드로 확인된 사실: **뷰 D는 뷰 C의 반환값을 그대로
+먹는다.**
+
+```python
+# token_stats.py:468-470
+c_out, pairs, ext_flag, per_ep = view_per_endpoint(rows)
+parts += view_external(pairs, ext_flag, per_ep)
+
+# token_stats.py:328 — import가 함수 본문 안에 있다
+def view_per_endpoint(rows):
+    import scan          # ← kn_estimator 부재 시 여기서 ImportError
+```
+
+귀결: 현 구조에서 kn_estimator가 없으면 **뷰 C만이 아니라 `main()` 전체가 크래시**한다.
+그러므로 §4의 `views/c_endpoint.py` / `views/d_external.py` 분리는 다음 해체를 **포함해야**
+E2E-5가 성립한다:
+
+| 데이터 | kn_estimator 의존 | 조치 |
+|---|---|---|
+| `per_ep` (EP별 비용/output) | **없음** — 서브에이전트 meta의 `E#`에서만 나옴 | `core`(또는 `views/_ep_attribution.py`)로 독립. 뷰 C·D가 공유 |
+| `pairs` (w vs cost 쌍) | 있음 (`w_tokens`) | 뷰 C 전용 |
+| `ext_flag` (external_call) | **있음 — 대체 출처 없음** | 뷰 D에서 **그 항목만 생략 + 사유 명시** |
+
+`ext_flag`를 빈 dict로 두면 뷰 D가 "정적 스캔 external_call 플래그: **0건/8**"을 찍는다 —
+데이터가 없어서인데 "외부연동이 없다"로 읽히는 **조용한 왜곡**이다. §5의 "조용한 생략
+금지"가 정확히 금지하는 것이므로, 반드시 생략+사유로 처리한다.
 
 ## 5. E2E / 수용 테스트 (완료 정의)
 
@@ -398,10 +546,10 @@ def _load_build_slices():
 |---|---|---|
 | E2E-1 | `stage-stats --profile rv3 --reps 41 42 43` | 골든 `stage-stats.rv3.md`와 **byte-identical** (P1) / **수치 동일** (P3 이후). exit 0 |
 | E2E-2 | `token-stats --profile session1` (세션1 데이터) | 골든 `token-stats.session1.md`와 **byte-identical** (P1) / **수치 동일** (P3 이후). exit 0 |
-| E2E-3 | `token-stats --profile rv3` (rv3 데이터) | **exit 0**. 뷰 A는 렌더(rv3에 flat/flat_template 존재), **뷰 C·D는 생략 + 사유 명시**(rv3에 per_endpoint arm 없음 → EP 귀속 불가). `ZeroDivisionError`/`ValueError` 없음 |
+| E2E-3 | `token-stats --profile rv3` (rv3 데이터) | **exit 0**. 뷰 A는 rv3.toml의 `view_groups`로 렌더(아래 근거), **뷰 C·D는 생략 + 사유 명시**. `ZeroDivisionError`/`ValueError` 없음 |
 | E2E-3b | `token-stats --profile session1`을 **rv3 데이터**에 강제 | **exit 2** + 진단("원장 arm=[ctx_clear, flat, …] ∩ 프로파일 기대 arm=[batched, …] = 0건"). 리포트 미생성 |
 | E2E-4 | 두 CLI를 저장소 밖 임의 경로(`--runs`/`--sut`/`--endpoints`)로 실행 | 저장소 루트 가정 없이 동작. exit 0 |
-| E2E-5 | kn_estimator 부재 상태 **및 `harness/` 디렉터리 삭제 상태**에서 `token-stats` 실행 | 뷰 C만 생략 + 사유 명시, 나머지 정상. exit 0. **`ImportError` 크래시 없음** (§4.3 어댑터 검증) |
+| E2E-5 | kn_estimator 부재 **및 `harness/` 디렉터리 삭제** 상태에서 `token-stats` 실행 | exit 0. **뷰 C 전체 생략 + 사유**, **뷰 D의 `external_call` 항목만 생략 + 사유**(스텁-유무 비교는 `per_ep` 기반이므로 정상 렌더). `ImportError` 크래시 없음 (§4.3·§4.4 검증) |
 | E2E-6 | `tokenstats-narrate` 산출물에 환각 가드 적용 | 인용 수치가 전부 `stats.json` 허용 집합 ∪ 화이트리스트에 속함. 위반 시 exit 비0 + 위반 토큰 보고 |
 | E2E-7 | 조작한 산문(존재하지 않는 수치 삽입)에 환각 가드 적용 | **반드시 실패**. 가드가 실제로 문다는 음성 통제(negative control) |
 
@@ -422,24 +570,40 @@ def _load_build_slices():
 
 ## 6. 단계 계획
 
+> **선행 단계**: 이 설계 승인 후 **요구사항명세**(REQ-ID + Given-When-Then + 추적
+> 매트릭스)를 먼저 작성하고, 그 다음 writing-plans로 아래를 task 계획으로 전개한다
+> (전역 `dev-workflow.md`의 "요구사항명세" 규칙 — brainstorming의 지시를 오버라이드한다).
+> 이 §6은 단계 골격이지 실행 계획이 아니다.
+
 | 단계 | 내용 | 종료 게이트 |
 |---|---|---|
-| P0 | 골든 회귀 하네스 신설 (커밋본 → `tests/golden/`) + HANDOFF §4 게이트 문구 동기화 (§8 참조) | E2E-1, E2E-2 byte-identical로 green |
-| P1 | 패키지화 + 경로 파라미터화 + **하드코딩→프로파일 이사** + 죽은코드 삭제(수치 무영향분만) + kn_estimator 어댑터 | E2E-1, E2E-2 **여전히 byte-identical**, E2E-4·E2E-5 green |
-| P2 | 빈 셀/빈 선택 가드 + 종료코드 규약 | E2E-3, E2E-3b green |
-| P3 | `stats.json` 산출 + 정적 산문 제거 | E2E-1/2가 **수치 동일**로 전환, 산문 diff 리뷰 |
-| P4 | `tokenstats-narrate` (러너 교체가능 + 환각 가드) | E2E-6, E2E-7 green |
-| P5 | 문서 — README, JSON 계약, kn_estimator 계약, 세션1 해설 리포트 이관 | 문서동기화 게이트 |
-| P6 | **잠복버그 수정** — `stage_stats.py:212` vtc-red 중복집계 (§1.1) | 별도 커밋. 골든 갱신 시 "known-fix"로 사유 명시 |
+| P0 | 골든 회귀 하네스 신설 (커밋본 → `tests/golden/`) + HANDOFF §4 게이트 문구 동기화 (§8) | E2E-1, E2E-2 byte-identical로 green |
+| P1 | 패키지화 + 경로 파라미터화 + **하드코딩→프로파일 이사**(두 술어 분리 §3.3) + 죽은코드 삭제 + kn_estimator 어댑터(§4.3) + 뷰 C↔D 해체(§4.4) | E2E-1·E2E-2 **여전히 byte-identical**, E2E-4·E2E-5 green |
+| P2 | 빈 셀/빈 선택 가드 + 종료코드 규약 + rv3.toml `view_groups` | E2E-3, E2E-3b green **+ E2E-1·E2E-2 유지** |
+| P3 | `stats.json` 산출 + 정적 산문 제거 | E2E-1/2가 **수치 동일**로 전환, 산문 diff 리뷰 **+ 이전 게이트 유지** |
+| P4 | `tokenstats-narrate` (러너 교체가능 + 환각 가드) | E2E-6, E2E-7 green **+ 이전 게이트 유지** |
+| P5 | 문서 — README, JSON 계약, kn_estimator 계약, 세션1 해설 리포트 이관 | 문서동기화 게이트 **+ 이전 게이트 유지** |
+| P6 | **`stage_stats.py:212` vtc-red 중복집계 수정** (§1.1) | 별도 커밋 + 아래 검증 |
 
-두 가지 순서 원칙:
+**모든 단계에서**: 그 단계까지 확보한 골든 동등성이 유지돼야 한다 (리뷰 반영). 각 단계
+종료 시 골든 스위트 **전체**를 돌린다 — 새 게이트만 보고 이전 것을 놓치지 않는다.
+
+순서 원칙:
 
 - **P0가 P1보다 먼저** — 안전그물을 먼저 친다.
-- **P6가 맨 뒤, 별도 커밋** (리뷰 C11 지적 반영). vtc-red 중복집계는 현 데이터에서 수치
-  무영향이지만 *잠재적으로는* 수치를 바꾼다. P1의 "죽은코드 정리"에 묶으면, 훗날
-  `vtc-red/`가 생긴 데이터에서 골든이 깨질 때 그게 **회귀인지 의도된 수정인지 구분이
-  안 된다.** §3.2의 분리 원칙을 잠복버그에도 동일하게 적용한다. P1에서는 확실히 수치
-  무영향인 죽은코드(`:262-263` 이중대입, `:221-223` no-op 루프)만 삭제한다.
+- **P6는 별도 커밋** — §3.2의 "리팩토링과 의도된 변경을 분리" 원칙을 버그 수정에도 적용.
+
+**P6의 검증 문제 (리뷰 지적 반영)**: 이 버그는 rv3 골든으로는 **원리적으로 검증
+불가능**하다(rv3에 `vtc-red/`가 0건이므로 수정 전후 출력이 같다). 반면 세션1 데이터엔
+`batched-n8-r3`에 8건이 실재해 이미 이중집계 중이다. 따라서:
+
+1. **합성 fixture 유닛 테스트** — `snapshot/artifacts/vtc-red/`와 `vtc-*/`를 함께 가진
+   최소 run 디렉터리를 `tests/fixtures/`에 만들고, 수정 전 이중집계 → 수정 후 정상집계를
+   단언한다. 골든이 못 잡는 구멍을 여기서 막는다.
+2. **P1 종료 스모크** — `stage-stats --profile session1`이 크래시하지 않는지 확인(수치
+   정합성은 P6 이후에 논한다). P1이 세션1 경로를 열어주므로 이 스모크가 필요하다.
+3. 골든에 세션1×stage_stats 조합은 **추가하지 않는다** — 그 조합의 "정답"이 P6 전에는
+   버그 있는 값이라 골든으로 고착시키면 안 된다.
 
 ## 7. 범위 밖 (YAGNI)
 
