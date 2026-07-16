@@ -59,9 +59,11 @@
 
 **Interfaces:**
 - Consumes: 없음 (첫 task)
-- Produces: `fake_root` 픽스처 — `tests/conftest.py`의
-  `fake_root(tmp_path, data_dir: Path, sut: Path) -> Path`. 세션1 데이터를 `results/`
-  자리에 심링크한 가짜 저장소 루트를 만들어 반환한다. 이후 모든 골든 task가 쓴다.
+- Produces (`tests/conftest.py`):
+  - `session1_root(tmp_path, sut) -> Path` — 세션1 데이터를 `results/` 자리에 심링크한
+    가짜 저장소 루트. `token_stats`가 `ROOT` 기준으로 읽으므로 필요하다. **Task 7에서
+    경로를 인자로 받게 되면 이 픽스처는 제거된다** — 그게 독립화의 성과다.
+  - `repo() -> Path`, `sut() -> Path` (SUT 없으면 skip), `run(args, cwd)`, `PY` 상수.
 
 **왜 이 task가 먼저인가**: 이 저장소엔 테스트가 전무하다. 리팩토링 전에 정답지를 고정하지
 않으면 무엇이 깨졌는지 알 방법이 없다.
