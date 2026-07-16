@@ -1,0 +1,188 @@
+"""뷰 A — 파이프라인 단계별 토큰·비용.
+
+서브에이전트 암은 스테이지가 별도 유닛으로 분리되어 원장에서 실측 그대로 집계되고,
+flat 계열은 단일 세션이라 도구 호출 마커로 구간을 휴리스틱 귀속한다.
+
+출력 문자열은 legacy `tools/token_stats.py`와 byte-identical 해야 한다.
+문구·서식·순서를 바꾸지 않는다.
+"""
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from tokenstats.core.pricing import msg_cost, resolve_model
+from tokenstats.core.profile import Profile
+from tokenstats.core.stats import med
+from tokenstats.core.transcript import load_sequence
+
+STAGE_ORDER = ["legacy-exp-prestep", "legacy-exp-step1", "legacy-exp-step0", "legacy-exp-step2",
+               "legacy-exp-step2b", "legacy-exp-step3", "legacy-exp-step4", "legacy-exp-step5"]
+STAGE_ROLE = {"legacy-exp-prestep": "테스트 환경 구성(1회)", "legacy-exp-step1": "스택 탐지(1회)",
+              "legacy-exp-step0": "dep-tree 확인", "legacy-exp-step2": "테스트 플랜",
+              "legacy-exp-step2b": "VTC 변조 플랜", "legacy-exp-step3": "분석+SQL+스텁",
+              "legacy-exp-step4": "테스트 코드 생성", "legacy-exp-step5": "정적 검증"}
+
+# (판별 함수, 스테이지) — 메시지의 tool_use에서 탐지
+FLAT_MARKERS = [
+    (lambda cmd, path: "setup-test-env" in cmd, "legacy-exp-prestep"),
+    (lambda cmd, path: "detect-dev-stack" in cmd, "legacy-exp-step1"),
+    (lambda cmd, path: "dependency-tree" in cmd, "legacy-exp-step0"),
+    (lambda cmd, path: "generate-test-plan" in cmd or "test-plan" in path, "legacy-exp-step2"),
+    (lambda cmd, path: "generate-vtc" in cmd or "vtc" in path, "legacy-exp-step2b"),
+    (lambda cmd, path: any(s in cmd for s in ("analyze-auth-flow", "detect-external-calls",
+                                              "analyze-test-data")) or path.endswith(".sql")
+                       or "/analyze-" in path or "external-calls" in path, "legacy-exp-step3"),
+    (lambda cmd, path: bool(re.search(r"(Test\w*\.java|src/(test|integrationtest)/)", path)), "legacy-exp-step4"),
+    (lambda cmd, path: "validate-test-code" in cmd, "legacy-exp-step5"),
+]
+TPL_MARKERS = [
+    (lambda cmd, path: "spec-schema" in path or "spec-schema" in cmd, "스키마 학습"),
+    (lambda cmd, path: ".legacy-exp/specs/" in path, "spec 작성"),
+    (lambda cmd, path: "template-render" in cmd, "렌더 실행"),
+]
+TPL_ORDER = ["스키마 학습", "spec 작성", "렌더 실행"]
+
+# 프로파일의 view_groups.A[].markers 문자열 → (마커표, 구간 순서)
+MARKER_SETS = {
+    "flat": (FLAT_MARKERS, STAGE_ORDER),
+    "template": (TPL_MARKERS, TPL_ORDER),
+}
+
+
+def _segment_session(runs: Path, run_id: str, markers, initial="탐색/분석(마커 이전)"):
+    """단일 세션 트랜스크립트를 마커 기반으로 구간 귀속. stage -> [cost, out_tokens]."""
+    per = defaultdict(lambda: [0.0, 0])
+    seq = load_sequence(Path(runs) / run_id / "transcript.jsonl", include_tool_results=False)
+    if seq is None:
+        return None
+    # 1패스: 각 메시지의 마커 스테이지 탐지
+    marked = []
+    for entry in seq:
+        stage = None
+        for block in entry["blocks"]:
+            if block.get("type") != "tool_use":
+                continue
+            inp = block.get("input", {})
+            cmd = inp.get("command", "") or ""
+            path = inp.get("file_path", "") or ""
+            for pred, cand in markers:
+                if pred(cmd, path):
+                    stage = cand
+                    break
+            if stage:
+                break
+        marked.append(stage)
+    # 2패스: 마커 없는 턴은 '다음 마커 구간'에 전방 귀속 (분석·추론은 산출물에 선행하므로
+    # 각 구간이 자기 준비 턴을 포함하게 된다). 마지막 마커 이후 꼬리는 마지막 구간에.
+    resolved, nxt = [None] * len(seq), None
+    for i in range(len(seq) - 1, -1, -1):
+        nxt = marked[i] or nxt
+        resolved[i] = nxt
+    last = initial
+    for i in range(len(seq)):
+        resolved[i] = resolved[i] or last
+        last = resolved[i]
+    for entry, stage in zip(seq, resolved):
+        model = resolve_model(entry["model"])
+        per[stage][0] += msg_cost(entry["usage"], model)
+        per[stage][1] += entry["usage"].get("output_tokens", 0)
+    return per
+
+
+def _flat_stage_section(runs: Path, label, run_ids, markers, order_hint):
+    per_runs = [p for p in (_segment_session(runs, r, markers) for r in run_ids) if p]
+    if not per_runs:
+        return []
+    stages = [s for s in order_hint if any(s in p for p in per_runs)]
+    extra = sorted({s for p in per_runs for s in p} - set(stages))
+    out = [f"### {label} — 단일 세션의 구간 휴리스틱 귀속", "",
+           "| 구간 | 비용 중앙값 | 비중 | output |", "|---|---|---|---|"]
+    meds = {}
+    for st in stages + extra:
+        cs = [p[st][0] for p in per_runs if st in p]
+        os_ = [p[st][1] for p in per_runs if st in p]
+        meds[st] = (med(cs), med(os_))
+    total = sum(v[0] for v in meds.values()) or 1
+    for st, (c, o) in meds.items():
+        name = st.replace("legacy-exp-", "")
+        role = STAGE_ROLE.get(st, "")
+        out.append(f"| {name}{(' — ' + role) if role else ''} | ${c:.2f} | {c/total:.0%} | {o/1000:.1f}K |")
+    missing = [s.replace("legacy-exp-", "") for s in order_hint if s not in meds]
+    out += ["", "> 주의: 단일 세션이라 유닛 분리가 없어, 도구 호출 마커(스킬 실행 명령·산출물"
+                " write 경로)로 턴을 구간에 귀속한 **휴리스틱**이다. 마커 없는 턴(코드 읽기·추론)은"
+                " 다음 마커 구간에 전방 귀속했다 — 각 구간이 자기 준비 턴을 포함한다."
+            + (f" 마커가 잡히지 않아 인접 구간에 흡수된 단계: {', '.join(missing)}"
+               " (이 세션은 해당 단계를 스킬 호출 없이 인라인/Bash로 수행)." if missing else ""), ""]
+    return out
+
+
+def render(rows: list[dict], runs: Path, profile: Profile) -> list[str]:
+    out = [f"## A. 파이프라인 단계별 토큰·비용 (N={profile.n}, run 중앙값)", "",
+           "**무엇을 보여주나**: 같은 일을 하는 파이프라인이라도 비용이 어느 단계에 몰리는지.",
+           "서브에이전트 암(batched/per_endpoint/tiering)은 스테이지가 별도 유닛(트랜스크립트"
+           " 파일)으로 분리되어 **실측 그대로** 집계되고, flat 계열은 단일 세션이라 도구 호출"
+           " 마커로 구간을 **휴리스틱 귀속**했다 (각 표 하단 주의 참조).", "",
+           "**읽는 법**: '비중'이 그 run 총비용에서 해당 단계가 차지하는 몫. cache_read가"
+           " 크면 '큰 컨텍스트를 여러 턴 물고 돈' 단계, output이 크면 '많이 써낸' 단계다.", ""]
+    for cell in profile.cells:
+        if cell.topology != "subagent":
+            continue
+        per_stage = defaultdict(lambda: defaultdict(list))
+        for r in rows:
+            if r["variant"] != cell.arm or r.get("n") != profile.n or r["role"] != "subagent":
+                continue
+            st = re.sub(r"#\d+$", "", r["unit"])
+            if st not in STAGE_ORDER:
+                continue
+            per_stage[st][r["run_id"]].append(r)
+        if not per_stage:
+            continue
+        out += [f"### {cell.label}", "",
+                "| 단계 | 역할 | 비용 중앙값 | 비중 | output | cache_read | cache_write |",
+                "|---|---|---|---|---|---|---|"]
+        stage_med = {}
+        for st in STAGE_ORDER:
+            run_groups = per_stage.get(st)
+            if not run_groups:
+                continue
+            costs = [sum(x["cost_usd"] for x in g) for g in run_groups.values()]
+            outs = [sum(x["output_tokens"] for x in g) for g in run_groups.values()]
+            crs = [sum(x["cache_read_tokens"] for x in g) for g in run_groups.values()]
+            cws = [sum(x["cache_write_tokens"] for x in g) for g in run_groups.values()]
+            stage_med[st] = (med(costs), med(outs), med(crs), med(cws))
+        total = sum(v[0] for v in stage_med.values()) or 1
+        for st, (c, o, cr, cw) in stage_med.items():
+            out.append(f"| {st.replace('legacy-exp-','')} | {STAGE_ROLE[st]} | ${c:.2f} "
+                       f"| {c/total:.0%} | {o/1000:.1f}K | {cr/1e6:.1f}M | {cw/1000:.0f}K |")
+        out.append("")
+    for group in profile.view_groups.get("A", []):
+        markers, order_hint = MARKER_SETS[group["markers"]]
+        out += _flat_stage_section(runs, group["label"], group["run_ids"], markers, order_hint)
+    # script_driven 스테이지별 (오케스트레이터 無 대조)
+    for cell in profile.cells:
+        if cell.topology != "script_driven":
+            continue
+        sd = [r for r in rows if r["variant"] == cell.arm and r["role"] == "subagent"]
+        if not sd:
+            continue
+        out += [f"### {cell.label}", "",
+                "| 단계 | 비용 | output | cache_read |", "|---|---|---|---|"]
+        for r in sorted(sd, key=lambda x: STAGE_ORDER.index(x["unit"])
+                        if x["unit"] in STAGE_ORDER else 99):
+            out.append(f"| {r['unit'].replace('legacy-exp-','')} | ${r['cost_usd']:.2f} "
+                       f"| {r['output_tokens']/1000:.1f}K | {r['cache_read_tokens']/1e6:.1f}M |")
+        out.append("")
+    out += ["### 뷰 A 종합 해설", "",
+            "- **어느 토폴로지든 저작 단계가 지배한다**: batched는 step3+step4가 83%,"
+            " flat은 step4(준비 read 포함)가 ~71%, per_endpoint도 step3+step4가 55%."
+            " 절감 노력이 토폴로지가 아니라 저작 단계 자체(→템플릿화)로 향해야 하는 이유의"
+            " 단계별 증거다.",
+            "- **per_endpoint의 낭비는 모든 단계에서 균등하게 발생하지 않는다**: batched 대비"
+            " step2b(35배)·step5(10배)·step2(16배)처럼 '엔드포인트마다 반복된 가벼운 단계'의"
+            " 증폭이 크다 — 고정 스폰 오버헤드가 단계 수×엔드포인트 수만큼 곱해진 결과.",
+            "- **tiering의 절감 위치가 정확히 보인다**: haiku로 내린 step0/1/5가 $1.6→$0.16으로"
+            " 줄었고 저작 단계(step3/4)는 유지 — 의도한 대로 동작했다는 단계 수준 검증.",
+            "- **template의 구조 전환**: flat의 'step4 71%'가 template에서는 'spec 작성 82% +"
+            " 렌더 17%'로 재편된다. 저작이 사라진 게 아니라 **컴팩트한 spec 작성으로 압축**되고,"
+            " Java/SQL 본문 생성은 토큰 0의 렌더러가 맡는다.", ""]
+    return out

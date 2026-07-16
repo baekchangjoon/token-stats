@@ -1,13 +1,11 @@
 """테스트 공용 픽스처.
 
-핵심: token_stats는 ROOT(=파일 위치의 부모의 부모) 기준으로 results/ 를 읽는다.
-세션1 데이터로 골든을 재현하려면 세션1 데이터가 results/ 자리에 있는 '가짜 루트'가
-필요하다. 심링크로 만든다 — 169MB 데이터를 복사하지 않기 위해서다.
+두 도구 모두 데이터 경로를 CLI 인자로 받는다(REQ-001). 그래서 '가짜 저장소 루트'가
+필요 없다 — 테스트는 실제 경로를 인자로 넘긴다. (legacy token_stats.py가 ROOT 기준으로
+results/를 읽던 시절에 필요했던 session1_root 심링크 픽스처는 제거됐다.)
 """
 import os
-import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -30,25 +28,22 @@ def sut() -> Path:
     return SUT
 
 
-def _link(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.symlink_to(src)
+def run(args: list[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
+    """서브프로세스로 도구를 실행한다 (out-of-process 블랙박스).
+
+    env를 주면 그 값으로 os.environ을 덮어써 실행한다 (예: kn_estimator를
+    PYTHONPATH로 공급하는 경우).
+    """
+    return subprocess.run([PY, *args], cwd=cwd, capture_output=True, text=True,
+                          env={**os.environ, **env} if env else None)
 
 
-@pytest.fixture
-def session1_root(tmp_path: Path, sut: Path) -> Path:
-    """세션1 데이터를 results/ 자리에 놓은 가짜 저장소 루트."""
-    root = tmp_path / "root"
-    prior = REPO / "results" / "prior-e44fa24"
-    _link(prior / "run_ledger.jsonl", root / "results" / "run_ledger.jsonl")
-    _link(prior / "endpoints.json", root / "results" / "endpoints.json")
-    _link(prior / "runs", root / "results" / "runs")
-    _link(sut, root / "legacy-sut")
-    _link(REPO / "tools" / "kn_estimator", root / "tools" / "kn_estimator")
-    shutil.copy(REPO / "tools" / "token_stats.py", root / "tools" / "token_stats.py")
-    return root
+def kn_estimator_env() -> dict:
+    """kn_estimator를 import 가능하게 하는 환경.
 
-
-def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    """서브프로세스로 도구를 실행한다 (out-of-process 블랙박스)."""
-    return subprocess.run([PY, *args], cwd=cwd, capture_output=True, text=True)
+    kn_estimator는 optional 의존이다 — 프로덕션 코드는 그냥 `import scan`만 하고,
+    모듈을 찾게 해주는 일은 설치 환경의 몫이다(REQ-012: tokenstats/ 안에
+    sys.path.insert 0건). 아직 패키지로 vendoring되기 전이라 테스트가
+    PYTHONPATH로 공급한다 — Task 8에서 vendored 모듈로 대체된다.
+    """
+    return {"PYTHONPATH": str(REPO / "tools" / "kn_estimator")}

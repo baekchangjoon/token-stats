@@ -1,21 +1,28 @@
-"""REQ-003 / REQ-004 — 행위 보존 게이트 (P0: 현행 진입점).
+"""REQ-003 / REQ-004 — 행위 보존 게이트 (P1: 신규 CLI 진입점).
 
 이 테스트는 리팩토링의 안전그물이다. 커밋본 md를 정답지로 삼아, 도구 출력이
 1바이트라도 달라지면 즉시 실패한다.
 """
 from pathlib import Path
 
-from conftest import run
+from conftest import kn_estimator_env, run
 
 GOLDEN = Path(__file__).parent / "golden"
 
 
-def test_req004_token_stats_session1_byte_identical(session1_root):
-    """REQ-004 (P0): token_stats가 세션1 데이터로 커밋본을 byte-identical 재현."""
-    p = run(["tools/token_stats.py"], cwd=session1_root)
+def test_req004_token_stats_cli_byte_identical(repo, sut, tmp_path):
+    """REQ-004 (P1): 신규 CLI가 세션1 골든을 byte-identical 재현."""
+    prior = repo / "results" / "prior-e44fa24"
+    out = tmp_path / "token-stats.md"
+    p = run(["-m", "tokenstats.cli_token",
+             "--ledger", str(prior / "run_ledger.jsonl"),
+             "--runs", str(prior / "runs"),
+             "--endpoints", str(prior / "endpoints.json"),
+             "--sut", str(sut),
+             "--profile", "session1",
+             "--out", str(out)], cwd=repo, env=kn_estimator_env())
     assert p.returncode == 0, p.stderr
-    produced = session1_root / "results" / "token-stats.md"
-    assert produced.read_bytes() == (GOLDEN / "token-stats.session1.md").read_bytes()
+    assert out.read_bytes() == (GOLDEN / "token-stats.session1.md").read_bytes()
 
 
 def test_req003_stage_stats_cli_byte_identical(repo, sut, tmp_path):
