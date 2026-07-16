@@ -18,6 +18,8 @@ def test_req005_token_stats_survives_rv3(repo, sut, tmp_path):
     assert "## A." in text, "rv3에도 flat/flat_template이 있으므로 뷰 A는 렌더된다"
     # rv3엔 per_endpoint arm이 없다 → 뷰 C·D 생략 + 사유
     assert "생략" in text
+    # Finding 4 회귀: 생략 사유가 중첩 괄호로 감싸이면 안 된다 (e2e 경로)
+    assert "))" not in text, "생략 사유가 중첩 괄호로 감싸이면 안 된다"
 
 
 def test_req010_skip_reasons_in_body_and_stderr(repo, sut, tmp_path):

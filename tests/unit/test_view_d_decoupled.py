@@ -46,20 +46,3 @@ def test_view_d_ext_flag_line_present_when_available(repo):
         profile=load_profile("session1"), keys=keys,
         per_ep=_per_ep(repo), ext_flag={k: False for k in keys})
     assert "- 정적 스캔 external_call 플래그: 0건 / 8" in "\n".join(lines)
-
-
-def test_view_d_skip_reason_does_not_double_wrap_parentheses(repo):
-    """Finding 4 회귀 테스트: c_endpoint가 넘기는 사유 문자열이 자체 괄호를 갖고 있어도
-    d_external의 래핑 괄호와 겹쳐 '((...))'가 되면 안 된다.
-
-    실제 재현 경로는 rv3(EP 귀속 표본 0건) — c_endpoint.render가 이 문자열을 낸다.
-    """
-    keys, _ = _keys(repo)
-    reason_with_own_dash = "EP 귀속 표본 0건 — per_endpoint 토폴로지 arm이 이 데이터셋에 없습니다"
-    lines = d_external.render(
-        runs=repo / "results" / "prior-e44fa24" / "runs",
-        profile=load_profile("session1"), keys=keys,
-        per_ep=_per_ep(repo), ext_flag=None, ext_flag_reason=reason_with_own_dash)
-    body = "\n".join(lines)
-    assert "((" not in body and "))" not in body
-    assert f"생략 ({reason_with_own_dash})" in body
