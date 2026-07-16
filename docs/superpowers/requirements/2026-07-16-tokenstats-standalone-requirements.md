@@ -578,50 +578,75 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 
 ## 2. 추적 매트릭스
 
-| REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
+> 2026-07-16 Task 15 갱신 — 아래 "수용 테스트" 열은 **실제로 실행해 통과를 확인한
+> 테스트명**으로 교체했다(계획 당시 가명과 다른 경우가 많다 — 실제 결과가 정답).
+> 전체 실행: `.venv/bin/python -m pytest tests -q` → **127 passed**(REQ-017의 실 LLM
+> 왕복 테스트는 `TOKENSTATS_E2E_LLM=1`일 때만 수집·통과 확인, 그 외 126 passed + 1
+> skipped).
+
+| REQ-ID | 요구사항 | 수용 테스트 (실측) | Level | Status |
 |---|---|---|---|---|
-| REQ-001 | 데이터 경로 CLI 인자화 | `test_e2e_arbitrary_paths` (E2E-4) | E2E | 🔴 planned |
-| REQ-002 | stage-stats는 원장 불요 | `test_e2e_stage_stats_without_ledger` | E2E | 🔴 planned |
-| REQ-003 | stage-stats rv3 기준선 재현 | `test_e2e_golden_stage_stats_rv3` (E2E-1) — P0=legacy 진입점 / P1+=CLI / P3+=표 수치 순서열 | E2E | 🔴 planned |
-| REQ-004 | token-stats 세션1 기준선 재현 | `test_e2e_golden_token_stats_session1` (E2E-2) — 동일 3형태 | E2E | 🔴 planned |
-| REQ-005 | token-stats가 rv3에서 안 죽음 | `test_e2e_token_stats_on_rv3` (E2E-3) | E2E | 🔴 planned |
-| REQ-006 | 프로파일이 측정 매트릭스 고정 | `test_e2e_profile_freezes_cells` | E2E | 🔴 planned |
-| REQ-007 | 두 술어 독립 (step2b=144) | `test_e2e_prebundled_step2b_144` **+** `test_unit_profile_predicates_per_cell` | E2E+unit | 🔴 planned |
-| REQ-008 | 프로파일 없이 보수 동작 | `test_e2e_autodetect_only` | E2E | 🔴 planned |
-| REQ-009 | 프로파일 오적용 시 정직한 실패 (양 CLI) | `test_e2e_profile_mismatch_exit2` (E2E-3b) | E2E | 🔴 planned |
-| REQ-010 | 생략된 뷰는 사유 보고 (본문+stderr) | `test_e2e_skipped_views_have_reasons` | E2E | 🔴 planned |
-| REQ-011 | 종료코드 규약 (4행 매트릭스) | `test_e2e_exit_code_matrix` | E2E | 🔴 planned |
-| REQ-012 | 정식 패키지 / sys.path 조작 없음 | `test_e2e_installed_console_scripts` | E2E | 🔴 planned |
-| REQ-013 | kn_estimator 부재 시 뷰 C만 격하 | `test_e2e_without_kn_estimator` (E2E-5) | E2E | 🔴 planned |
-| REQ-014 | 뷰 D는 뷰 C 없이 부분 동작 | `test_e2e_view_d_degrades_external_call_only` | E2E | 🔴 planned |
-| REQ-015 | 데이터에 없는 결론 단언 금지 | `test_e2e_no_static_claims_on_rv3` | E2E | 🔴 planned |
-| REQ-016 | stats.json 산출 (**양 CLI**) | `test_e2e_stats_json_contract` | E2E | 🔴 planned |
-| REQ-017 | 서술기가 해설 생성 + 가드 통과 | `test_e2e_narrate_generates_and_passes_guard` (E2E-6) | E2E | 🔴 planned |
-| REQ-018 | 환각 가드가 거짓 수치 반려 | `test_e2e_narrate_guard_rejects_fabricated` (E2E-7) | E2E | 🔴 planned |
-| REQ-019 | 러너 실패가 산출물 훼손 안 함 | `test_e2e_runner_failure_isolated` | E2E | 🔴 planned |
-| REQ-020 | vtc glob 중복집계 제거 | `test_vtc_double_count_fixture` | integration | 🔴 planned |
-| REQ-021 | 죽은 코드 제거 | REQ-003 골든이 겸함 (`test_e2e_golden_stage_stats_rv3`) | E2E | 🔴 planned |
-| REQ-022 | HANDOFF §4 게이트 일치 | 문서동기화 게이트 (PR 전 확인) | 문서 | 🔴 planned |
-| REQ-023 | 계약 문서화 | 문서동기화 게이트 (PR 전 확인) | 문서 | 🔴 planned |
-| REQ-024 | README 신규 사용자 실행 | 문서 usability 체크 (완료 시점) | 문서 | 🔴 planned |
-| REQ-025 | 세션1 해설 보존 | 문서 리뷰 (P5) | 문서 | 🔴 planned |
-| REQ-026 | 프로파일 파일 경로 지정 | `test_e2e_profile_from_file_path` | E2E | 🔴 planned |
-| REQ-027 | --reps 오버라이드 (**stage-stats 전용**) | `test_req027_reps_override` | E2E | 🔴 planned |
-| REQ-028 | 3층 합성 산출물 스모크 | `test_e2e_report_concat_smoke` | E2E | 🔵 deferred |
+| REQ-001 | 데이터 경로 CLI 인자화 | `test_golden.py::test_req001_stage_stats_runs_outside_repo` | E2E | 🟢 green |
+| REQ-002 | stage-stats는 원장 불요 | `test_golden.py::test_req002_stage_stats_needs_no_ledger` | E2E | 🟢 green |
+| REQ-003 | stage-stats rv3 기준선 재현 | `test_golden.py::test_req003_stage_stats_table_numbers_match_golden` | E2E | 🟢 green |
+| REQ-004 | token-stats 세션1 기준선 재현 | `test_golden.py::test_req004_token_stats_table_numbers_match_golden` | E2E | 🟢 green |
+| REQ-005 | token-stats가 rv3에서 안 죽음 | `test_guards.py::test_req005_token_stats_survives_rv3` | E2E | 🟢 green |
+| REQ-006 | 프로파일이 측정 매트릭스 고정 | `test_profile.py::test_req006_rv3_declares_ten_cells_in_order`(unit, 선언 순서) + `test_golden.py::test_req003_…`(E2E, 10열 수치 위치 검증) + `test_stage_stats_views.py::test_declared_cell_absent_from_data_is_marked_not_dropped`(unit, 부재 셀 마킹) | unit+E2E | 🟢 green |
+| REQ-007 | 두 술어 독립 (step2b=144) | `test_profile.py::test_req007_two_predicates_are_independent[…]`(10-parametrize) + `test_profile.py::test_req007_predicates_are_not_derivable_from_each_other` + `test_reconcile_predicates.py::test_pack_based_true_with_zero_marker_and_evidence_is_prebundled_ok[…]`(사용처 고정, step2b=144 판정) | unit | 🟢 green |
+| REQ-008 | 프로파일 없이 보수 동작 | `test_guards.py::test_req008_autodetect_without_profile` + `test_req008_autodetect_without_profile_token_stats` | E2E | 🟢 green |
+| REQ-009 | 프로파일 오적용 시 정직한 실패 (양 CLI) | `test_guards.py::test_req009_profile_mismatch_exits_2_with_runid_diagnostic` + `test_req009_stage_stats_also_exits_2` | E2E | 🟢 green |
+| REQ-010 | 생략된 뷰는 사유 보고 (본문+stderr) | `test_guards.py::test_req010_skip_reasons_in_body_and_stderr` | E2E | 🟢 green |
+| REQ-011 | 종료코드 규약 (4행 매트릭스) | 경로 부재·손상(exit 2): `test_guards.py::test_req011_exit_code_matrix_missing_path` + `_corrupt_endpoints_json` + `_corrupt_ledger_jsonl` + `_runs_not_a_directory`. 나머지 3행은 다른 REQ의 테스트가 겸함 — 전부 산출(exit 0)=REQ-003/004, 뷰 생략(exit 0)=REQ-005/010, run 0건(exit 2)=REQ-009 | E2E | 🟢 green |
+| REQ-012 | 정식 패키지 / sys.path 조작 없음 | **테스트 없음 — 자동화 커버리지 갭 (아래 §2.1)** | E2E | 🟡 gap |
+| REQ-013 | kn_estimator 부재 시 뷰 C만 격하 | `test_optional_dep.py::test_req013_view_c_skipped_without_kn_estimator` + `test_req013_load_build_slices_returns_same_arity_both_paths` | E2E | 🟢 green |
+| REQ-014 | 뷰 D는 뷰 C 없이 부분 동작 | `test_view_d_decoupled.py::test_view_d_renders_without_kn_estimator` + `test_view_d_ext_flag_line_present_when_available` (레벨: 계획은 E2E였으나 실측은 `d_external.render()` 직접 호출하는 integration 레벨 — CLI 전체 경로 테스트는 없음) | integration | 🟢 green |
+| REQ-015 | 데이터에 없는 결론 단언 금지 | `test_no_false_claims.py::test_req015_no_claims_about_absent_arms` + `test_req015_no_static_view_a_commentary` + `test_req015_view_c_keeps_computed_elasticity` + `test_req015_run_count_claim_is_computed_not_hardcoded` + `test_req015_stage_report_names_a_file_that_exists` | E2E | 🟢 green |
+| REQ-016 | stats.json 산출 (**양 CLI**) | `test_stats_json.py::test_req016_token_stats_emits_stats_json` + `test_req016_stage_stats_emits_stats_json` + `test_req016_skipped_view_records_reason` + `test_req016_attribution_marks_heuristic_vs_measured` | E2E | 🟢 green |
+| REQ-017 | 서술기가 해설 생성 + 가드 통과 | `test_narrate.py::test_req017_success_path_writes_narration`(가짜 러너) + `test_req017_narrate_generates_and_passes_guard_real_llm`(실 `claude -p` 왕복, `TOKENSTATS_E2E_LLM=1` 필요 — 2026-07-16 실행 확인, 2 passed) | E2E | 🟢 green |
+| REQ-018 | 환각 가드가 거짓 수치 반려 | `test_narrate.py::test_req018_guard_rejects_fabricated_via_cli` + `test_req018_no_verify_flag_bypasses_guard` (CLI 레벨, 음성 통제) + 공유 구현 유닛 스위트 `test_verify.py`(12개, 허용집합·화이트리스트·표시정밀도 전부) | E2E+unit | 🟢 green |
+| REQ-019 | 러너 실패가 산출물 훼손 안 함 | `test_narrate.py::test_req019_runner_failure_does_not_touch_artifacts` + `test_req019_runner_missing_from_path_exits_3` | E2E | 🟢 green |
+| REQ-020 | vtc glob 중복집계 제거 | `test_vtc_glob.py::test_req020_vtc_dirs_counted_once`(합성 fixture, N+M 확인) + `test_req020_session1_batched_r3_is_the_live_case`(실 데이터 회귀) | integration | 🟢 green |
+| REQ-021 | 죽은 코드 제거 (삭제 범위 엄격 한정) | `test_golden.py::test_req003_…`(삭제 후 골든 무영향, byte-level 무변화를 표 수치 순서열로 확인) — 삭제 범위는 `tokenstats/stage/reconcile.py` 코드 리뷰로 직접 확인: `is_template_like`/VTC-in-spec 가산 로직(REQ-007이 쓰는 코드) 생존, no-op `for f in …glob…: pass`·이중대입 `fields =` 부재 | E2E | 🟢 green |
+| REQ-022 | HANDOFF §4 게이트 일치 | 문서 리뷰 — `HANDOFF.md` §4가 P1 byte-identical → P3 표 수치 순서열 단계 게이트를 명시(58~69행), 설계와 모순 없음. 자동 테스트 없음(원래도 "문서 리뷰"급) | 문서 | 🟢 green |
+| REQ-023 | 계약 문서화 | 문서 존재 확인 — `docs/stats-json-contract.md`, `docs/profile-schema.md`, `docs/kn-estimator-contract.md` 모두 실재 | 문서 | 🟢 green |
+| REQ-024 | README 신규 사용자 실행 | 문서 존재·구조 확인 — `README.md`(133행)에 전제조건→설치→첫 실행→새 데이터셋→종료코드→테스트 섹션이 끊김 없이 이어짐. **주의**: 신규 사용자 역할로 실제 단계별 실행까지는 이번 라운드에서 재현하지 않음(내용 검토만) | 문서 | 🟢 green |
+| REQ-025 | 세션1 해설 보존 | 문서 존재 확인 — `docs/reports/2026-07-16-session1-token-stats-해설.md`(65행)가 세션1 해석임을 명시하고 원 산문을 보존 | 문서 | 🟢 green |
+| REQ-026 | 프로파일 파일 경로 지정 | `test_profile.py::test_req026_profile_from_file_path` + `test_req026_unknown_name_lists_builtins` | unit | 🟢 green |
+| REQ-027 | --reps 오버라이드 (**stage-stats 전용**) | `test_golden.py::test_req027_reps_override` | E2E | 🟢 green |
+| REQ-028 | 3층 합성 산출물 스모크 | (연기 유지 — 아래 사유) | E2E | 🔵 deferred |
 
-**Coverage: 0/27 green (0%) — target 100%**
+**Coverage: 26/27 green (96%) — REQ-012 1건 gap, target 100%**
 
-커버리지 대상(분모) = Must + 미연기 Should = **27건**.
+커버리지 대상(분모) = Must + 미연기 Should = **27건**(변동 없음).
 - Must (19): REQ-001~007, 009~016, 018, 020, 022, 023
 - Should 미연기 (8): REQ-008, 017, 019, 021, 024, 025, 026, 027
-- **Could — 연기(🔵, 분모 제외) (1): REQ-028** — 3층 합성은 `cat` 한 줄이라 스모크의
-  한계효용이 낮다. REQ-017(서술기)이 green이 되면 재검토한다.
+- **Could — 연기(🔵, 분모 제외) (1): REQ-028** — REQ-017이 green이 됐으므로 재검토 대상이나,
+  3층 합성은 여전히 `cat` 한 줄이라 전용 스모크의 한계효용이 낮다는 원 판단을 유지한다.
+  연기를 철회하지 않는다.
 - Won't: 없음
 
-> **REQ-018의 의존성**: REQ-018(Must)은 REQ-017(Should)이 연기되면 함께 연기된다 —
-> 서술기가 없으면 가드를 테스트할 대상이 없다. 현재 REQ-017은 미연기이므로 REQ-018도
-> 분모에 포함된다. REQ-017을 연기하기로 결정하면 REQ-018·REQ-019·REQ-028을 함께
-> 🔵로 내리고 분모를 23으로 재계산한다.
+> **REQ-018의 의존성**: REQ-017이 green이 되어 REQ-018도 예정대로 분모에 포함된 채 green.
+
+### 2.1 REQ-012 커버리지 갭 (Must, 미충족)
+
+REQ-012의 3개 AC 중 자동 테스트가 있는 것이 **하나도 없다**:
+1. **설치된 콘솔 스크립트로 저장소 밖에서 실행 → exit 0.** 수동 확인: `.venv/bin/stage-stats
+   --help`가 실제로 exit 0으로 사용법을 출력함을 이번 세션에서 직접 실행해 확인했다
+   (`.venv`가 editable install돼 있어 `stage-stats`/`token-stats`/`tokenstats-narrate`
+   바이너리가 존재). 그러나 **모든 E2E 테스트는 `conftest.py::run()`을 통해
+   `python -m tokenstats.cli_*`로만 도구를 기동한다** — 설치된 콘솔 스크립트 경로를 타는
+   테스트는 `tests/` 전체에 0건이다(`grep -rn 'run(\["' tests/*.py | grep -v '"-m"'`
+   결과 0건).
+2. **프로덕션 코드에 `sys.path.insert` 0건.** 수동 grep으로 확인(`tokenstats/vendor/`
+   제외 시 코드 내 실사용 0건, 주석 언급 1건뿐) — 이 grep을 실행하는 테스트는 없다.
+3. **`sys.modules` 사용처가 kn_estimator 어댑터 한 곳뿐.** 수동 grep으로 확인
+   (`tokenstats/views/c_endpoint.py`의 `sys.modules.setdefault` 한 곳) — 이 grep을
+   실행하는 테스트도 없다.
+
+세 AC 모두 **구조적으로는 충족돼 보이나(수동 확인)**, "테스트로 검증된 것만 green"
+원칙에 따라 이 REQ는 green으로 표시하지 않는다. 후속 작업: `test_e2e_installed_console_scripts`
+류의 테스트를 추가해 (a) 설치된 바이너리 실행, (b) 두 grep 불변조건을 코드로 고정해야
+분모 27건이 실제 100%가 된다.
 
 ---
 
