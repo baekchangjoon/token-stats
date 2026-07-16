@@ -34,6 +34,16 @@ def _verdict_for_stage(mk: int, ev: int, cell: Cell, stage: str, analysis_stages
             "△ 증거만 — 마커 누락" if ev else "—")
 
 
+def count_step2b_artifacts(snap: Path) -> int:
+    """vtc-* 디렉터리의 산출물 수.
+
+    legacy는 `vtc-red/*` + `vtc*/*` 를 더했는데, 후자가 전자를 포함하므로
+    vtc-red 안의 파일이 두 번 세졌다 (세션1 batched-n8-r3에서 8건 실측 — 버그가
+    있으면 16으로 이중집계됨). set으로 합집합을 취한다.
+    """
+    return len({p.resolve() for p in snap.glob("artifacts/vtc*/*")})
+
+
 def reconcile(runs: Path, run_id: str, cell: Cell):
     """단계별: 마커 수 vs 실행/산출물 증거 → 일치/마커만/증거만."""
     seq = load_entries(runs, run_id)
@@ -62,7 +72,7 @@ def reconcile(runs: Path, run_id: str, cell: Cell):
         "step1": len(list(snap.glob("artifacts/dev-stack/*"))),
         "step0": len(list(snap.glob("artifacts/dep-tree/*"))) + len(list(snap.glob("artifacts/dependency-tree/*"))),
         "step2": len(list(snap.glob("artifacts/test-plan/*"))),
-        "step2b": len(list(snap.glob("artifacts/vtc-red/*"))) + len(list(snap.glob("artifacts/vtc*/*"))),
+        "step2b": count_step2b_artifacts(snap),
         "step3": len(list(snap.glob("**/sql/*.sql"))) + len(list(snap.glob("artifacts/analyze-*/*"))),
         "step4": len(list(snap.glob("**/*Test*.java"))) + len(list(snap.glob("artifacts/../.legacy-exp/specs/*"))) + len(list(snap.glob("specs/*"))),
         "step5": len(list(snap.glob("artifacts/validation/*"))),
