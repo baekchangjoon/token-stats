@@ -79,6 +79,10 @@
 | 2. LLM 서술기 | 1의 JSON을 읽어 해설 산문 생성 (옵셔널·별도 실행) | 비결정적 | **대상 아님** |
 | 3. 리포트 | 1 + 2 합성 | — | — |
 
+3층 합성은 **파일 이어붙이기**로 족하다 (리뷰 C9 반영 — YAGNI):
+`cat report.md report.commentary.md > report.full.md`. 전용 도구를 만들지 않는다.
+1층 산출물이 그 자체로 완결된 리포트이고, 2층은 덧붙는 해설이기 때문이다.
+
 근거: 해설에는 두 종류가 섞여 있다. **수치 주장**("step3+step4가 83%")은 계산으로
 유도 가능하지만, **인과 해석**("고정 스폰 오버헤드가 단계 수×EP 수만큼 곱해진 결과")은
 사람이 트랜스크립트를 읽고 내린 판단이라 어떤 문자열 템플릿으로도 재생성되지 않는다.
@@ -87,6 +91,24 @@ LLM 서술기는 표를 읽고 두 종류를 모두 쓸 수 있으면서, 결정
 **환각 가드 (필수).** 서술기가 숫자를 지어내면 §1-5의 병("박제된 거짓 숫자")이 형태만
 바꿔 재발한다. 따라서 서술기 산출물은 **인용한 모든 수치가 `stats.json`에 실재하는지
 기계적으로 검증**하고, 미검증 수치가 있으면 실패로 처리한다.
+
+검증 알고리즘 (소박한 문자열 대조로는 오탐이 난다 — `$5.43`이 JSON엔 `5.4321`로 있고,
+산문엔 날짜·`n=8` 같은 비통계 수치도 섞이므로):
+
+1. **허용 집합 구성** — `stats.json`의 모든 리프 수치를 모아, 각 값마다 리포트가 쓰는
+   표현형들을 함께 등록한다: 원값, 반올림 표현(`$5.43`, `54%`, `12.3K`, `1.2M`),
+   그리고 정수 카운트.
+2. **산문에서 수치 토큰 추출** — 정규식으로 `$X.XX` / `N%` / `N.NK` / `N.NM` / `α=X.XX`
+   / `r=X.XX` / 맨숫자를 뽑는다.
+3. **대조** — 각 토큰이 허용 집합에 있는지 확인. 부동소수 비교는 **표시 정밀도 기준**
+   (리포트가 `.2f`로 찍으면 소수 2자리까지 일치하면 통과).
+4. **화이트리스트** — 통계값이 아닌 수치는 면제: 문서 내 날짜, `stats.json`의 메타 필드
+   (`schema_version`, `n`, `reps`), 그리고 서술기 프롬프트가 제공한 상수.
+5. **판정** — 허용 집합에도 화이트리스트에도 없는 토큰이 하나라도 있으면 **실패**
+   (종료코드 비0) + 어느 토큰이 어디서 나왔는지 보고.
+
+가드는 **보수적으로 실패**하는 쪽이다: 오탐(멀쩡한 산문을 반려)은 프롬프트를 고치면
+되지만, 미탐(거짓 숫자 통과)은 이 설계의 존재 이유를 무너뜨린다.
 
 ### 3.2 2단 게이트 — 리팩토링과 의도된 변경을 분리
 
@@ -101,16 +123,118 @@ LLM 서술기는 표를 읽고 두 종류를 모두 쓸 수 있으면서, 결정
 한 번에 하면 diff 수백 줄 안에 회귀(`$12.34 → $11.02`)가 섞여도 "산문 바꿔서 그렇겠지"로
 넘어가 정답지가 오염된다. P1에서 diff가 한 글자라도 뜨면 그건 100% 회귀이므로 즉시 잡힌다.
 
-### 3.3 하이브리드 설정 — 자동탐지 + 프로파일
+### 3.3 하이브리드 설정 — 프로파일이 정본, 자동탐지는 폴백
+
+> 이 절은 3벤더 리뷰 C1 지적을 반영해 개정됐다. 초안은 "자동탐지가 정본"이었으나
+> **실현 불가능**함이 실측으로 확인됐다. 근거:
+>
+> `stage_stats.CELLS`의 10개 셀 중 `flat_sonnet`·`flat_template_sonnet`·
+> `prebundled_sonnet`·`graph_rag_sonnet`·`ctx_clear_sonnet` **5개는 원장에도 `runs/`에도
+> 존재하지 않는다.** 그런데 골든 `results/stage-stats.md`는 그 열들을 **빈 값으로
+> 렌더한다**. 자동탐지는 "없는 것"을 볼 수 없으므로 이 열들을 통째로 떨어뜨리고,
+> P1의 byte-identical 게이트는 즉시 깨진다.
+>
+> 이 사실이 오히려 프로파일의 존재 이유다: **CELLS 매트릭스는 데이터에서 읽는 사실이
+> 아니라 실험 설계의 선언이다.** "flat/sonnet 열이 비어 있다"는 것 자체가 정보다 —
+> *측정하려 했으나 미측정*(HANDOFF §2의 "미측정 셀 WARNING은 rv3 실측 현실과 일치").
+> 데이터에 없는 것의 부재를 데이터로부터 유도할 수는 없다.
 
 | 정보 | 출처 | 이유 |
 |---|---|---|
-| 어떤 variant·rep·role·model이 존재하는가 | **원장에서 자동탐지** | 기계적 사실이라 100% 유도 가능 |
-| arm의 토폴로지 의미 (pack-based인가, 서브에이전트를 쓰는가), 표시 라벨 | **프로파일 선언** | 이름에서 유도 불가 — 실험 설계자만 아는 사실 |
+| **측정 매트릭스** — 어떤 셀을 측정하려 했는가, 라벨·열 순서 | **프로파일 (정본)** | 설계 선언 — 미측정 셀의 부재는 데이터에서 유도 불가 (위 근거) |
+| arm의 토폴로지 의미 (pack-based인가, 서브에이전트를 쓰는가) | **프로파일 (정본)** | 이름에서 유도 불가 — 실험 설계자만 아는 사실 |
+| 어떤 variant·rep·role·model이 **실제로** 존재하는가 | **원장/`runs/`에서 자동탐지** | 기계적 사실. 프로파일 셀과 대조해 미측정 셀을 WARNING으로 보고 |
+
+**정본/폴백 규약** (P1 게이트가 실현 가능하려면 필수):
+
+1. `--profile`이 주어지면 **프로파일이 셀 집합·라벨·열 순서·rep 대역을 고정**한다.
+   자동탐지는 "그 셀이 실제로 존재하는가"를 채우는 데만 쓰이고, **셀 목록을 늘리거나
+   줄이지 않는다.** 골든 재현 경로가 이것이다.
+2. `--profile`이 없으면 순수 자동탐지로 셀을 구성한다 — 편의 기능이며 **골든 게이트
+   대상이 아니다**(열 순서가 데이터에 의존하므로 애초에 고정 불가).
+3. 프로파일에 선언됐으나 데이터에 없는 셀 → 빈 열 + WARNING (현 동작 보존).
+   데이터에 있으나 프로파일에 없는 셀 → 집계에서 제외하되 **그 사실을 stderr에 보고**
+   (조용한 생략 금지, §5).
+
+`rv3.toml`은 현 `CELLS` 상수를, `session1.toml`은 `token_stats`에 박힌 run_id 목록을
+그대로 옮겨 담는다 — **P1은 하드코딩을 삭제하는 게 아니라 코드에서 프로파일로 이사시키는
+것**이고, 그래서 byte-identical이 유지된다.
 
 현재 `is_template_like(arm)`이나 "prebundled는 프리번들 수행이므로 마커 부재가 정상"
 같은 지식이 코드에 박혀 있다. 이것이 프로파일로 나간다. 프로파일이 없으면 자동탐지만으로
 보수적으로 동작한다(의미론이 필요한 판정은 보류하고 그 사실을 출력에 명시).
+
+프로파일 스키마 (TOML). `rv3.toml` — `stage_stats.CELLS` 상수의 이사처:
+
+```toml
+schema_version = 1
+name = "rv3"
+default_reps = [41, 42, 43]
+run_id_template = "{arm}-n{n}-r{rep}"     # 현 코드의 f"{arm}-n8-r{rep}"
+n = 8
+
+# cells 배열의 순서 = 리포트 열 순서 (골든 고정). 5개 sonnet 셀은 데이터에
+# 존재하지 않지만 '측정 의도'로 선언되며, 빈 열 + WARNING으로 렌더된다.
+[[cells]]
+label = "flat/opus"
+arm = "flat"
+topology = "direct"          # pack_based | template | direct | subagent | script_driven
+model = "opus"
+
+[[cells]]
+label = "flat/sonnet"
+arm = "flat_sonnet"
+topology = "direct"
+model = "sonnet"
+# ... prebundled/graph_rag/ctx_clear × opus/sonnet 동일 패턴
+```
+
+`session1.toml` — `token_stats` 본문에 박힌 run_id 목록의 이사처:
+
+```toml
+schema_version = 1
+name = "session1"
+n = 8
+
+# 뷰 A의 서브에이전트 암 (원장 실측 집계)
+[[cells]]
+label = "batched (스테이지당 1스폰)"
+arm = "batched"
+topology = "subagent"
+model = "sonnet"
+
+# 뷰별 명시적 run 선택 — 현재 코드가 함수 본문에 박아둔 목록
+[view_groups.B]
+groups = [
+  { label = "flat × opus (직접 저작)",  run_ids = ["flat-n8-r1", "flat-n8-r2", "flat-n8-r3"], model = "opus" },
+  { label = "batched × sonnet(서브에이전트)", run_ids = ["batched-n8-r1", "batched-n8-r2", "batched-n8-r3"], model = "sonnet" },
+]
+
+[view_groups.C]
+run_ids = ["per_endpoint-n8-r1", "per_endpoint-n8-r2", "per_endpoint-n8-r3"]
+
+[view_groups.D]
+stub_manifest_runs = ["batched-n8-r3", "flat-n8-r1"]   # 현 코드의 스텁 EP 탐지 소스
+```
+
+**보수 모드 (프로파일 없음)에서 보류되는 판정** — 그리고 그 사실이 출력에 명시된다:
+
+| 보류되는 것 | 이유 | 보수적 동작 |
+|---|---|---|
+| pack_based 예외 처리 | 어느 arm이 프리번들인지 모름 | "△ 프리번들 수행(정상)" 대신 표준 판정 적용 + 주석 |
+| 미측정 셀 WARNING | 무엇을 측정하려 했는지 모름 | 존재하는 셀만 렌더 (WARNING 없음) |
+| 열 순서·표시 라벨 | 선언이 없음 | arm 이름 알파벳순 |
+| 뷰 C/D의 run 선택 | 어느 arm이 EP 귀속 가능한지 모름 | 원장 role=subagent + meta의 E# 존재로 추론, 실패 시 뷰 생략 + 사유 |
+
+`topology`의 의미와 그것이 무엇을 바꾸는가 (현재 코드에 박힌 판정의 이관처):
+
+| topology | 대사(reconcile)에서의 효과 | 현재 코드 대응 |
+|---|---|---|
+| `pack_based` | 분석 단계(step0~3)의 **마커 부재 + 증거 존재 = 정상**(하네스가 프리번들 수행) | `pack_based = is_template_like(arm) and not ("template" in arm)` |
+| `template` | spec→렌더러 합성. SQL/스텁 증거를 step4로 귀속 | `is_template_like(arm)` |
+| `direct` | 표준 판정 (마커만 = 생략 의심) | 기본 |
+| `subagent` | 스테이지가 별도 유닛으로 분리 — 원장 실측 그대로 집계 | 뷰 A의 `batched/per_endpoint/tiering` 분기 |
+| `script_driven` | 오케스트레이터 없는 스테이지별 독립 호출 | 뷰 A의 `script_driven` 분기 |
 
 ### 3.4 `ART_PATTERNS`는 공유하지 않는다
 
@@ -128,7 +252,10 @@ tokenstats/
              endpoints.py    endpoints.json + Java 메소드 파서(_methods, harness/에서 이관)
              elasticity.py   log-log 회귀 → (alpha, r, n)
              stats.py        med()
-             dataset.py      Dataset(ledger/runs/endpoints/sut) + 자동탐지 + 프로파일 병합
+             dataset.py      Dataset(runs, endpoints, sut, ledger=None) + 프로파일 병합
+                             ※ ledger는 **optional** — stage_stats는 원장을 읽지 않는다
+                               (실측: `run_ledger` 참조 0건). 셀 존재 여부를 `runs/`
+                               디렉터리 존재로 판정한다. 원장은 token_stats 전용.
              classify.py     Classifier(rules) — 규칙표는 주입
   stage/     marker.py parse.py reconcile.py sizes.py render.py
   views/     a_stage.py b_artifacts.py c_endpoint.py d_external.py
@@ -148,19 +275,78 @@ pyproject.toml   콘솔 스크립트: stage-stats / token-stats / tokenstats-nar
 ```
 stage-stats  --runs DIR --endpoints FILE --sut DIR --out FILE [--json FILE]
              [--reps 41 42 43] [--profile NAME|FILE]
+             # --ledger 없음: stage_stats는 원장을 읽지 않는다 (실측 확인, §4 dataset.py)
+
 token-stats  --ledger FILE --runs DIR --endpoints FILE --sut DIR --out FILE
-             [--json FILE] [--profile NAME|FILE]
-tokenstats-narrate --json FILE --out FILE [--runner claude|agy|cursor-agent|gemini]
+             [--json FILE] [--reps 1 2 3] [--profile NAME|FILE]
+
+tokenstats-narrate --json FILE --out FILE
+             [--runner claude|agy|cursor-agent|gemini] [--no-verify]
 ```
 
 `--sut`가 필요한 이유의 실물 근거: `legacy-sut/`는 gitignore라 저장소에 없다(핀 전용 클론).
-경로가 박혀 있으면 워크트리·CI·타 머신에서 도구가 즉시 깨진다.
+경로가 박혀 있으면 워크트리·CI·타 머신에서 도구가 즉시 깨진다 — 이 설계 작업용 워크트리에서
+실제로 발생해 심링크로 우회해야 했다.
+
+`token-stats --reps` (리뷰 G-I5 반영): 현재 코드는 세션1의 `r1/r2/r3`를 run_id 문자열에
+박아두었다. 프로파일이 기본 rep 대역을 주고 `--reps`가 그것을 덮어쓴다 — `stage-stats`와
+동일한 규약이다. 미지정 시 프로파일의 `default_reps`.
+
+**러너 실행 방식** (리뷰 G-I4 반영). 모두 **비대화형 서브프로세스 1회 실행**이며,
+프롬프트는 stdin, 산출물은 stdout으로 받는다. 인증은 각 CLI의 기존 로그인 세션을 쓰고
+**이 도구는 API 키를 읽지도 저장하지도 않는다.**
+
+| 러너 | 호출 | 전제 |
+|---|---|---|
+| `claude` (기본) | `claude -p <프롬프트>` | 이 머신에 설치·인증됨 (2.1.211 확인) |
+| `agy` | `agy` 헤드리스 (`~/.claude/bin/doc-review-external.sh` 규약 참조) | CLI 설치 |
+| `cursor-agent` | `cursor-agent` 헤드리스, 모델 `auto` | CLI 설치 |
+| `gemini` | `gemini` 헤드리스 | CLI 설치 |
+
+러너 부재/실패(비0 종료·타임아웃·빈 출력) → **서술 단계만 실패**(exit 비0 + 사유).
+1층 도구 산출물은 이미 디스크에 있으므로 영향받지 않는다 — 3층 분리의 실질적 이득이다.
 
 ### 4.2 `stats.json` 계약 (도구 ↔ 서술기)
 
-버전 필드를 갖는 스키마. 표에 렌더된 모든 수치를 기계가 읽을 수 있는 형태로 담는다.
-서술기는 md를 재파싱하지 않고 이 JSON만 읽는다. 스키마는 `docs/stats-json-contract.md`에
-문서화하고 스키마 변경 시 버전을 올린다.
+표에 렌더된 **모든** 수치를 기계가 읽을 수 있게 담는다 — 서술기는 md를 재파싱하지 않고
+이 JSON만 읽으며, §3.1 환각 가드의 허용 집합도 여기서 나온다. 스키마는
+`docs/stats-json-contract.md`에 문서화하고 변경 시 `schema_version`을 올린다.
+
+```jsonc
+{
+  "schema_version": 1,
+  "tool": "token-stats",
+  "dataset": { "name": "session1", "ledger": "...", "runs": "...", "profile": "session1" },
+  "selection": { "arms": ["batched", "flat", ...], "reps": [1, 2, 3], "n": 8 },
+  "views": {
+    "A": {
+      "rendered": true,
+      "groups": [{
+        "label": "batched (스테이지당 1스폰)",
+        "arm": "batched", "topology": "subagent", "attribution": "measured",
+        "stages": [{ "stage": "legacy-exp-step3", "role": "분석+SQL+스텁",
+                     "cost_usd": 5.4321, "share": 0.41,
+                     "output_tokens": 12345, "cache_read_tokens": 1200000,
+                     "cache_write_tokens": 34000 }],
+        "total_usd": 13.2
+      }]
+    },
+    "B": { "rendered": true, "groups": [...] },
+    "C": { "rendered": false, "skipped_reason": "kn_estimator 미설치 — 슬라이스 계산 불가" },
+    "D": { "rendered": false, "skipped_reason": "원장에 per_endpoint arm 없음 — EP 귀속 불가" }
+  },
+  "warnings": ["..."],
+  "limits": ["..."]
+}
+```
+
+두 가지 설계 의도:
+
+- **`rendered: false` + `skipped_reason`** — 생략을 데이터에 명시적으로 남긴다. §5의
+  "조용한 생략 금지"가 JSON 층에서도 강제된다.
+- **`attribution: "measured" | "heuristic"`** — 뷰 A는 서브에이전트 암이면 원장 실측,
+  flat 계열이면 마커 휴리스틱 귀속이다. 이 구분이 지금은 md 산문의 주석으로만 있는데,
+  서술기가 "실측"과 "추정"을 뒤섞어 말하지 않으려면 기계가 읽을 수 있어야 한다.
 
 ### 4.3 kn_estimator 인터페이스 계약
 
@@ -168,19 +354,56 @@ tokenstats-narrate --json FILE --out FILE [--runner claude|agy|cursor-agent|gemi
 한 함수에만 의존한다. optional import로 감싸고 이 계약을 `docs/`에 명시한다. 이웃 세션
 (`../kn-estimator`)에서 독립화가 병행 중이므로 vendored 사본 기준으로 작업한다.
 
+**숨은 경로 결합 (리뷰 C6 지적, 실측 확인).** vendored `tools/kn_estimator/scan.py:15-16`은
+
+```python
+sys.path.insert(0, str(HERE.parent.parent / "harness"))
+import endpoints as _ep
+```
+
+즉 **저장소 레이아웃(`../../harness/`)을 가정한다.** 설계는 `harness/endpoints.py`를
+`tokenstats/core/endpoints.py`로 이관하므로, 아무 조치 없이 vendor로 옮기면 뷰 C가
+"kn_estimator 없음 → 생략"이 아니라 **`ImportError`로 크래시**한다. E2E-5가 잡지 못하는
+경로다(그 테스트는 "패키지 부재"만 본다).
+
+조치: **얇은 어댑터로 감싸 vendor에서 harness 의존을 제거한다.**
+
+```python
+# tokenstats/views/c_endpoint.py
+def _load_build_slices():
+    """kn_estimator.scan.build_slices를 가져오되, 그 모듈의 harness 의존을
+    core.endpoints로 미리 충족시킨다. 실패는 None을 반환해 뷰 C 생략으로 격하."""
+    try:
+        import sys
+        from tokenstats.core import endpoints as _core_ep
+        sys.modules.setdefault("endpoints", _core_ep)   # vendored scan의 import 충족
+        from tokenstats.vendor.kn_estimator import scan
+        return scan.build_slices
+    except Exception as e:
+        return None, f"kn_estimator 사용 불가: {e}"
+```
+
+전제: `core.endpoints`가 `harness.endpoints`의 API(`_methods`, `scan`, `select_n8`)를
+그대로 제공한다. P1에서 이관 시 **API를 바꾸지 않는다**(바꾸면 vendored scan이 조용히
+깨진다). 이 전제는 E2E-5로 검증한다.
+
 ## 5. E2E / 수용 테스트 (완료 정의)
 
 이 프로젝트의 최고 실현가능 E2E는 **CLI를 실제로 실행해 산출물을 검사하는 out-of-process
 블랙박스 테스트**다 (서버·컨테이너 없음 → 이것이 진짜 end-to-end).
 
+모든 E2E는 **`python3.12`**로 실행한다 (HANDOFF §5 작업 규약).
+
 | ID | 시나리오 | 판정 |
 |---|---|---|
-| E2E-1 | `stage-stats`를 rv3 데이터·rep 41 42 43으로 실행 | 골든 `stage-stats.rv3.md`와 **byte-identical** (P1) / **수치 동일** (P3 이후) |
-| E2E-2 | `token-stats`를 세션1 데이터로 실행 | 골든 `token-stats.session1.md`와 **byte-identical** (P1) / **수치 동일** (P3 이후) |
-| E2E-3 | `token-stats`를 **rv3 데이터**로 실행 | 스택트레이스 크래시 없음. 아래 종료코드 규약을 따른다 |
-| E2E-4 | 두 CLI를 `--sut`/`--runs` 등 임의 경로로 실행 | 저장소 루트 가정 없이 동작 |
-| E2E-5 | kn_estimator 없이 `token-stats` 실행 | 뷰 C만 생략, 사유 명시, 나머지 정상 |
-| E2E-6 | `tokenstats-narrate` 실행 후 환각 가드 | 산문의 인용 수치가 전부 `stats.json`에 실재. 위반 시 실패 |
+| E2E-1 | `stage-stats --profile rv3 --reps 41 42 43` | 골든 `stage-stats.rv3.md`와 **byte-identical** (P1) / **수치 동일** (P3 이후). exit 0 |
+| E2E-2 | `token-stats --profile session1` (세션1 데이터) | 골든 `token-stats.session1.md`와 **byte-identical** (P1) / **수치 동일** (P3 이후). exit 0 |
+| E2E-3 | `token-stats --profile rv3` (rv3 데이터) | **exit 0**. 뷰 A는 렌더(rv3에 flat/flat_template 존재), **뷰 C·D는 생략 + 사유 명시**(rv3에 per_endpoint arm 없음 → EP 귀속 불가). `ZeroDivisionError`/`ValueError` 없음 |
+| E2E-3b | `token-stats --profile session1`을 **rv3 데이터**에 강제 | **exit 2** + 진단("원장 arm=[ctx_clear, flat, …] ∩ 프로파일 기대 arm=[batched, …] = 0건"). 리포트 미생성 |
+| E2E-4 | 두 CLI를 저장소 밖 임의 경로(`--runs`/`--sut`/`--endpoints`)로 실행 | 저장소 루트 가정 없이 동작. exit 0 |
+| E2E-5 | kn_estimator 부재 상태 **및 `harness/` 디렉터리 삭제 상태**에서 `token-stats` 실행 | 뷰 C만 생략 + 사유 명시, 나머지 정상. exit 0. **`ImportError` 크래시 없음** (§4.3 어댑터 검증) |
+| E2E-6 | `tokenstats-narrate` 산출물에 환각 가드 적용 | 인용 수치가 전부 `stats.json` 허용 집합 ∪ 화이트리스트에 속함. 위반 시 exit 비0 + 위반 토큰 보고 |
+| E2E-7 | 조작한 산문(존재하지 않는 수치 삽입)에 환각 가드 적용 | **반드시 실패**. 가드가 실제로 문다는 음성 통제(negative control) |
 
 **"수치 동일"의 정의**: 리포트에서 수치 토큰(`$X.XX`, `N%`, `N.NK`, `α=X.XX`, `r=X.XX`,
 정수 카운트)을 추출한 순서 있는 목록이 골든의 그것과 완전히 일치.
@@ -201,14 +424,22 @@ tokenstats-narrate --json FILE --out FILE [--runner claude|agy|cursor-agent|gemi
 
 | 단계 | 내용 | 종료 게이트 |
 |---|---|---|
-| P0 | 골든 회귀 하네스 신설 (커밋본 → `tests/golden/`) | E2E-1, E2E-2 byte-identical로 green |
-| P1 | 패키지화 + 경로 파라미터화 + 자동탐지/프로파일 + 죽은코드·잠복버그 정리 | E2E-1, E2E-2 **여전히 byte-identical** |
-| P2 | 빈 셀/빈 선택 가드 | E2E-3 green (rv3에서 안 죽음) |
+| P0 | 골든 회귀 하네스 신설 (커밋본 → `tests/golden/`) + HANDOFF §4 게이트 문구 동기화 (§8 참조) | E2E-1, E2E-2 byte-identical로 green |
+| P1 | 패키지화 + 경로 파라미터화 + **하드코딩→프로파일 이사** + 죽은코드 삭제(수치 무영향분만) + kn_estimator 어댑터 | E2E-1, E2E-2 **여전히 byte-identical**, E2E-4·E2E-5 green |
+| P2 | 빈 셀/빈 선택 가드 + 종료코드 규약 | E2E-3, E2E-3b green |
 | P3 | `stats.json` 산출 + 정적 산문 제거 | E2E-1/2가 **수치 동일**로 전환, 산문 diff 리뷰 |
-| P4 | `tokenstats-narrate` (러너 교체가능 + 환각 가드) | E2E-6 green |
+| P4 | `tokenstats-narrate` (러너 교체가능 + 환각 가드) | E2E-6, E2E-7 green |
 | P5 | 문서 — README, JSON 계약, kn_estimator 계약, 세션1 해설 리포트 이관 | 문서동기화 게이트 |
+| P6 | **잠복버그 수정** — `stage_stats.py:212` vtc-red 중복집계 (§1.1) | 별도 커밋. 골든 갱신 시 "known-fix"로 사유 명시 |
 
-P0가 P1보다 먼저인 것이 핵심이다: 안전그물을 먼저 친다.
+두 가지 순서 원칙:
+
+- **P0가 P1보다 먼저** — 안전그물을 먼저 친다.
+- **P6가 맨 뒤, 별도 커밋** (리뷰 C11 지적 반영). vtc-red 중복집계는 현 데이터에서 수치
+  무영향이지만 *잠재적으로는* 수치를 바꾼다. P1의 "죽은코드 정리"에 묶으면, 훗날
+  `vtc-red/`가 생긴 데이터에서 골든이 깨질 때 그게 **회귀인지 의도된 수정인지 구분이
+  안 된다.** §3.2의 분리 원칙을 잠복버그에도 동일하게 적용한다. P1에서는 확실히 수치
+  무영향인 죽은코드(`:262-263` 이중대입, `:221-223` no-op 루프)만 삭제한다.
 
 ## 7. 범위 밖 (YAGNI)
 
@@ -217,7 +448,25 @@ P0가 P1보다 먼저인 것이 핵심이다: 안전그물을 먼저 친다.
 - 새 통계 뷰 추가 — 분리·개선이지 기능 확장이 아니다.
 - 세션1 해설의 **내용** 재작성 — P5에서 리포트 문서로 이관만 하고 문장은 보존.
 
-## 8. 위험
+## 8. HANDOFF §4와의 관계 — 의도적 강화
+
+리뷰 C7이 교차 문서 불일치를 지적했다. 사실관계:
+
+| 문서 | stage_stats 게이트 |
+|---|---|
+| `HANDOFF.md` §4 | "수치 동일 — 포맷 개선은 허용하되 diff로 명시" |
+| 본 설계 P0/P1 | **byte-identical** (더 강함) |
+
+이는 **의도적 강화**다. 근거: 기준선이 실제로 byte-identical로 재현됨을 확인했으므로
+(§2), 더 약한 게이트를 쓸 이유가 없다. 포맷 개선은 P3에서 산문과 함께 의도적 변경으로
+다루고, 그때 게이트가 HANDOFF의 원래 문구("수치 동일 + diff 명시")로 완화된다. 즉 본
+설계는 HANDOFF를 **위반하지 않고 단계별로 조인다.**
+
+조치: **P0에서 `HANDOFF.md` §4에 이 강화를 반영**한다 — 문서 둘이 다른 게이트를 말하면
+후속 세션이 어느 쪽을 적용할지 갈린다. HANDOFF는 이 저장소의 시작점이므로(CLAUDE.md)
+정본으로 유지돼야 한다.
+
+## 9. 위험
 
 | 위험 | 완화 |
 |---|---|
@@ -225,4 +474,6 @@ P0가 P1보다 먼저인 것이 핵심이다: 안전그물을 먼저 친다.
 | LLM 서술기 환각 | §3.1 환각 가드 (인용 수치 ⊂ stats.json), 서술기는 옵셔널 |
 | 프로파일 부재 데이터셋 | 자동탐지만으로 보수 동작 + 미판정 사실을 출력에 명시 |
 | kn_estimator 인터페이스 변동 (이웃 세션) | optional import + 계약 문서화 + vendored 사본 고정 |
+| vendored `scan.py`의 `harness/` 경로 결합 (실측 확인, §4.3) | 어댑터로 `sys.modules` 선주입 + `core.endpoints` API 불변 유지. E2E-5가 `harness/` 삭제 상태까지 검증 |
+| 프로파일이 코드 하드코딩을 그대로 옮겨 담아 "설정으로 위장한 하드코딩"이 됨 | 사실이며 **P1에서는 의도된 것** — byte-identical 유지가 목적. 다만 프로파일은 데이터와 함께 버전관리되고 코드 수정 없이 교체 가능하므로, 새 데이터셋 지원 비용이 "코드 수정"에서 "TOML 1개 추가"로 내려간다. 이것이 독립화의 실질 |
 | 골든이 rv3의 미측정 셀 WARNING을 정답으로 고착 | 그 WARNING은 rv3 실측 현실과 일치(HANDOFF §2) — 정답이 맞다. 문서에 명시 |
