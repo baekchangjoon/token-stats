@@ -52,19 +52,33 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
     Then 종료코드 2 + 사용 가능한 내장 프로파일 목록이 안내된다.
 - 검증 레벨: E2E black-box
 
-#### REQ-027 — --reps가 프로파일 기본 rep을 덮어쓴다
+#### REQ-027 — --reps가 프로파일 기본 rep을 덮어쓴다 (**stage-stats 전용**)
 - 유형: Functional
 - 우선순위: Should
-- 설명: 프로파일이 `default_reps`를 주고 `--reps`가 그것을 덮어쓴다. 두 CLI 공통 규약.
+- 설명: 프로파일이 `default_reps`를 주고 `--reps`가 그것을 덮어쓴다.
 - 수용기준:
   - Given `default_reps = [41, 42, 43]`인 `--profile rv3`,
     When `stage-stats --reps 41`만 지정해 실행하면,
     Then rep 41만 집계되고(리포트가 "1회차 단일 측정" 취지로 표기), 42·43은 포함되지
     않는다.
-  - Given `--profile session1`,
-    When `token-stats --reps 1 2`를 실행하면,
-    Then rep 1·2만 집계된다.
 - 검증 레벨: E2E black-box
+
+> **2026-07-16 개정 — token-stats에서는 철회** (Task 7 구현 중 드러남, 사용자 결정).
+>
+> 초안은 "두 CLI 공통 규약"으로 요구했다. 근거는 3벤더 리뷰의 일관성 지적(G-I5:
+> "stage-stats엔 `--reps`가 있는데 token-stats엔 없어 비대칭")이었다. 그러나 구현에서
+> **두 도구가 run을 고르는 방식 자체가 다르다**는 것이 드러났다:
+>
+> | 도구 | run 선택 방식 | `--reps`의 의미 |
+> |---|---|---|
+> | `stage-stats` | 셀 × rep **조합**으로 run_id를 생성(`{arm}-n{n}-r{rep}`) | rep이 선택의 축 → 덮어쓸 대상이 있다 |
+> | `token-stats` | `view_groups`에 run_id를 **명시 나열** | rep이 축이 아님 → 덮어쓸 대상이 없다 |
+>
+> 게다가 뷰 D의 `stub_manifest_runs = ["batched-n8-r3", "flat-n8-r1"]`은 rep 3과 1을
+> 섞어 쓴다 — rep으로 필터링하면 그 뷰가 깨진다.
+>
+> 대칭성 자체는 목표가 아니다. 무의미한 플래그를 붙이면 "지정해도 아무 일도 안 일어나는"
+> 거짓 인터페이스가 된다. REQ-027을 stage-stats 전용으로 좁힌다.
 
 #### REQ-002 — stage-stats는 원장을 요구하지 않는다
 - 유형: Functional
@@ -592,7 +606,7 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 | REQ-024 | README 신규 사용자 실행 | 문서 usability 체크 (완료 시점) | 문서 | 🔴 planned |
 | REQ-025 | 세션1 해설 보존 | 문서 리뷰 (P5) | 문서 | 🔴 planned |
 | REQ-026 | 프로파일 파일 경로 지정 | `test_e2e_profile_from_file_path` | E2E | 🔴 planned |
-| REQ-027 | --reps가 프로파일 기본값 오버라이드 | `test_e2e_reps_override` | E2E | 🔴 planned |
+| REQ-027 | --reps 오버라이드 (**stage-stats 전용**) | `test_req027_reps_override` | E2E | 🔴 planned |
 | REQ-028 | 3층 합성 산출물 스모크 | `test_e2e_report_concat_smoke` | E2E | 🔵 deferred |
 
 **Coverage: 0/27 green (0%) — target 100%**
@@ -616,7 +630,7 @@ byte-identical 재현됨을 확인했고(설계 §2), 그것이 회귀 정답지
 | 단계 | REQ-IDs |
 |---|---|
 | P0 | REQ-003·REQ-004 (골든 하네스 — **현행 진입점** AC만), REQ-022 |
-| P1 | REQ-001, REQ-002, REQ-006, REQ-007, REQ-012, REQ-013, REQ-014, REQ-021, REQ-026, REQ-027 + REQ-003·REQ-004의 **CLI AC** |
+| P1 | REQ-001, REQ-002, REQ-006, REQ-007, REQ-012, REQ-013, REQ-014, REQ-021, REQ-026, REQ-027(stage-stats) + REQ-003·REQ-004의 **CLI AC** |
 | P2 | REQ-005, REQ-008, REQ-009, REQ-010, REQ-011 |
 | P3 | REQ-015, REQ-016 + REQ-003·REQ-004의 **표 수치 순서열 AC**로 판정 전환 |
 | P4 | REQ-017, REQ-018, REQ-019 |

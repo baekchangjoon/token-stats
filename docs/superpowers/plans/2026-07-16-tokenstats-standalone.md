@@ -1524,7 +1524,9 @@ Claude-Session: https://claude.ai/code/session_01B3RWQsERaUTFyJRBH9d9Zm"
 
 ## Task 7: token-stats CLI 이식 + 뷰 C↔D 결합 해체 (P1)
 
-**REQ-IDs:** REQ-001, REQ-004 (CLI AC), REQ-012, REQ-014, REQ-027
+**REQ-IDs:** REQ-001, REQ-004 (CLI AC), REQ-012, REQ-014
+> REQ-027(`--reps`)은 2026-07-16 사용자 결정으로 **stage-stats 전용**이 됐다 —
+> token-stats는 view_groups에 run_id를 명시 나열하므로 rep이 선택의 축이 아니다.
 
 **Files:**
 - Create: `tokenstats/views/__init__.py`, `a_stage.py`, `b_artifacts.py`, `c_endpoint.py`, `d_external.py`, `_ep_attribution.py`
