@@ -35,7 +35,7 @@ def test_zero_writes_and_zero_reasoning_output_skips_with_reason(tmp_path):
         run_id_template="{arm}-n{n}-r{rep}",
         view_groups={"B": [{"label": "제로 그룹", "run_ids": ["fake-n1-r1"], "model": "opus"}]})
 
-    lines = b_artifacts.render(runs, profile)
+    lines, view_data = b_artifacts.render(runs, profile)
     body = "\n".join(lines)
 
     assert "ZeroDivisionError" not in body  # render 자체가 크래시하지 않았다는 방증
@@ -45,3 +45,9 @@ def test_zero_writes_and_zero_reasoning_output_skips_with_reason(tmp_path):
     reasoning_row = next(line for line in lines if "추론/탐색/보고" in line)
     assert "0%" not in reasoning_row, "denom=0인데도 fabricated 0%가 렌더되면 안 된다"
     assert "—" in reasoning_row, "denom=0이면 비율 열은 '—'여야 한다"
+
+    # REQ-016: 이 분기는 골든이 구조적으로 보호하지 못하므로(위 docstring 참고),
+    # JSON view_data의 summary_skipped_reason 필드도 여기서 직접 검증한다.
+    group = view_data["groups"][0]
+    assert group["reasoning"]["share"] is None, "denom=0이면 share가 fabricated 0.0이면 안 된다"
+    assert group["summary_skipped_reason"] and "제로 그룹" in group["summary_skipped_reason"]

@@ -25,7 +25,7 @@ def test_view_d_renders_without_kn_estimator(monkeypatch, repo):
     """ext_flag=None이면 external_call 줄만 생략하고 나머지는 정상 렌더한다."""
     monkeypatch.setitem(sys.modules, "scan", None)  # import 시 ImportError 유발
     keys, _ = _keys(repo)
-    lines = d_external.render(
+    lines, _ = d_external.render(
         runs=repo / "results" / "prior-e44fa24" / "runs",
         profile=load_profile("session1"), keys=keys,
         per_ep=_per_ep(repo), ext_flag=None)
@@ -41,7 +41,7 @@ def test_view_d_renders_without_kn_estimator(monkeypatch, repo):
 def test_view_d_ext_flag_line_present_when_available(repo):
     """ext_flag가 주어지면 그 줄이 렌더된다 (골든과 동일한 형식)."""
     keys, _ = _keys(repo)
-    lines = d_external.render(
+    lines, _ = d_external.render(
         runs=repo / "results" / "prior-e44fa24" / "runs",
         profile=load_profile("session1"), keys=keys,
         per_ep=_per_ep(repo), ext_flag={k: False for k in keys})

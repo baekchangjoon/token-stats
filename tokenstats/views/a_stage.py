@@ -89,10 +89,10 @@ def _segment_session(runs: Path, run_id: str, markers, initial="탐색/분석(�
     return per
 
 
-def _flat_stage_section(runs: Path, label, run_ids, markers, order_hint):
+def _flat_stage_section(runs: Path, label, run_ids, markers, order_hint, attribution):
     per_runs = [p for p in (_segment_session(runs, r, markers) for r in run_ids) if p]
     if not per_runs:
-        return []
+        return [], None
     stages = [s for s in order_hint if any(s in p for p in per_runs)]
     extra = sorted({s for p in per_runs for s in p} - set(stages))
     out = [f"### {label} — 단일 세션의 구간 휴리스틱 귀속", "",
@@ -103,20 +103,25 @@ def _flat_stage_section(runs: Path, label, run_ids, markers, order_hint):
         os_ = [p[st][1] for p in per_runs if st in p]
         meds[st] = (med(cs), med(os_))
     total = sum(v[0] for v in meds.values()) or 1
+    stages_data = []
     for st, (c, o) in meds.items():
         name = st.replace("legacy-exp-", "")
         role = STAGE_ROLE.get(st, "")
         out.append(f"| {name}{(' — ' + role) if role else ''} | ${c:.2f} | {c/total:.0%} | {o/1000:.1f}K |")
+        stages_data.append({"stage": st, "role": role, "cost_usd": c, "share": c / total,
+                            "output_tokens": o})
     missing = [s.replace("legacy-exp-", "") for s in order_hint if s not in meds]
     out += ["", "> 주의: 단일 세션이라 유닛 분리가 없어, 도구 호출 마커(스킬 실행 명령·산출물"
                 " write 경로)로 턴을 구간에 귀속한 **휴리스틱**이다. 마커 없는 턴(코드 읽기·추론)은"
                 " 다음 마커 구간에 전방 귀속했다 — 각 구간이 자기 준비 턴을 포함한다."
             + (f" 마커가 잡히지 않아 인접 구간에 흡수된 단계: {', '.join(missing)}"
                " (이 세션은 해당 단계를 스킬 호출 없이 인라인/Bash로 수행)." if missing else ""), ""]
-    return out
+    group_data = {"label": label, "arm": None, "topology": "flat", "attribution": attribution,
+                  "stages": stages_data, "total_usd": total}
+    return out, group_data
 
 
-def render(rows: list[dict], runs: Path, profile: Profile) -> list[str]:
+def render(rows: list[dict], runs: Path, profile: Profile) -> tuple[list[str], dict]:
     out = [f"## A. 파이프라인 단계별 토큰·비용 (N={profile.n}, run 중앙값)", "",
            "**무엇을 보여주나**: 같은 일을 하는 파이프라인이라도 비용이 어느 단계에 몰리는지.",
            "서브에이전트 암(batched/per_endpoint/tiering)은 스테이지가 별도 유닛(트랜스크립트"
@@ -124,6 +129,7 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> list[str]:
            " 마커로 구간을 **휴리스틱 귀속**했다 (각 표 하단 주의 참조).", "",
            "**읽는 법**: '비중'이 그 run 총비용에서 해당 단계가 차지하는 몫. cache_read가"
            " 크면 '큰 컨텍스트를 여러 턴 물고 돈' 단계, output이 크면 '많이 써낸' 단계다.", ""]
+    groups: list[dict] = []
     for cell in profile.cells:
         if cell.topology != "subagent":
             continue
@@ -151,13 +157,24 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> list[str]:
             cws = [sum(x["cache_write_tokens"] for x in g) for g in run_groups.values()]
             stage_med[st] = (med(costs), med(outs), med(crs), med(cws))
         total = sum(v[0] for v in stage_med.values()) or 1
+        stages_data = []
         for st, (c, o, cr, cw) in stage_med.items():
             out.append(f"| {st.replace('legacy-exp-','')} | {STAGE_ROLE[st]} | ${c:.2f} "
                        f"| {c/total:.0%} | {o/1000:.1f}K | {cr/1e6:.1f}M | {cw/1000:.0f}K |")
+            stages_data.append({"stage": st, "role": STAGE_ROLE[st], "cost_usd": c,
+                                "share": c / total, "output_tokens": o,
+                                "cache_read_tokens": cr, "cache_write_tokens": cw})
         out.append("")
+        groups.append({"label": cell.label, "arm": cell.arm, "topology": cell.topology,
+                       "attribution": "measured", "stages": stages_data, "total_usd": total})
     for group in profile.view_groups.get("A", []):
         markers, order_hint = MARKER_SETS[group["markers"]]
-        out += _flat_stage_section(runs, group["label"], group["run_ids"], markers, order_hint)
+        lines, group_data = _flat_stage_section(runs, group["label"], group["run_ids"],
+                                                 markers, order_hint,
+                                                 group.get("attribution", "heuristic"))
+        out += lines
+        if group_data is not None:
+            groups.append(group_data)
     # script_driven 스테이지별 (오케스트레이터 無 대조)
     for cell in profile.cells:
         if cell.topology != "script_driven":
@@ -167,11 +184,18 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> list[str]:
             continue
         out += [f"### {cell.label}", "",
                 "| 단계 | 비용 | output | cache_read |", "|---|---|---|---|"]
+        stages_data = []
         for r in sorted(sd, key=lambda x: STAGE_ORDER.index(x["unit"])
                         if x["unit"] in STAGE_ORDER else 99):
             out.append(f"| {r['unit'].replace('legacy-exp-','')} | ${r['cost_usd']:.2f} "
                        f"| {r['output_tokens']/1000:.1f}K | {r['cache_read_tokens']/1e6:.1f}M |")
+            stages_data.append({"stage": r["unit"], "cost_usd": r["cost_usd"],
+                                "output_tokens": r["output_tokens"],
+                                "cache_read_tokens": r["cache_read_tokens"]})
         out.append("")
+        groups.append({"label": cell.label, "arm": cell.arm, "topology": cell.topology,
+                       "attribution": "measured", "stages": stages_data,
+                       "total_usd": sum(r["cost_usd"] for r in sd)})
     out += ["### 뷰 A 종합 해설", "",
             "- **어느 토폴로지든 저작 단계가 지배한다**: batched는 step3+step4가 83%,"
             " flat은 step4(준비 read 포함)가 ~71%, per_endpoint도 step3+step4가 55%."
@@ -185,4 +209,4 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> list[str]:
             "- **template의 구조 전환**: flat의 'step4 71%'가 template에서는 'spec 작성 82% +"
             " 렌더 17%'로 재편된다. 저작이 사라진 게 아니라 **컴팩트한 spec 작성으로 압축**되고,"
             " Java/SQL 본문 생성은 토큰 0의 렌더러가 맡는다.", ""]
-    return out
+    return out, {"rendered": True, "groups": groups}

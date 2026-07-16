@@ -28,12 +28,13 @@ ART_PATTERNS = [
 CLASSIFIER = Classifier(ART_PATTERNS, "기타")
 
 
-def render(runs: Path, profile: Profile) -> list[str]:
+def render(runs: Path, profile: Profile) -> tuple[list[str], dict]:
     out = ["## B. 산출물 유형별 생성 토큰 (Write/Edit 도구 호출 귀속)", "",
            "주 지표는 **콘텐츠 환산 토큰(chars/4)** — 산출물 자체에서 결정적으로 계산된다.",
            "턴 usage 기반 귀속은 대형 tool input이 턴 output_tokens에 온전히 기록되지 않는",
            "사례(49KB Write에 30토큰)가 관측되어 참고 열로만 둔다. write 없는 턴의",
            "output(추론·탐색·보고)은 usage 실측. write가 전무한 run(조기 실패)은 그룹에서 제외.", ""]
+    groups: list[dict] = []
     for group in profile.view_groups.get("B", []):
         label, run_ids, model = group["label"], group["run_ids"], group["model"]
         per_run = []
@@ -73,6 +74,7 @@ def render(runs: Path, profile: Profile) -> list[str]:
                 "| 산출물 유형 | write 호출 | 콘텐츠 환산 토큰 (chars/4) | **비율** | 생성 비용 근사 | (참고) 턴 귀속 output |",
                 "|---|---|---|---|---|---|"]
         gen_total = 0
+        kinds_data = []
         for k in kinds:
             calls = med([a[k][0] for a, _ in per_run if k in a])
             toks_ref = med([a[k][2] for a, _ in per_run if k in a])
@@ -81,6 +83,9 @@ def render(runs: Path, profile: Profile) -> list[str]:
             ratio = f"{gen/grand:.0%}" if denom else "—"
             out.append(f"| {k} | {calls:.0f} | {gen/1000:.1f}K | {ratio} "
                        f"| ${gen*p_out:.2f} | {toks_ref/1000:.1f}K |")
+            kinds_data.append({"kind": k, "write_calls": calls, "content_tokens": gen,
+                               "share": (gen / grand) if denom else None,
+                               "cost_usd": gen * p_out, "ref_output_tokens": toks_ref})
         rt_ratio = f"**{rt/grand:.0%}**" if denom else "—"
         out.append(f"| **추론/탐색/보고 (write 없는 턴, usage 실측)** | — | {rt/1000:.1f}K "
                    f"| {rt_ratio} | ${rt*p_out:.2f} | — |")
@@ -88,12 +93,19 @@ def render(runs: Path, profile: Profile) -> list[str]:
         # HANDOFF §3-2 개선 1호: write도 없고(gen_total=0) 추론 output도 없으면(rt=0)
         # 이 그룹은 비교할 산출물이 아예 없다는 뜻이라 비율 문장 자체가 무의미하다.
         # 조용히 0%를 찍으면 "측정된 0%"로 오독되므로, 문장을 생략하고 사유를 남긴다.
+        summary_skipped_reason = None
         if denom:
             out.append(f"- 생성(write) 합계 ≈ {gen_total/1000:.0f}K vs 추론/탐색 "
                        f"{rt/1000:.0f}K — output의 {rt/denom:.0%}가 산출물이 아닌 "
                        f"오케스트레이션·추론에 쓰임")
         else:
-            out.append(f"- **생략** — {label}: write도 추론 output도 0건이라"
-                       f" 산출물/추론 비율을 계산할 수 없습니다.")
+            summary_skipped_reason = f"{label}: write도 추론 output도 0건이라 산출물/추론 비율을 계산할 수 없습니다."
+            out.append(f"- **생략** — {summary_skipped_reason}")
         out.append("")
-    return out
+        groups.append({"label": label, "model": model, "kinds": kinds_data,
+                       "reasoning": {"output_tokens": rt,
+                                     "share": (rt / grand) if denom else None,
+                                     "cost_usd": rt * p_out},
+                       "total_content_tokens": gen_total,
+                       "summary_skipped_reason": summary_skipped_reason})
+    return out, {"rendered": True, "groups": groups}

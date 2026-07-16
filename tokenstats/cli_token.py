@@ -80,13 +80,14 @@ def _parse_args(argv):
     ap.add_argument("--endpoints", required=True, type=Path, help="endpoints.json")
     ap.add_argument("--sut", required=True, type=Path, help="SUT 소스 루트 (정적 슬라이스용)")
     ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
+    ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--profile", default=None,
                     help=f"프로파일 이름({', '.join(builtin_names())}) 또는 TOML 경로")
     return ap.parse_args(argv)
 
 
-def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) -> str:
-    """리포트 문자열. IO는 여기서, 렌더는 각 뷰의 순수 함수가 한다."""
+def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) -> tuple[str, dict]:
+    """(리포트 문자열, views 딕셔너리). IO는 여기서, 렌더는 각 뷰의 순수 함수가 한다."""
     rows = load_ledger(ledger)
     keys, eps = load_endpoints(endpoints)
 
@@ -96,16 +97,21 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
         run_ids=profile.view_groups.get("C", {}).get("run_ids", []))
 
     parts = list(_HEAD)
-    parts += a_stage.render(rows, runs, profile)
-    parts += b_artifacts.render(runs, profile)
+    a_lines, a_data = a_stage.render(rows, runs, profile)
+    parts += a_lines
+    b_lines, b_data = b_artifacts.render(runs, profile)
+    parts += b_lines
     c_lines, c_data = c_endpoint.render(sut=sut, keys=keys, eps=eps,
                                         per_ep=per_ep, per_ep_out=per_ep_out)
     parts += c_lines + [""]
-    parts += d_external.render(runs=runs, profile=profile, keys=keys, per_ep=per_ep,
-                               ext_flag=(c_data or {}).get("ext_flag"),
-                               ext_flag_reason=(c_data or {}).get("reason"))
+    d_lines, d_data = d_external.render(runs=runs, profile=profile, keys=keys, per_ep=per_ep,
+                                        ext_flag=c_data.get("ext_flag"),
+                                        ext_flag_reason=c_data.get("skipped_reason"))
+    parts += d_lines
     parts += _LIMITS
-    return "\n".join(parts) + "\n"
+    report = "\n".join(parts) + "\n"
+    views = {"A": a_data, "B": b_data, "C": c_data, "D": d_data}
+    return report, views
 
 
 def main(argv=None) -> int:
@@ -145,8 +151,8 @@ def main(argv=None) -> int:
             print(e.diagnostic(), file=sys.stderr)
             return 2
 
-    report = build_report(ledger=args.ledger, runs=args.runs, endpoints=args.endpoints,
-                          sut=args.sut, profile=profile)
+    report, views = build_report(ledger=args.ledger, runs=args.runs, endpoints=args.endpoints,
+                                 sut=args.sut, profile=profile)
     if autodetect_mode:
         report = _AUTODETECT_NOTE + report
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -158,6 +164,21 @@ def main(argv=None) -> int:
         print("생략된 항목:", file=sys.stderr)
         for line in skip_lines:
             print(f"  {line}", file=sys.stderr)
+    if args.json:
+        stats = {
+            "schema_version": 1,
+            "tool": "token-stats",
+            "dataset": {"name": profile.name, "ledger": str(args.ledger),
+                       "runs": str(args.runs), "profile": profile.name},
+            "selection": {"arms": [c.arm for c in profile.cells],
+                         "reps": profile.default_reps, "n": profile.n},
+            "views": views,
+            "warnings": skip_lines,
+            "limits": [line[2:] for line in _LIMITS if line.startswith("- ")],
+        }
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(stats, ensure_ascii=False, indent=2))
+        print(f"written: {args.json}")
     if autodetect_mode:
         print("--profile 미지정 — 자동탐지 모드로 실행했습니다 (보류 판정 목록은 리포트 참고).",
               file=sys.stderr)

@@ -99,7 +99,7 @@ def main(argv=None) -> int:
             print(e.diagnostic(), file=sys.stderr)
             return 2
 
-    report, warnings = build_report(
+    report, warnings, views = build_report(
         runs=args.runs, endpoints=args.endpoints, sut=args.sut,
         profile=profile, reps=reps)
     if autodetect_mode:
@@ -109,6 +109,27 @@ def main(argv=None) -> int:
     print(f"written: {args.out}")
     if warnings:
         print("WARNING missing:", warnings, file=sys.stderr)
+    if args.json:
+        stats = {
+            "schema_version": 1,
+            "tool": "stage-stats",
+            "dataset": {"name": profile.name, "runs": str(args.runs),
+                       "endpoints": str(args.endpoints), "sut": str(args.sut),
+                       "profile": profile.name},
+            "selection": {"arms": [c.arm for c in profile.cells], "reps": reps, "n": profile.n},
+            "views": views,
+            "warnings": [f"{label} rep{rep} 구분자 파싱 실패/미실행" for label, rep in warnings],
+            "limits": ["마커는 지시 준수 의존 — 대사 뷰가 준수·수행을 교차 검증하고, "
+                      "마커<3 run은 무효.",
+                      "루프 배치 턴(스킬 N회를 Bash 1호출로)은 EP별 분리 불가 → '(batch)'로 "
+                      "묶여 C′ 표본에서 제외.",
+                      "마커-증거 대사에서 '증거'는 정적 산출물 기준 — 산출물 없이 머리로만 "
+                      "수행한 설계 단계는 '마커만'으로 보일 수 있다.",
+                      "w_m은 정적 추출 — 리플렉션·동적 디스패치 호출은 누락 가능."],
+        }
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(stats, ensure_ascii=False, indent=2))
+        print(f"written: {args.json}")
     if autodetect_mode:
         print("--profile 미지정 — 자동탐지 모드로 실행했습니다 (보류 판정 목록은 리포트 참고).",
               file=sys.stderr)

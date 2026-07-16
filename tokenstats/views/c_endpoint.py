@@ -59,16 +59,16 @@ def _slices(build_slices, sut: Path, eps: list[dict]):
 def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
     """(md 줄 목록, view_data).
 
-    표가 생략되면 view_data는 `{"ext_flag": None, "reason": <사유>}`다 — ext_flag가
-    None인 두 원인(① kn_estimator 자체가 없음 ② kn_estimator는 있지만 EP 귀속
-    표본이 0건)을 뷰 D가 구분해서 밝힐 수 있도록 사유를 함께 낸다. 사유 없이
-    ext_flag=None만 보이면 뷰 D가 "kn_estimator 없음"이라고 잘못 단정하게 된다
+    표가 생략되면 view_data는 `{"rendered": False, "skipped_reason": <사유>, "ext_flag":
+    None}`이다 — ext_flag가 None인 두 원인(① kn_estimator 자체가 없음 ② kn_estimator는
+    있지만 EP 귀속 표본이 0건)을 뷰 D가 구분해서 밝힐 수 있도록 사유를 함께 낸다. 사유
+    없이 ext_flag=None만 보이면 뷰 D가 "kn_estimator 없음"이라고 잘못 단정하게 된다
     (HANDOFF §3-2 개선 1호 — rv3는 kn_estimator가 멀쩡히 있고 EP 귀속 표본만 0건).
     """
     build_slices, reason = load_build_slices()
     if build_slices is None:
         return ([_HEADER[0], "", f"> **생략** — {reason}", ""],
-                {"ext_flag": None, "reason": reason})
+                {"rendered": False, "skipped_reason": reason, "ext_flag": None})
     w, ext = _slices(build_slices, sut, eps)
     out = list(_HEADER)
     pairs = []
@@ -87,17 +87,23 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         # kn_estimator는 있지만(build_slices 성공) EP 귀속 표본이 없는 경우다.
         empty_reason = "EP 귀속 표본 0건 — per_endpoint 토폴로지 arm이 이 데이터셋에 없습니다"
         return ([_HEADER[0], "", f"> **생략** — {empty_reason}", ""],
-                {"ext_flag": None, "reason": empty_reason})
+                {"rendered": False, "skipped_reason": empty_reason, "ext_flag": None})
     w_min = min(r[1] for r in rows_c) or 1
     c_min = min(r[2] for r in rows_c) or 1
+    rows_data = []
     for key, wv, c, o in rows_c:
         out.append(f"| {key} | {wv:,} | {wv/w_min:.1f}x | ${c:.2f} | {c/c_min:.2f}x "
                    f"| ${c/(wv/1000):.2f} | {o/1000:.1f}K |")
+        rows_data.append({"endpoint": key, "w_tokens": wv, "w_ratio": wv / w_min,
+                          "cost_usd": c, "cost_ratio": c / c_min,
+                          "cost_per_1k_w": c / (wv / 1000), "output_tokens": o})
+    elasticity = None
     # log-log 탄성 (α 실측)
     if len(pairs) >= 4:
         beta, r, n = loglog(pairs)
         w_span = max(p[0] for p in pairs) / min(p[0] for p in pairs)
         c_span = max(p[1] for p in pairs) / min(p[1] for p in pairs)
+        elasticity = {"alpha": beta, "r": r, "n": n, "w_span": w_span, "c_span": c_span}
         out += ["", "### 해설: 코드 크기와 비용은 거의 무관하다", "",
                 f"위 표에서 w 배수는 최대 **{w_span:.0f}x**까지 벌어지지만 비용 배수는"
                 f" **{c_span:.1f}x** 안에 머문다. 이를 정량화한 것이 log-log 탄성 α다:", "",
@@ -119,4 +125,5 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
                 " 민감도 밴드 하한(α=0)이 실측에 가깝다. 단 n=8 단일 프로젝트 관측이므로 기본값"
                 " 변경 대신 밴드를 유지하고, w의 역할은 비용 예측보다 **청크 균형 배치**"
                 "(무거운 EP가 한 청크에 몰리지 않게)로 이해하는 것이 안전하다."]
-    return out, {"ext_flag": {k: ext.get(k) for k in keys}, "pairs": pairs, "w": w}
+    return out, {"rendered": True, "ext_flag": {k: ext.get(k) for k in keys},
+                "rows": rows_data, "elasticity": elasticity}

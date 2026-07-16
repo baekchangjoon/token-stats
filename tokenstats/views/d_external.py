@@ -28,7 +28,7 @@ def _stub_endpoints(runs: Path, run_ids: list[str]) -> set[str]:
 
 
 def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
-          ext_flag_reason: str | None = None) -> list[str]:
+          ext_flag_reason: str | None = None) -> tuple[list[str], dict]:
     """ext_flag가 None이면 external_call 줄만 생략한다.
 
     ext_flag_reason: 뷰 C가 왜 ext_flag를 못 냈는지(kn_estimator 부재 vs EP 귀속
@@ -40,17 +40,27 @@ def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
     if ext_flag is None:
         reason = ext_flag_reason or "kn_estimator 없음 — 이 항목의 대체 출처가 없다"
         out.append(f"- 정적 스캔 external_call 플래그: 생략 ({reason})")
+        ext_flag_data = None
     else:
-        out.append(f"- 정적 스캔 external_call 플래그: "
-                   f"{sum(1 for v in ext_flag.values() if v)}건 / {len(keys)}")
+        ext_true = sum(1 for v in ext_flag.values() if v)
+        out.append(f"- 정적 스캔 external_call 플래그: {ext_true}건 / {len(keys)}")
+        ext_flag_data = {"true_count": ext_true, "total": len(keys)}
     out += [f"- 산출물에 WireMock 스텁이 포함된 엔드포인트: {len(stub_eps)}건"
             f" ({', '.join(sorted(stub_eps)) or '없음'})", ""]
     with_stub = [med(list(per_ep[k].values())) for k in per_ep if k in stub_eps and per_ep[k]]
     wo_stub = [med(list(per_ep[k].values())) for k in per_ep if k not in stub_eps and per_ep[k]]
+    cost_comparison = None
+    low_power_note = False
     if with_stub and wo_stub:
+        cost_comparison = {"with_stub_median_usd": med(with_stub),
+                           "without_stub_median_usd": med(wo_stub),
+                           "ratio": med(with_stub) / med(wo_stub)}
         out.append(f"- EP당 비용 중앙값: 스텁 있음 ${med(with_stub):.2f} vs 없음 ${med(wo_stub):.2f}"
                    f" (배수 {med(with_stub)/med(wo_stub):.2f}x)")
     elif not with_stub:
+        low_power_note = True
         out.append("- 이번 8개 표본에는 실제 외부 연동 스텁이 필요한 엔드포인트가 적어"
                    " 비교 검정력이 낮다 — 외부 연동이 많은 컨트롤러로 후속 표본 필요.")
-    return out
+    return out, {"rendered": True, "ext_flag": ext_flag_data,
+                "stub_endpoints": sorted(stub_eps), "cost_comparison": cost_comparison,
+                "low_power_note": low_power_note}

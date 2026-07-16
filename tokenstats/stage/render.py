@@ -174,8 +174,105 @@ def render(data, reps, version_note, cells, ms):
     return "\n".join(L) + "\n"
 
 
+def _stats_views(data, reps, cells, ms) -> dict:
+    """A′/B′/대사/C′를 stats.json용 dict로 낸다 (REQ-016).
+
+    render()와 같은 `data`/`ms`를 입력받아 같은 값을 계산하지만, 문자열 서식이
+    아니라 리프 수치를 그대로 담는다 — render()의 표 렌더 로직은 건드리지 않고
+    (골든 byte-identical 보존), 이 함수는 별도로 같은 순회를 한 번 더 한다.
+    """
+    all_stages = STAGES + ["초기(마커 이전)"]
+
+    a_cells = []
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        tot = med([data[label][r]["total"] for r in reps if r in data[label]])
+        stages_out = []
+        for st in all_stages:
+            cs = [data[label][r]["stage"][st][0] for r in reps
+                  if r in data[label] and st in data[label][r]["stage"]]
+            if not cs:
+                continue
+            c = med(cs)
+            stages_out.append({"stage": st, "role": STAGE_ROLE.get(st, ""), "cost_usd": c,
+                               "share": (c / tot) if tot else None})
+        a_cells.append({"label": label, "arm": cell.arm, "stages": stages_out, "total_usd": tot})
+
+    recon_cells = []
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        rep0 = reps[0]
+        if rep0 not in data[label] or not data[label][rep0]["recon"]:
+            continue
+        rows = [{"stage": st, "marker": mk, "skill_exec": sk, "artifact_evidence": ar,
+                 "verdict": verdict} for st, mk, sk, ar, verdict in data[label][rep0]["recon"]]
+        recon_cells.append({"label": label, "rep": rep0, "rows": rows})
+
+    b_cells = []
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        arts = sorted({k for r in reps if r in data[label] for k in data[label][r]["art"]},
+                      key=lambda k: -med([data[label][r]["art"][k][1] for r in reps
+                                          if r in data[label] and k in data[label][r]["art"]]))
+        gen_map = {k: med([data[label][r]["art"][k][1] for r in reps
+                           if r in data[label] and k in data[label][r]["art"]]) / 4 for k in arts}
+        reason_map = {st: med([data[label][r]["reason"].get(st, 0) for r in reps
+                               if r in data[label]]) for st in all_stages}
+        reason_map = {k: v for k, v in reason_map.items() if v > 100}
+        grand = sum(gen_map.values()) + sum(reason_map.values()) or 1
+        kinds = [{"kind": k, "content_tokens": gen_map[k], "share": gen_map[k] / grand}
+                 for k in arts]
+        reasoning = [{"stage": st, "role": STAGE_ROLE.get(st, ""), "output_tokens": reason_map[st],
+                     "share": reason_map[st] / grand} for st in all_stages if st in reason_map]
+        b_cells.append({"label": label, "kinds": kinds, "reasoning": reasoning})
+
+    keys = list(ms)
+    wm_min = min(v["w_m_tokens"] for v in ms.values()) or 1
+    c_cells = []
+    for cell in cells:
+        label = cell.label
+        if label not in data:
+            continue
+        ep_meds = {}
+        for key in keys:
+            costs = [data[label][r]["ep"].get(key, 0) for r in reps if r in data[label]]
+            costs = [c for c in costs if c > 0]
+            if costs:
+                ep_meds[key] = med(costs)
+        if len(ep_meds) < 4:
+            c_cells.append({"label": label, "rendered": False,
+                            "skipped_reason": f"EP 귀속 표본 부족: {len(ep_meds)}건 "
+                                              "(루프 배치 비중이 큼)"})
+            continue
+        c_min = min(ep_meds.values()) or 1
+        rows = []
+        for key in keys:
+            if key not in ep_meds:
+                continue
+            wm, cost = ms[key]["w_m_tokens"], ep_meds[key]
+            rows.append({"endpoint": key, "w_m_tokens": wm, "w_m_ratio": wm / wm_min,
+                        "cost_usd": cost, "cost_ratio": cost / c_min})
+        pairs = [(ms[k]["w_m_tokens"], v) for k, v in ep_meds.items()]
+        beta, r, n = loglog(pairs)
+        c_cells.append({"label": label, "rendered": True, "rows": rows,
+                        "elasticity": {"alpha": beta, "r": r, "n": n}})
+
+    return {
+        "A_prime": {"rendered": True, "cells": a_cells},
+        "reconciliation": {"rendered": True, "cells": recon_cells},
+        "B_prime": {"rendered": True, "cells": b_cells},
+        "C_prime": {"rendered": True, "cells": c_cells},
+    }
+
+
 def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps):
-    """(리포트 문자열, missing 목록)."""
+    """(리포트 문자열, missing 목록, stats.json용 views 딕셔너리)."""
     ep_keys, _ = load_endpoints(endpoints)
     data = aggregate(runs, profile, reps, ep_keys)
     missing = [(c.label, r) for c in profile.cells for r in reps
@@ -185,4 +282,5 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
     if missing:
         note += f" (구분자 파싱 실패/미실행: {missing})"
     ms = method_sizes(sut, endpoints)
-    return render(data, reps, note, profile.cells, ms), missing
+    views = _stats_views(data, reps, profile.cells, ms)
+    return render(data, reps, note, profile.cells, ms), missing, views
