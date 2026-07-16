@@ -5,7 +5,7 @@
 """
 from pathlib import Path
 
-from conftest import kn_estimator_env, run
+from conftest import run
 
 GOLDEN = Path(__file__).parent / "golden"
 
@@ -20,7 +20,7 @@ def test_req004_token_stats_cli_byte_identical(repo, sut, tmp_path):
              "--endpoints", str(prior / "endpoints.json"),
              "--sut", str(sut),
              "--profile", "session1",
-             "--out", str(out)], cwd=repo, env=kn_estimator_env())
+             "--out", str(out)], cwd=repo)
     assert p.returncode == 0, p.stderr
     assert out.read_bytes() == (GOLDEN / "token-stats.session1.md").read_bytes()
 

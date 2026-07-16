@@ -10,6 +10,28 @@ from pathlib import Path
 from tokenstats.core.elasticity import loglog
 from tokenstats.core.stats import med
 
+
+def load_build_slices():
+    """kn_estimator.scan.build_slices를 가져온다.
+
+    vendored scan.py는 `sys.path.insert(..., "harness")` 후 `import endpoints`를 한다
+    (저장소 레이아웃 가정). harness/ 는 core/endpoints.py로 이관돼 사라졌으므로,
+    같은 이름의 모듈을 sys.modules에 미리 넣어 그 import를 충족시킨다.
+    사본 자체는 고치지 않는다 — 이웃 세션의 upstream과 갈라지지 않기 위해서다.
+
+    반환: (build_slices | None, reason | None) — 양 경로 동일 arity.
+    """
+    try:
+        import sys
+
+        from tokenstats.core import endpoints as _core_ep
+        sys.modules.setdefault("endpoints", _core_ep)
+        from tokenstats.vendor.kn_estimator import scan
+        return scan.build_slices, None
+    except Exception as e:
+        return None, f"kn_estimator 사용 불가: {e}"
+
+
 _HEADER = ["## C. 엔드포인트별 비용 · SUT 코드 사이즈(w) 대비", "",
            "**무엇을 보여주나**: \"코드가 큰 엔드포인트일수록 토큰이 많이 드는가?\"에 대한",
            "실측 답. per_endpoint 암은 엔드포인트×스테이지마다 서브에이전트를 따로 스폰하므로,",
@@ -23,22 +45,23 @@ _HEADER = ["## C. 엔드포인트별 비용 · SUT 코드 사이즈(w) 대비", 
            "|---|---|---|---|---|---|---|"]
 
 
-def _slices(sut: Path, eps: list[dict]):
+def _slices(build_slices, sut: Path, eps: list[dict]):
     """kn_estimator 정적 슬라이스 → (w, external_call) 맵.
 
-    Task 8에서 선택적 import 어댑터로 교체된다. 지금은 legacy와 동일하게
-    함수 본문에서 import한다 (kn_estimator가 아직 tools/에 산다).
+    build_slices는 load_build_slices()로 얻은 kn_estimator.scan.build_slices다.
     """
-    import scan
-    slices = scan.build_slices(str(sut), eps)
+    slices = build_slices(str(sut), eps)
     w = {f"{s['endpoint']['method']} {s['endpoint']['path']}": s["w_tokens"] for s in slices}
     ext = {f"{s['endpoint']['method']} {s['endpoint']['path']}": s["external_call"] for s in slices}
     return w, ext
 
 
 def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
-    """(md 줄 목록, view_data). kn_estimator 부재 시 view_data는 None."""
-    w, ext = _slices(sut, eps)
+    """(md 줄 목록, view_data). kn_estimator 부재 시 view_data는 None이고 표는 생략된다."""
+    build_slices, reason = load_build_slices()
+    if build_slices is None:
+        return ([_HEADER[0], "", f"> **생략** — {reason}", ""], None)
+    w, ext = _slices(build_slices, sut, eps)
     out = list(_HEADER)
     pairs = []
     rows_c = []
