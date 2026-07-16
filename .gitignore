@@ -2,3 +2,4 @@ legacy-sut/
 __pycache__/
 .codegraph/
 .kn/
+.venv/

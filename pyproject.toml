@@ -1,0 +1,19 @@
+[project]
+name = "tokenstats"
+version = "0.1.0"
+description = "실험 run 원장·트랜스크립트에서 단계별·산출물종류별·EP별 토큰 사용량을 추출하는 통계 도구"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
