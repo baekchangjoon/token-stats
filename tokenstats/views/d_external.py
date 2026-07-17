@@ -54,8 +54,8 @@ def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
         out += [f"- 산출물에 WireMock 스텁이 포함된 엔드포인트: {len(stub_eps)}건"
                 f" ({', '.join(sorted(stub_eps)) or '없음'})", ""]
     else:
-        stub_skipped_reason = ("view_groups.D.stub_manifest_runs 미선언 — 스텁 산출 "
-                               "여부를 판정할 manifest run이 없습니다")
+        stub_skipped_reason = ("view_groups.D.stub_manifest_runs 미선언 또는 빈 목록 — "
+                               "스텁 산출 여부를 판정할 manifest run이 없습니다")
         out += [f"- 산출물에 WireMock 스텁이 포함된 엔드포인트: 생략 "
                 f"({stub_skipped_reason})", ""]
     with_stub = [med(list(per_ep[k].values())) for k in per_ep if k in stub_eps and per_ep[k]]

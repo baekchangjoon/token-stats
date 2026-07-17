@@ -20,6 +20,22 @@ class DomainConfigError(Exception):
     """프로파일의 도메인 섹션이 계약을 어겼다 — 사유를 담아 exit 2로 이어진다."""
 
 
+def _str_list(val, ctx: str) -> tuple:
+    """TOML 배열-of-문자열 검증. 스칼라 문자열을 tuple()에 넣으면 문자 단위
+    튜플이 되어(`tuple("run-design")` → ('r','u','n',…)) 부분문자열 매칭이
+    조용히 폭증한다 — 3벤더 리뷰(2026-07-17) C2 지적. 정직하게 거부한다."""
+    if isinstance(val, str) or not isinstance(val, (list, tuple)) \
+            or not all(isinstance(x, str) for x in val):
+        raise DomainConfigError(f"{ctx} 는 문자열 배열이어야 합니다: {val!r}")
+    return tuple(val)
+
+
+def _dict_list(val, ctx: str) -> list:
+    if not isinstance(val, (list, tuple)) or not all(isinstance(x, dict) for x in val):
+        raise DomainConfigError(f"{ctx} 는 테이블 배열이어야 합니다: {val!r}")
+    return list(val)
+
+
 # ---------------------------------------------------------------- 가격 (①)
 
 @dataclass(frozen=True)
@@ -52,10 +68,19 @@ DEFAULT_PRICING = Pricing(models={"opus": (5, 25), "sonnet": (3, 15), "haiku": (
 
 
 def pricing_from_toml(raw: dict | None) -> Pricing:
+    """주의: [pricing.models]는 기본표와 **병합되지 않고 통째로 대체**된다 —
+    일부 모델만 적으면 나머지 기본 모델은 사라지고 fallback으로 흡수된다
+    (fallback은 models 안에 있어야 하므로 조용히 무너지지는 않는다)."""
     if not raw:
         return DEFAULT_PRICING
-    models = {k: (float(v[0]), float(v[1]))
-              for k, v in (raw.get("models") or {}).items()} or dict(DEFAULT_PRICING.models)
+    try:
+        models = {k: (float(v[0]), float(v[1]))
+                  for k, v in (raw.get("models") or {}).items()}
+    except (TypeError, ValueError, IndexError, KeyError) as e:
+        raise DomainConfigError(
+            f"[pricing.models] 값은 [input $/M, output $/M] 2원소 숫자 배열이어야 "
+            f"합니다: {raw.get('models')!r} ({e})") from e
+    models = models or dict(DEFAULT_PRICING.models)
     fallback = raw.get("fallback", "sonnet")
     if fallback not in models:
         raise DomainConfigError(
@@ -93,15 +118,17 @@ def classifier_from_toml(raw: dict | None, default: Classifier) -> Classifier:
     if not raw:
         return default
     rules = []
-    for r in raw.get("rules", []):
+    for r in _dict_list(raw.get("rules", []), "[classify] rules"):
         try:
             flags = re.I if r.get("ignore_case") else 0
             rules.append((r["kind"], re.compile(r["pattern"], flags)))
-        except (KeyError, re.error) as e:
+        except (KeyError, re.error, TypeError) as e:
             raise DomainConfigError(f"[classify] 규칙이 잘못됐습니다 ({r}): {e}") from e
     if not rules:
         raise DomainConfigError("[classify] rules가 비어 있습니다 — 섹션을 생략하면 기본표를 씁니다.")
-    return Classifier(rules, fallback=raw.get("fallback", "기타"))
+    # fallback 미지정 기본은 그 도구의 기본표 catch-all이다 — "기타"로 고정하면
+    # stage_stats 쪽만 덮어쓸 때 기본("환경/기타 파일")과 달라진다 (3벤더 리뷰 U4).
+    return Classifier(rules, fallback=raw.get("fallback", default.fallback))
 
 
 # ---------------------------------------------------------------- 마커 (①)
@@ -122,10 +149,13 @@ def marker_from_toml(raw: dict | None) -> tuple[re.Pattern, str]:
         compiled = re.compile(pattern)
     except re.error as e:
         raise DomainConfigError(f"[markers] regex 컴파일 실패: {e}") from e
-    if compiled.groups < 2:
+    if compiled.groups != 2:
+        # 정확히 2개여야 한다 — 3개 이상이면 findall()이 3원소 튜플을 내
+        # `for s, t in …` 언패킹이 실행 중 ValueError로 죽는다 (3벤더 리뷰 C1).
+        # 그룹핑이 더 필요하면 비캡처 그룹 (?:…) 을 쓴다.
         raise DomainConfigError(
-            "[markers] regex는 (단계, 대상) 2개 캡처 그룹이 필요합니다 — "
-            f"현재 {compiled.groups}개.")
+            "[markers] regex는 (단계, 대상) 캡처 그룹이 정확히 2개여야 합니다 — "
+            f"현재 {compiled.groups}개. 추가 그룹핑은 비캡처 (?:…) 를 쓰십시오.")
     return compiled, raw.get("name", DEFAULT_MARKER_NAME)
 
 
@@ -207,22 +237,37 @@ def stage_schema_from_toml(raw: dict | None) -> StageSchema:
     if not raw:
         return DEFAULT_STAGE_SCHEMA
     stages = []
-    for s in raw.get("stages", []):
+    for s in _dict_list(raw.get("stages", []), "[stage_schema] stages"):
         if "id" not in s:
             raise DomainConfigError(f"[stage_schema] 단계에 id가 없습니다: {s}")
         stages.append(StageDef(
             id=s["id"], unit=s.get("unit", s["id"]),
             role=s.get("role", ""), view_role=s.get("view_role", s.get("role", "")),
-            evidence_globs=tuple(s.get("evidence_globs", [])),
-            skills=tuple(s.get("skills", []))))
+            evidence_globs=_str_list(s.get("evidence_globs", []),
+                                     f"[stage_schema] {s['id']}.evidence_globs"),
+            skills=_str_list(s.get("skills", []), f"[stage_schema] {s['id']}.skills")))
     if not stages:
         raise DomainConfigError("[stage_schema] stages가 비어 있습니다 — 섹션을 생략하면 기본 체계를 씁니다.")
     ids = [s.id for s in stages]
     if len(set(ids)) != len(ids):
         raise DomainConfigError(f"[stage_schema] 단계 id가 중복됩니다: {ids}")
-    return StageSchema(stages=tuple(stages),
-                       alias=dict(raw.get("alias", {})),
-                       analysis_stages=frozenset(raw.get("analysis_stages", [])))
+    units = [s.unit for s in stages]
+    if len(set(units)) != len(units):
+        raise DomainConfigError(f"[stage_schema] 단계 unit이 중복됩니다: {units} — "
+                                "뷰 A 행이 마지막 선언으로 오귀속됩니다.")
+    alias = dict(raw.get("alias", {}))
+    bad_alias = sorted(v for v in alias.values() if v not in ids)
+    if bad_alias:
+        raise DomainConfigError(
+            f"[stage_schema] alias가 존재하지 않는 단계 id를 가리킵니다: {bad_alias} — "
+            "정규화된 마커가 조용히 폐기됩니다.")
+    analysis = _str_list(raw.get("analysis_stages", []), "[stage_schema] analysis_stages")
+    bad_analysis = sorted(set(analysis) - set(ids))
+    if bad_analysis:
+        raise DomainConfigError(
+            f"[stage_schema] analysis_stages에 존재하지 않는 단계 id: {bad_analysis}")
+    return StageSchema(stages=tuple(stages), alias=alias,
+                       analysis_stages=frozenset(analysis))
 
 
 # ---------------------------------------------------------------- 뷰 A 마커셋 (②)
@@ -285,7 +330,7 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
     sets = dict(DEFAULT_MARKER_SETS)
     for name, spec in (raw or {}).items():
         rules = []
-        for r in spec.get("rules", []):
+        for r in _dict_list(spec.get("rules", []), f"[marker_sets.{name}] rules"):
             if "stage" not in r:
                 raise DomainConfigError(f"[marker_sets.{name}] 규칙에 stage가 없습니다: {r}")
             if r.get("path_regex"):
@@ -294,13 +339,18 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
                 except re.error as e:
                     raise DomainConfigError(
                         f"[marker_sets.{name}] path_regex 컴파일 실패: {e}") from e
+            ctx = f"[marker_sets.{name}] {r['stage']}"
             rules.append(MarkerRule(
                 stage=r["stage"],
-                cmd_contains=tuple(r.get("cmd_contains", [])),
-                path_contains=tuple(r.get("path_contains", [])),
-                path_suffix=tuple(r.get("path_suffix", [])),
+                cmd_contains=_str_list(r.get("cmd_contains", []), f"{ctx}.cmd_contains"),
+                path_contains=_str_list(r.get("path_contains", []), f"{ctx}.path_contains"),
+                path_suffix=_str_list(r.get("path_suffix", []), f"{ctx}.path_suffix"),
                 path_regex=r.get("path_regex")))
         if not rules:
             raise DomainConfigError(f"[marker_sets.{name}] rules가 비어 있습니다.")
-        sets[name] = MarkerSet(rules=tuple(rules), order=tuple(spec.get("order", [])))
+        # order 생략 시 규칙 선언 순서에서 유도한다 — 매칭된 구간은 order에 없어도
+        # 렌더되지만(extra 폴백) 순서가 알파벳순으로 떨어지므로, 선언 순서가 더 낫다.
+        order = _str_list(spec.get("order", []), f"[marker_sets.{name}] order") \
+            or tuple(dict.fromkeys(r.stage for r in rules))
+        sets[name] = MarkerSet(rules=tuple(rules), order=order)
     return sets

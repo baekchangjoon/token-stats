@@ -50,8 +50,11 @@ def count_evidence(snap: Path, globs) -> int:
     """증거 글롭들의 산출물 수 — resolve 합집합.
 
     글롭끼리 겹치는 파일을 두 번 세지 않는다(REQ-020의 vtc glob 이중집계와 같은
-    부류의 버그를 글롭 목록 일반화 시점에 원천 차단). 기본 체계의 글롭들은 서로
-    겹치지 않으므로 합산과 결과가 같다 — 골든 무영향.
+    부류의 버그를 글롭 목록 일반화 시점에 원천 차단). legacy는 글롭별 len 합산이라
+    겹치면 이중집계였다 — 예: step4의 `**/*Test*.java`와 `specs/*`는
+    `snapshot/specs/FooTest.java` 같은 병리적 레이아웃에서 겹칠 수 있다. 그런
+    레이아웃에서 legacy보다 작은(=정확한) 값이 나오는 것은 **의도된 수리**다.
+    골든 데이터셋(rv3/session1)에는 겹침이 없어 골든 무영향(테스트로 확인).
     """
     return len({p.resolve() for g in globs for p in snap.glob(g)})
 

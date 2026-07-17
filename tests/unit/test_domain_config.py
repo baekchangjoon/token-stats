@@ -39,6 +39,10 @@ def test_builtin_profiles_keep_legacy_domain(tmp_path):
         p = load_profile(name)
         assert p.pricing is domain.DEFAULT_PRICING
         assert p.stage_schema is domain.DEFAULT_STAGE_SCHEMA
+        assert p.classify_token is domain.DEFAULT_TOKEN_CLASSIFY
+        assert p.classify_stage is domain.DEFAULT_STAGE_CLASSIFY
+        assert p.marker_re is domain.DEFAULT_MARKER_RE
+        assert p.marker_sets == domain.DEFAULT_MARKER_SETS
 
 
 def test_default_stage_schema_matches_legacy_constants():
@@ -143,6 +147,54 @@ regex = 'ONLY_ONE\s+(\w+)'
 """)
 
 
+def test_marker_regex_rejects_more_than_two_groups(tmp_path):
+    """3벤더 리뷰 C1 — 3그룹이면 findall 언패킹이 실행 중 크래시하므로 로드 시점에 거부."""
+    with pytest.raises(ProfileError, match="캡처 그룹"):
+        _load(tmp_path, r"""
+[markers]
+regex = '(FOO|BAR)_PHASE\s+(\w+)\s+(\S+)'
+""")
+
+
+def test_scalar_string_where_list_expected_is_honest_failure(tmp_path):
+    """3벤더 리뷰 C2 — tuple("run-design")이 문자 튜플이 되어 카운트가 조용히 폭증하는
+    것을 로드 시점에 거부한다."""
+    with pytest.raises(ProfileError, match="문자열 배열"):
+        _load(tmp_path, """
+[[stage_schema.stages]]
+id = "a"
+skills = "run-design"
+""")
+    with pytest.raises(ProfileError, match="문자열 배열"):
+        _load(tmp_path, """
+[marker_sets.x]
+rules = [ {stage = "a", cmd_contains = "run-design"} ]
+""")
+
+
+def test_wrong_toml_value_types_exit_as_profile_error(tmp_path):
+    """3벤더 리뷰 C3/A2 — 타입 오류가 traceback(exit 1)이 아니라 ProfileError(exit 2)."""
+    with pytest.raises(ProfileError):
+        _load(tmp_path, """
+[pricing]
+fallback = "opus"
+[pricing.models]
+opus = 5
+""")
+    with pytest.raises(ProfileError):
+        _load(tmp_path, """
+[classify.token_stats]
+rules = ["not-a-table"]
+""")
+    with pytest.raises(ProfileError):
+        _load(tmp_path, """
+[pricing]
+cache_write_mult = "많이"
+[pricing.models]
+opus = [5, 25]
+""")
+
+
 # ---------------------------------------------------------------- [stage_schema] / [marker_sets]
 
 _CUSTOM_SCHEMA = r"""
@@ -185,6 +237,60 @@ id = "a"
 [[stage_schema.stages]]
 id = "a"
 """)
+
+
+def test_stage_schema_cross_references_are_validated(tmp_path):
+    """3벤더 리뷰 C7 — unit 중복, 미존재 id를 가리키는 alias/analysis_stages는 거부."""
+    with pytest.raises(ProfileError, match="unit"):
+        _load(tmp_path, """
+[[stage_schema.stages]]
+id = "a"
+unit = "u"
+[[stage_schema.stages]]
+id = "b"
+unit = "u"
+""")
+    with pytest.raises(ProfileError, match="alias"):
+        _load(tmp_path, """
+[stage_schema.alias]
+a2 = "nope"
+[[stage_schema.stages]]
+id = "a"
+""")
+    with pytest.raises(ProfileError, match="analysis_stages"):
+        _load(tmp_path, """
+[stage_schema]
+analysis_stages = ["nope"]
+[[stage_schema.stages]]
+id = "a"
+""")
+
+
+def test_marker_set_order_defaults_to_rule_declaration_order(tmp_path):
+    """order 생략 시 규칙 선언 순서에서 유도된다 (3벤더 리뷰 C8/U3 개선)."""
+    p = _load(tmp_path, """
+[marker_sets.x]
+rules = [
+  {stage = "둘", cmd_contains = ["b"]},
+  {stage = "하나", cmd_contains = ["a"]},
+  {stage = "둘", path_contains = ["c"]},
+]
+""")
+    assert p.marker_sets["x"].order == ("둘", "하나")
+
+
+def test_stage_classify_override_keeps_per_tool_fallback_default(tmp_path):
+    """3벤더 리뷰 U4 — fallback 미지정 기본은 그 도구 기본표의 catch-all이다."""
+    p = _load(tmp_path, """
+[classify.stage_stats]
+rules = [ {kind = "SQL", pattern = '\\.sql$'} ]
+""")
+    assert p.classify_stage.classify("x.py") == "환경/기타 파일"
+    p2 = _load(tmp_path, """
+[classify.token_stats]
+rules = [ {kind = "SQL", pattern = '\\.sql$'} ]
+""")
+    assert p2.classify_token.classify("x.py") == "기타"
 
 
 def test_marker_set_rule_requires_stage(tmp_path):

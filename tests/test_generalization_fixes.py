@@ -50,6 +50,18 @@ def test_b_undeclared_stub_manifest_skips_instead_of_zero(tmp_path):
     assert data["low_power_note"] is False
 
 
+def test_b_declared_empty_list_also_skips(tmp_path):
+    """(b 경계) 명시적 빈 목록도 스캔 대상 0건이므로 미선언과 같이 생략+사유 (3벤더 리뷰 U1)."""
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    lines, data = d_external.render(
+        runs=runs, profile=_profile({"D": {"stub_manifest_runs": []}}),
+        keys=["GET /a"], per_ep={"GET /a": {"r1": 1.0}}, ext_flag=None)
+    assert "스텁이 포함된 엔드포인트: 생략" in "\n".join(lines)
+    assert data["stub_endpoints"] is None
+    assert "빈 목록" in data["stub_skipped_reason"]
+
+
 def test_b_declared_zero_stubs_still_reports_measured_zero(tmp_path):
     """(b 대조군) 선언했고 스캔 결과가 진짜 0이면 '0건 (없음)'은 측정값 — 유지한다."""
     runs = tmp_path / "runs"
@@ -111,6 +123,7 @@ def test_e2e_rv3_profile_records_b_and_stub_skips_in_stats_json(repo, sut, tmp_p
     assert data["views"]["D"]["stub_endpoints"] is None
     text = out.read_text()
     assert "스텁이 포함된 엔드포인트: 0건" not in text
-    # 생략 사유는 본문과 stderr 양쪽에 (REQ-010 원칙 유지)
+    # 생략 사유는 본문과 stderr 양쪽에 (REQ-010 원칙 유지) — B와 D 스텁 줄 모두
     assert "view_groups.B 선언이 없습니다" in text
     assert "view_groups.B 선언이 없습니다" in p.stderr
+    assert "stub_manifest_runs 미선언" in p.stderr

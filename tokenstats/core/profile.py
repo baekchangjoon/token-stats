@@ -103,3 +103,8 @@ def load_profile(name_or_path: str) -> Profile:
             marker_sets=domain.marker_sets_from_toml(raw.get("marker_sets")))
     except DomainConfigError as e:
         raise ProfileError(f"프로파일 '{path}' 의 도메인 섹션이 잘못됐습니다 — {e}") from e
+    except (TypeError, ValueError, KeyError, IndexError, AttributeError) as e:
+        # 도메인 섹션의 타입 오류(스칼라 가격, dict 아닌 rule 등)가 traceback으로
+        # 새면 exit 2 규약이 깨진다 — 정직한 실패로 변환한다 (3벤더 리뷰 C3/A2).
+        raise ProfileError(
+            f"프로파일 '{path}' 파싱 실패 — {type(e).__name__}: {e}") from e

@@ -9,10 +9,10 @@ import re
 class Classifier:
     def __init__(self, rules: list[tuple[str, re.Pattern]], fallback: str):
         self._rules = rules
-        self._fallback = fallback
+        self.fallback = fallback
 
     def classify(self, path: str) -> str:
         for name, pattern in self._rules:
             if pattern.search(path):
                 return name
-        return self._fallback
+        return self.fallback
