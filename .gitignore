@@ -2,3 +2,7 @@ legacy-sut/
 __pycache__/
 .codegraph/
 .kn/
+.venv/
+*.egg-info/
+build/
+dist/

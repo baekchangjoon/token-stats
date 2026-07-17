@@ -1,0 +1,79 @@
+# tokenstats/profiles/session1.toml
+# token_stats 본문에 박혀 있던 run_id 목록의 이사처.
+schema_version = 1
+name = "session1"
+default_reps = [1, 2, 3]
+n = 8
+run_id_template = "{arm}-n{n}-r{rep}"
+
+[[cells]]
+label = "batched (스테이지당 1스폰)"
+arm = "batched"
+model = "sonnet"
+topology = "subagent"
+template_like = false
+pack_based = false
+
+[[cells]]
+label = "per_endpoint (엔드포인트×스테이지, 스테이지 합산)"
+arm = "per_endpoint"
+model = "sonnet"
+topology = "subagent"
+template_like = false
+pack_based = false
+
+[[cells]]
+label = "tiering (step0/1/5=haiku)"
+arm = "tiering"
+model = "sonnet"
+topology = "subagent"
+template_like = false
+pack_based = false
+
+[[cells]]
+label = "script_driven (스테이지별 독립 headless 호출, 1회)"
+arm = "script_driven"
+model = "sonnet"
+topology = "script_driven"
+template_like = false
+pack_based = false
+
+[view_groups]
+# 뷰 A — 마커 휴리스틱 귀속 그룹 (_flat_stage_section의 하드코딩 이사처)
+[[view_groups.A]]
+label = "flat × opus"
+run_ids = ["flat-n8-r1", "flat-n8-r2", "flat-n8-r3"]
+model = "opus"
+attribution = "heuristic"
+markers = "flat"
+
+[[view_groups.A]]
+label = "flat+template × sonnet"
+run_ids = ["flat_template_sonnet-n8-r1", "flat_template_sonnet-n8-r2", "flat_template_sonnet-n8-r3"]
+model = "sonnet"
+attribution = "heuristic"
+markers = "template"
+
+# 뷰 B — 산출물 유형별 그룹 (view_artifacts의 groups 이사처)
+[[view_groups.B]]
+label = "flat × opus (직접 저작)"
+run_ids = ["flat-n8-r1", "flat-n8-r2", "flat-n8-r3"]
+model = "opus"
+
+[[view_groups.B]]
+label = "batched × sonnet(서브에이전트)"
+run_ids = ["batched-n8-r1", "batched-n8-r2", "batched-n8-r3"]
+model = "sonnet"
+
+[[view_groups.B]]
+label = "flat+template × sonnet"
+run_ids = ["flat_template_sonnet-n8-r1", "flat_template_sonnet-n8-r2", "flat_template_sonnet-n8-r3"]
+model = "sonnet"
+
+# 뷰 C — EP 귀속 가능한 run (per_endpoint 토폴로지에서만 정확)
+[view_groups.C]
+run_ids = ["per_endpoint-n8-r1", "per_endpoint-n8-r2", "per_endpoint-n8-r3"]
+
+# 뷰 D — 스텁 EP 탐지 소스 (view_external의 하드코딩 이사처)
+[view_groups.D]
+stub_manifest_runs = ["batched-n8-r3", "flat-n8-r1"]
