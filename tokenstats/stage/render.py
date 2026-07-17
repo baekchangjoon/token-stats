@@ -10,7 +10,6 @@ from tokenstats.core.elasticity import loglog
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.profile import Profile
 from tokenstats.core.stats import med
-from tokenstats.stage.marker import STAGE_ROLE, STAGES
 from tokenstats.stage.parse import parse_run
 from tokenstats.stage.reconcile import reconcile
 from tokenstats.stage.sizes import method_sizes
@@ -44,7 +43,7 @@ def aggregate(runs: Path, profile: Profile, reps, ep_keys):
     for cell in profile.cells:
         for rep in reps:
             run_id = profile.run_id(cell, rep)
-            turns = parse_run(runs, run_id, ep_keys)
+            turns = parse_run(runs, run_id, ep_keys, profile)
             if turns is None:
                 continue
             st_cost = defaultdict(lambda: [0.0, 0])
@@ -65,19 +64,24 @@ def aggregate(runs: Path, profile: Profile, reps, ep_keys):
             data.setdefault(cell.label, {})[rep] = {
                 "stage": st_cost, "art": art, "reason": reason, "ep": ep_cost,
                 "total": sum(v[0] for v in st_cost.values()),
-                "recon": reconcile(runs, run_id, cell)}
+                "recon": reconcile(runs, run_id, cell, profile)}
     return data
 
 
-def render(data, reps, version_note, cells, ms):
-    all_stages = STAGES + ["초기(마커 이전)"]
+def render(data, reps, version_note, profile: Profile, ms):
+    cells = profile.cells
+    schema = profile.stage_schema
+    stage_role = schema.role_map
+    all_stages = schema.ids + ["초기(마커 이전)"]
+    # 측정 대상·마커 이름은 프로파일에서 유도한다 — 예전엔 "flat / flat+template ×
+    # opus / sonnet, N=8"이 상수라 다른 데이터셋에 물리면 거짓 문장이 됐다(REQ-015류).
     L = ["# 단계 구분자 기반 토큰 통계 (뷰 A′/B′/C′ + 대사)", "",
          f"> {version_note}",
-         "> 측정: flat / flat+template × opus / sonnet, N=8. 오케스트레이터가 단계 시작마다",
-         "> `LEGACY_STAGE_BEGIN <단계> <대상>`을 실행 — command 텍스트와 **tool_result",
+         f"> 측정: 프로파일 '{profile.name}' 선언 셀 {len(cells)}개, N={profile.n}."
+         " 오케스트레이터가 단계 시작마다",
+         f"> `{profile.marker_name} <단계> <대상>`을 실행 — command 텍스트와 **tool_result",
          "> stdout(루프 echo)** 양쪽에서 결정적으로 회수한다. 저작 턴은 write 파일 슬러그로",
-         "> 엔드포인트를 교차 보정. flat+template의 단계 라벨은 표준 매핑",
-         "> (분석→step3, 케이스 설계→step2/2b, spec+렌더→step4, 검증→step5) 강제.",
+         "> 엔드포인트를 교차 보정.",
          "> 생성: `stage-stats` CLI (`tokenstats/cli_stage.py`).", ""]
 
     # A′
@@ -102,7 +106,7 @@ def render(data, reps, version_note, cells, ms):
             else:
                 row.append("—")
         if any_val:
-            L.append(f"| {st} | {STAGE_ROLE.get(st, '')} | " + " | ".join(row) + " |")
+            L.append(f"| {st} | {stage_role.get(st, '')} | " + " | ".join(row) + " |")
     tot_row = []
     for cell in cells:
         label = cell.label
@@ -151,7 +155,7 @@ def render(data, reps, version_note, cells, ms):
             L.append(f"| 생성: {k} | {gen_map[k]/1000:.1f}K | {gen_map[k]/grand:.0%} |")
         for st in all_stages:
             if st in reason_map:
-                L.append(f"| 추론/탐색 @ {st} ({STAGE_ROLE.get(st, '')}) "
+                L.append(f"| 추론/탐색 @ {st} ({stage_role.get(st, '')}) "
                          f"| {reason_map[st]/1000:.1f}K | {reason_map[st]/grand:.0%} |")
         L.append("")
 
@@ -194,7 +198,7 @@ def render(data, reps, version_note, cells, ms):
 _CELL_NOT_MEASURED = "선언된 셀이나 runs/원장에 데이터가 없습니다 (측정 의도는 있었으나 미측정)."
 
 
-def _stats_views(data, reps, cells, ms) -> dict:
+def _stats_views(data, reps, cells, ms, schema) -> dict:
     """A′/B′/대사/C′를 stats.json용 dict로 낸다 (REQ-016).
 
     render()와 같은 `data`/`ms`를 입력받아 같은 값을 계산하지만, 문자열 서식이
@@ -206,7 +210,8 @@ def _stats_views(data, reps, cells, ms) -> dict:
     목록에서는 조용히 사라져, C_prime이 표본 부족을 표시하는 방식과 어긋난다
     (Finding 3). md의 A′ 표는 이 경우를 "—" 열로 이미 보여주고 있었다.
     """
-    all_stages = STAGES + ["초기(마커 이전)"]
+    stage_role = schema.role_map
+    all_stages = schema.ids + ["초기(마커 이전)"]
 
     a_cells = []
     for cell in cells:
@@ -223,7 +228,7 @@ def _stats_views(data, reps, cells, ms) -> dict:
             if not cs:
                 continue
             c = med(cs)
-            stages_out.append({"stage": st, "role": STAGE_ROLE.get(st, ""), "cost_usd": c,
+            stages_out.append({"stage": st, "role": stage_role.get(st, ""), "cost_usd": c,
                                "share": (c / tot) if tot else None})
         a_cells.append({"label": label, "arm": cell.arm, "rendered": True,
                         "stages": stages_out, "total_usd": tot})
@@ -260,7 +265,7 @@ def _stats_views(data, reps, cells, ms) -> dict:
         grand = sum(gen_map.values()) + sum(reason_map.values()) or 1
         kinds = [{"kind": k, "content_tokens": gen_map[k], "share": gen_map[k] / grand}
                  for k in arts]
-        reasoning = [{"stage": st, "role": STAGE_ROLE.get(st, ""), "output_tokens": reason_map[st],
+        reasoning = [{"stage": st, "role": stage_role.get(st, ""), "output_tokens": reason_map[st],
                      "share": reason_map[st] / grand} for st in all_stages if st in reason_map]
         b_cells.append({"label": label, "rendered": True, "kinds": kinds, "reasoning": reasoning})
 
@@ -316,5 +321,5 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
     if missing:
         note += f" (구분자 파싱 실패/미실행: {missing})"
     ms = method_sizes(sut, endpoints)
-    views = _stats_views(data, reps, profile.cells, ms)
-    return render(data, reps, note, profile.cells, ms), missing, views
+    views = _stats_views(data, reps, profile.cells, ms, profile.stage_schema)
+    return render(data, reps, note, profile, ms), missing, views

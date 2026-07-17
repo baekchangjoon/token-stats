@@ -9,21 +9,11 @@ import re
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from tokenstats.core.classify import Classifier
-from tokenstats.core.pricing import msg_cost, resolve_model
+from tokenstats.core.profile import Profile
 from tokenstats.core.transcript import load_sequence
-from tokenstats.stage.marker import MARKER_RE, STAGES, norm_stage
 
-ART_PATTERNS = [
-    ("SQL", re.compile(r"\.sql$")),
-    ("Stub(WireMock)", re.compile(r"(wiremock|stub).*\.json$", re.I)),
-    ("TestCode", re.compile(r"(Test\w*\.java|src/(test|integrationtest)/.*\.java)$")),
-    ("Spec(template)", re.compile(r"\.legacy-exp/specs/.*\.json$")),
-    ("분석 산출물(.legacy-exp)", re.compile(r"\.legacy-exp/artifacts/")),
-    ("환경/기타 파일", re.compile(r".")),
-]
-
-CLASSIFIER = Classifier(ART_PATTERNS, fallback="환경/기타 파일")
+# 분류표·마커 정규식·단계 체계의 정본은 core/domain.py 기본값 + 프로파일 TOML이다
+# (범용화 ①·②). 이 모듈은 profile을 인자로 받아 그 설정을 쓴다.
 
 
 def _norm(s: str) -> str:
@@ -51,16 +41,18 @@ def load_entries(runs: Path, run_id: str):
     return load_sequence(transcript_path(runs, run_id), include_tool_results=True)
 
 
-def parse_run(runs: Path, run_id: str, ep_keys):
+def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
     """턴 목록 [(stage, target, cost, out_tokens, writes)]. 마커<3이면 None."""
     seq = load_entries(runs, run_id)
     if seq is None:
         return None
+    schema, marker_re = profile.stage_schema, profile.marker_re
+    stage_ids, norm_stage = set(schema.ids), schema.norm
     turns, stage, target, n_markers = [], "초기(마커 이전)", "GLOBAL", 0
     for e in seq:
         if e["kind"] == "r":  # 루프 echo의 런타임 마커 — 이후 턴에 적용
-            mks = [(norm_stage(s), t.strip()) for s, t in MARKER_RE.findall(e["text"])
-                   if norm_stage(s) in STAGES]
+            mks = [(norm_stage(s), t.strip()) for s, t in marker_re.findall(e["text"])
+                   if norm_stage(s) in stage_ids]
             if mks:
                 n_markers += len(mks)
                 # 직전 assistant 턴(배치 실행)을 소급 재귀속: (첫 마커, batch)
@@ -75,14 +67,14 @@ def parse_run(runs: Path, run_id: str, ep_keys):
                 continue
             inp = b.get("input", {})
             if b.get("name") == "Bash":
-                mk = MARKER_RE.search(inp.get("command", "") or "")
-                if mk and norm_stage(mk.group(1)) in STAGES:
+                mk = marker_re.search(inp.get("command", "") or "")
+                if mk and norm_stage(mk.group(1)) in stage_ids:
                     literal_marker = (norm_stage(mk.group(1)), mk.group(2).strip())
                     n_markers += 1
             elif b.get("name") in ("Write", "Edit"):
                 p = inp.get("file_path", "")
                 sz = len(inp.get("content") or inp.get("new_string") or "")
-                writes.append((CLASSIFIER.classify(p), sz, p))
+                writes.append((profile.classify_stage.classify(p), sz, p))
         if literal_marker:
             stage, target = literal_marker
         # write 슬러그로 target 교차 보정 (저작 턴의 EP 귀속 정밀화)
@@ -93,7 +85,7 @@ def parse_run(runs: Path, run_id: str, ep_keys):
                 if m:
                     t_target = m
                     break
-        model = resolve_model(e["model"])
-        turns.append((stage, t_target, msg_cost(e["usage"], model),
+        model = profile.pricing.resolve(e["model"])
+        turns.append((stage, t_target, profile.pricing.msg_cost(e["usage"], model),
                       e["usage"].get("output_tokens", 0), writes))
     return turns if n_markers >= 3 else None

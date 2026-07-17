@@ -35,7 +35,8 @@ def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
     표본 0건 등). 안 주면 legacy 문구(kn_estimator 없음)로 폴백한다 — 두 원인을
     구분하지 않으면 kn_estimator가 멀쩡히 있는데도 "없다"고 잘못 말하게 된다.
     """
-    stub_eps = _stub_endpoints(runs, profile.view_groups.get("D", {}).get("stub_manifest_runs", []))
+    manifest_runs = profile.view_groups.get("D", {}).get("stub_manifest_runs") or []
+    stub_eps = _stub_endpoints(runs, manifest_runs)
     out = ["## D. 외부 연동(스텁 산출) 유무별", ""]
     if ext_flag is None:
         reason = ext_flag_reason or "kn_estimator 없음 — 이 항목의 대체 출처가 없다"
@@ -45,13 +46,25 @@ def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
         ext_true = sum(1 for v in ext_flag.values() if v)
         out.append(f"- 정적 스캔 external_call 플래그: {ext_true}건 / {len(keys)}")
         ext_flag_data = {"true_count": ext_true, "total": len(keys)}
-    out += [f"- 산출물에 WireMock 스텁이 포함된 엔드포인트: {len(stub_eps)}건"
-            f" ({', '.join(sorted(stub_eps)) or '없음'})", ""]
+    # stub_manifest_runs 미선언이면 스캔 대상 0건에서 나온 '0건'을 측정된 값처럼
+    # 찍게 된다 — ext_flag의 "빈 값으로 0건/8 금지" 원칙과 같은 부류의 조용한
+    # 왜곡이므로, 그 줄과 스텁 유무 비교를 사유와 함께 생략한다.
+    stub_skipped_reason = None
+    if manifest_runs:
+        out += [f"- 산출물에 WireMock 스텁이 포함된 엔드포인트: {len(stub_eps)}건"
+                f" ({', '.join(sorted(stub_eps)) or '없음'})", ""]
+    else:
+        stub_skipped_reason = ("view_groups.D.stub_manifest_runs 미선언 또는 빈 목록 — "
+                               "스텁 산출 여부를 판정할 manifest run이 없습니다")
+        out += [f"- 산출물에 WireMock 스텁이 포함된 엔드포인트: 생략 "
+                f"({stub_skipped_reason})", ""]
     with_stub = [med(list(per_ep[k].values())) for k in per_ep if k in stub_eps and per_ep[k]]
     wo_stub = [med(list(per_ep[k].values())) for k in per_ep if k not in stub_eps and per_ep[k]]
     cost_comparison = None
     low_power_note = False
-    if with_stub and wo_stub:
+    if not manifest_runs:
+        pass  # 스텁 판정 자체가 없으므로 유무 비교가 정의되지 않는다 — 위 생략 사유가 겸한다
+    elif with_stub and wo_stub:
         cost_comparison = {"with_stub_median_usd": med(with_stub),
                            "without_stub_median_usd": med(wo_stub),
                            "ratio": med(with_stub) / med(wo_stub)}
@@ -59,8 +72,11 @@ def render(runs: Path, profile: Profile, keys: list[str], per_ep, ext_flag,
                    f" (배수 {med(with_stub)/med(wo_stub):.2f}x)")
     elif not with_stub:
         low_power_note = True
-        out.append("- 이번 8개 표본에는 실제 외부 연동 스텁이 필요한 엔드포인트가 적어"
+        # 표본 수는 계산값 — 예전엔 "8개"가 상수라 n≠8 데이터셋에서 거짓 문장이 됐다.
+        out.append(f"- 이번 {len(keys)}개 표본에는 실제 외부 연동 스텁이 필요한 엔드포인트가 적어"
                    " 비교 검정력이 낮다 — 외부 연동이 많은 컨트롤러로 후속 표본 필요.")
     return out, {"rendered": True, "ext_flag": ext_flag_data,
-                "stub_endpoints": sorted(stub_eps), "cost_comparison": cost_comparison,
+                "stub_endpoints": sorted(stub_eps) if manifest_runs else None,
+                "stub_skipped_reason": stub_skipped_reason,
+                "cost_comparison": cost_comparison,
                 "low_power_note": low_power_note}
