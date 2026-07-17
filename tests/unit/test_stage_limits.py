@@ -26,8 +26,12 @@ def test_render_and_json_limits_are_the_same_source():
     어긋날 수 없는 구조인지 — 확인한다."""
     from tokenstats.stage.render import render
 
-    data, reps, cells, ms = {}, [1], [], {"EP1": {"w_m_tokens": 100}}
-    md = render(data, reps, "v", cells, ms)
+    from tokenstats.core.profile import Profile
+
+    profile = Profile(name="unit-test", cells=[], default_reps=[1], n=1,
+                      run_id_template="{arm}-n{n}-r{rep}")
+    data, reps, ms = {}, [1], {"EP1": {"w_m_tokens": 100}}
+    md = render(data, reps, "v", profile, ms)
     limits_section = md.split("## 한계", 1)[1]
     flattened = " ".join(line.strip() for line in limits_section.splitlines())
     for item in limits_text():

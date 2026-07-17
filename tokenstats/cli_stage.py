@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
 from tokenstats.core.endpoints import load_endpoints
-from tokenstats.core.profile import Cell, Profile, ProfileNotFound, builtin_names, load_profile
+from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
 from tokenstats.stage.render import build_report, limits_text
 
 _AUTODETECT_NOTE = (
@@ -89,7 +89,7 @@ def main(argv=None) -> int:
     else:
         try:
             profile = load_profile(args.profile)
-        except ProfileNotFound as e:
+        except ProfileError as e:
             print(str(e), file=sys.stderr)
             return 2
         reps = args.reps or profile.default_reps

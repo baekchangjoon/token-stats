@@ -10,12 +10,13 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from tokenstats.core.pricing import msg_cost
+from tokenstats.core.domain import DEFAULT_PRICING
 
 _DESC_RE = re.compile(r"E(\d)\b")
 
 
-def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str]):
+def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
+                       pricing=DEFAULT_PRICING):
     """(per_ep, per_ep_out) — key -> run_id -> 비용/output 토큰.
 
     서브에이전트 meta의 description 앞머리(`E1`~`E8`)로 엔드포인트를 귀속한다.
@@ -44,10 +45,13 @@ def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str]):
                 seen.add(message.get("id"))
                 usage = message.get("usage") or {}
                 # legacy 동작 보존: 'opus' 포함 여부만 보고 나머지는 sonnet으로 본다.
-                # core.pricing.resolve_model과 미묘하게 다르다(haiku가 sonnet으로
-                # falls back) — 골든 보존이 일관성보다 우선이다.
+                # pricing.resolve와 미묘하게 다르다(haiku가 sonnet으로 falls back) —
+                # 골든 보존이 일관성보다 우선이다. 커스텀 가격표에 그 키가 없으면
+                # resolve로 폴백한다.
                 model = "opus" if "opus" in (message.get("model") or "") else "sonnet"
-                cost += msg_cost(usage, model)
+                if model not in pricing.models:
+                    model = pricing.resolve(message.get("model") or "")
+                cost += pricing.msg_cost(usage, model)
                 out_t += usage.get("output_tokens", 0)
             per_ep[key][run_id] += cost
             per_ep_out[key][run_id] += out_t

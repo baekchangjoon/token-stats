@@ -147,3 +147,87 @@ markers = "flat"
    판단해서 채운다 — 위 절의 표를 참고해 두 값을 각각 독립적으로 결정한다.
 4. `--profile /path/to/new.toml`로 실행해본다. `stage-stats`/`token-stats` 모두
    내장 이름이 아니면 임의 경로를 그대로 TOML로 읽는다.
+
+---
+
+## 도메인 설정 섹션 (범용화 ①·②, 2026-07-17)
+
+여기까지의 필드가 "이 **데이터셋**에서 무엇을 측정했는가"라면, 아래 다섯 섹션은
+"이 데이터셋이 어떤 **실험 도메인**의 산물인가"를 선언한다 — 가격표, 산출물 분류,
+마커 프로토콜, 단계 체계, 뷰 A 구간 귀속 규칙. **전부 옵셔널이며, 생략하면 기본값
+= legacy-repo/legacy-exp 실험의 현행 상수다**(행위 보존 게이트 — 기존 프로파일은
+바이트 하나 바뀌지 않는다). 기본값의 정본은 `tokenstats/core/domain.py`.
+
+섹션 선언이 계약을 어기면(모델 없는 fallback, 그룹 부족한 마커 정규식, 중복 단계
+id 등) 두 CLI 모두 **exit 2 + 사유**로 정직하게 실패한다.
+
+### `[pricing]` — 모델 가격표 (①)
+
+```toml
+[pricing]
+fallback = "sonnet"        # 미매칭 모델 문자열의 폴백 키 — models에 반드시 존재해야 함
+cache_write_mult = 2.0     # cache_creation 토큰의 입력가 배율
+cache_read_mult = 0.1      # cache_read 토큰의 입력가 배율
+[pricing.models]
+opus = [5, 25]             # [input $/M, output $/M]. 키는 모델 문자열의 부분 문자열 매칭
+sonnet = [3, 15]
+```
+
+### `[markers]` — 단계 마커 프로토콜 (①)
+
+```toml
+[markers]
+regex = 'MYPROJ_PHASE\s+(\w+)\s+(\S+)'  # (단계, 대상) 2개 캡처 그룹 필수
+name = "MYPROJ_PHASE"                    # 리포트 머리말 표기용
+```
+
+### `[classify]` — 산출물 분류표 (①)
+
+두 도구의 분류표는 catch-all이 달라 **의도적으로 분리**돼 있다(`core/classify.py`).
+한쪽만 덮어쓰면 다른 쪽은 기본표를 유지한다.
+
+```toml
+[classify.token_stats]     # 뷰 B의 분류표
+fallback = "기타"
+rules = [                  # 위에서부터 첫 매칭이 이긴다
+  {kind = "Terraform", pattern = '\.tf$'},
+  {kind = "Doc", pattern = '\.mdx?$', ignore_case = true},
+]
+[classify.stage_stats]     # stage-stats(B′)의 분류표 — 같은 형태
+```
+
+### `[stage_schema]` — 단계 체계 (②)
+
+```toml
+[stage_schema]
+analysis_stages = ["designing"]   # pack_based '프리번들 수행(정상)' 판정 대상 단계
+[stage_schema.alias]
+design2 = "designing"             # 모델이 창작한 하위 라벨의 정규화
+[[stage_schema.stages]]           # 선언 순서 = 표의 행 순서
+id = "designing"                  # 마커·대사·리포트의 단계 이름
+unit = "designing"                # 원장 유닛 이름 (뷰 A 서브에이전트 행). 생략 시 id
+role = "설계"                     # stage-stats(A′/대사/B′) 역할 라벨
+view_role = "설계"                # token-stats 뷰 A 역할 라벨. 생략 시 role
+evidence_globs = ["artifacts/design/*"]  # snapshot/ 기준 산출물 증거 (합집합 카운트)
+skills = ["run-design"]           # 이 단계로 집계할 스킬 실행 명령 부분 문자열
+```
+
+주의: step2b의 VTC-in-spec 보강(생성 테스트의 `void VTC_` 카운트)은 산출물 **내용**을
+읽는 legacy-exp 전용 로직이라 선언화 대상이 아니다 — 기본 체계에 `step2b`가 있을 때만
+동작한다 (`stage/reconcile.py` 참고).
+
+### `[marker_sets]` — 뷰 A 단일 세션 구간 귀속 규칙 (②)
+
+내장 셋(`flat`, `template`)에 **추가**된다(같은 이름은 덮어씀).
+`view_groups.A[].markers`가 여기 이름을 참조한다 — 정의되지 않은 이름을 참조하면
+그 그룹은 사유와 함께 생략된다.
+
+```toml
+[marker_sets.myproj]
+order = ["designing", "building"]   # 구간 표시 순서 힌트
+rules = [
+  # 나열된 조건 중 하나라도 맞으면 그 구간 — cmd_contains/path_contains/path_suffix/path_regex
+  {stage = "designing", cmd_contains = ["run-design"]},
+  {stage = "building", path_suffix = [".java"], path_regex = 'src/(main|test)/'},
+]
+```

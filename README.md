@@ -79,6 +79,12 @@ rep 41~43)와 `results/prior-e44fa24/`(세션1 실험, 12개 arm × rep 1~3). `-
 프로파일 TOML 하나를 추가하면 된다 — **코드를 고치지 않는다.** 필드 설명은
 `docs/profile-schema.md`를 참고한다.
 
+legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pricing]`/`[markers]`/
+`[classify]`/`[stage_schema]`/`[marker_sets]`)까지 프로파일에서 덮어쓸 수 있다 —
+전부 옵셔널이며 생략하면 기본값(legacy-repo/legacy-exp 상수)이다. 남는 전제는
+트랜스크립트 형식(Claude Code 세션 JSONL)과 뷰 C의 Java SUT 스캔뿐이다(후자는
+없으면 뷰 C만 생략된다).
+
 ```bash
 .venv/bin/token-stats --profile /path/to/my-dataset.toml \
   --ledger /path/to/run_ledger.jsonl --runs /path/to/runs \

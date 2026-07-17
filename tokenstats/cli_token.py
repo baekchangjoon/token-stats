@@ -15,7 +15,7 @@ from pathlib import Path
 from tokenstats.core.dataset import SelectionEmpty, autodetect, check_selection
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.ledger import load_ledger
-from tokenstats.core.profile import Cell, Profile, ProfileNotFound, builtin_names, load_profile
+from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
 from tokenstats.views import _ep_attribution, a_stage, b_artifacts, c_endpoint, d_external
 
 _AUTODETECT_NOTE = (
@@ -94,7 +94,8 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
     # per_ep는 뷰 C·D가 공유한다 — kn_estimator와 무관한 계산이므로 여기서 한 번만 낸다.
     per_ep, per_ep_out = _ep_attribution.per_endpoint_costs(
         runs=runs, keys=keys,
-        run_ids=profile.view_groups.get("C", {}).get("run_ids", []))
+        run_ids=profile.view_groups.get("C", {}).get("run_ids", []),
+        pricing=profile.pricing)
 
     parts = list(_HEAD)
     a_lines, a_data = a_stage.render(rows, runs, profile)
@@ -142,7 +143,7 @@ def main(argv=None) -> int:
     else:
         try:
             profile = load_profile(args.profile)
-        except ProfileNotFound as e:
+        except ProfileError as e:
             print(str(e), file=sys.stderr)
             return 2
         try:
