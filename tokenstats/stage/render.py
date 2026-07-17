@@ -161,8 +161,12 @@ def render(data, reps, version_note, profile: Profile, ms):
 
     # C′
     keys = list(ms)
-    L += ["## C′. 엔드포인트별 비용 vs 메소드 크기", "",
-          "w_m = 핸들러 메소드 + 호출되는 서비스 메소드 본문 크기(bytes/4) — 파일 단위",
+    L += ["## C′. 엔드포인트별 비용 vs 메소드 크기", ""]
+    if not ms:
+        L += [f"> **생략** — {_C_PRIME_NO_INPUT}", ""]
+        L += _LIMITS
+        return "\n".join(L) + "\n"
+    L += ["w_m = 핸들러 메소드 + 호출되는 서비스 메소드 본문 크기(bytes/4) — 파일 단위",
           "슬라이스보다 좁은 '실제 로직' 척도. 비용은 마커 `<대상>` + write 슬러그로 귀속된",
           "엔드포인트 단위 합계 (루프 배치 턴은 EP 미분리라 제외 — 하단 한계 참조).", ""]
     wm_min = min(v["w_m_tokens"] for v in ms.values()) or 1
@@ -196,6 +200,8 @@ def render(data, reps, version_note, profile: Profile, ms):
 
 
 _CELL_NOT_MEASURED = "선언된 셀이나 runs/원장에 데이터가 없습니다 (측정 의도는 있었으나 미측정)."
+_C_PRIME_NO_INPUT = ("--sut/--endpoints 미지정 — 메소드 크기 w_m 을 잴 수 없습니다. "
+                     "A′/대사/B′에는 필요하지 않은 입력입니다")
 
 
 def _stats_views(data, reps, cells, ms, schema) -> dict:
@@ -270,6 +276,13 @@ def _stats_views(data, reps, cells, ms, schema) -> dict:
         b_cells.append({"label": label, "rendered": True, "kinds": kinds, "reasoning": reasoning})
 
     keys = list(ms)
+    if not ms:
+        return {
+            "A_prime": {"rendered": True, "cells": a_cells},
+            "reconciliation": {"rendered": True, "cells": recon_cells},
+            "B_prime": {"rendered": True, "cells": b_cells},
+            "C_prime": {"rendered": False, "skipped_reason": _C_PRIME_NO_INPUT},
+        }
     wm_min = min(v["w_m_tokens"] for v in ms.values()) or 1
     c_cells = []
     for cell in cells:
@@ -311,8 +324,12 @@ def _stats_views(data, reps, cells, ms, schema) -> dict:
 
 
 def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps):
-    """(리포트 문자열, missing 목록, stats.json용 views 딕셔너리)."""
-    ep_keys, _ = load_endpoints(endpoints)
+    """(리포트 문자열, missing 목록, stats.json용 views 딕셔너리).
+
+    endpoints/sut가 None이면(REQ-038) EP 교차보정 없이 집계하고 C′는 사유와 함께
+    생략한다 — A′/대사/B′는 그 입력이 필요 없다.
+    """
+    ep_keys = load_endpoints(endpoints)[0] if endpoints else []
     data = aggregate(runs, profile, reps, ep_keys)
     missing = [(c.label, r) for c in profile.cells for r in reps
                if c.label not in data or r not in data.get(c.label, {})]
@@ -320,6 +337,6 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
             if reps == [4] else f"v2 — rep {reps} 중앙값.")
     if missing:
         note += f" (구분자 파싱 실패/미실행: {missing})"
-    ms = method_sizes(sut, endpoints)
+    ms = method_sizes(sut, endpoints) if (sut and endpoints) else {}
     views = _stats_views(data, reps, profile.cells, ms, profile.stage_schema)
     return render(data, reps, note, profile, ms), missing, views

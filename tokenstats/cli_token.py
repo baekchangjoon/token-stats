@@ -77,8 +77,10 @@ def _parse_args(argv):
         description="실험 산출물에서 다중 뷰 토큰 사용량 통계를 추출한다")
     ap.add_argument("--ledger", required=True, type=Path, help="run_ledger.jsonl")
     ap.add_argument("--runs", required=True, type=Path, help="run 디렉터리들의 부모")
-    ap.add_argument("--endpoints", required=True, type=Path, help="endpoints.json")
-    ap.add_argument("--sut", required=True, type=Path, help="SUT 소스 루트 (정적 슬라이스용)")
+    ap.add_argument("--endpoints", type=Path, default=None,
+                    help="endpoints.json — 생략 시 EP 귀속 뷰(C·D 일부)가 사유와 함께 생략")
+    ap.add_argument("--sut", type=Path, default=None,
+                    help="SUT 소스 루트 (정적 슬라이스용) — 생략 시 뷰 C가 사유와 함께 생략")
     ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
     ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--profile", default=None,
@@ -89,7 +91,8 @@ def _parse_args(argv):
 def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) -> tuple[str, dict]:
     """(리포트 문자열, views 딕셔너리). IO는 여기서, 렌더는 각 뷰의 순수 함수가 한다."""
     rows = load_ledger(ledger)
-    keys, eps = load_endpoints(endpoints)
+    # --endpoints 생략 시 EP 귀속 자체가 불가 — 의존 뷰는 사유와 함께 생략된다(REQ-038).
+    keys, eps = load_endpoints(endpoints) if endpoints else ([], [])
 
     # per_ep는 뷰 C·D가 공유한다 — kn_estimator와 무관한 계산이므로 여기서 한 번만 낸다.
     per_ep, per_ep_out = _ep_attribution.per_endpoint_costs(
@@ -120,17 +123,18 @@ def main(argv=None) -> int:
     # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--ledger", args.ledger), ("--runs", args.runs),
                      ("--endpoints", args.endpoints), ("--sut", args.sut)):
-        if not p.exists():
+        if p is not None and not p.exists():
             print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
             return 2
     if not args.runs.is_dir():
         print(f"--runs 경로가 디렉터리가 아닙니다: {args.runs}", file=sys.stderr)
         return 2
-    try:
-        load_endpoints(args.endpoints)
-    except json.JSONDecodeError as e:
-        print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
-        return 2
+    if args.endpoints:
+        try:
+            load_endpoints(args.endpoints)
+        except json.JSONDecodeError as e:
+            print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+            return 2
     try:
         load_ledger(args.ledger)
     except json.JSONDecodeError as e:
