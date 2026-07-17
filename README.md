@@ -2,8 +2,9 @@
 
 실험 run 원장·트랜스크립트에서 **단계별·산출물종류별 토큰 사용량**을 추출하는 통계 도구.
 
-**처음 쓴다면 `docs/guide.md`(사용자 가이드)부터** — 트랜스크립트 수집부터 리포트
-해석까지 내부 지식 없이 끝까지 가는 문서다. 이 README는 이 저장소의 실험
+**처음 쓴다면**: Claude Code 안이면 `/token-stats` 스킬(대화형 — 질문에 답하면
+끝까지 알아서), CLI를 직접 쓰려면 `docs/guide.md`(사용자 가이드). 돌릴 실험을
+미리 계측하려면 `/token-stats-instrument`. 이 README는 이 저장소의 실험
 데이터셋(rv3/세션1) 기준 레퍼런스다.
 
 - `tokenstats-ledger` — Claude Code 트랜스크립트에서 run 원장(run_ledger.jsonl) 생성
