@@ -23,6 +23,8 @@ def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
     """
     per_ep = defaultdict(lambda: defaultdict(float))
     per_ep_out = defaultdict(lambda: defaultdict(float))
+    if not keys:  # --endpoints 미지정(REQ-038) — E# 인덱스를 귀속할 대상이 없다
+        return per_ep, per_ep_out
     for run_id in run_ids:
         subagents = Path(runs) / run_id / "transcript" / "subagents"
         if not subagents.is_dir():
