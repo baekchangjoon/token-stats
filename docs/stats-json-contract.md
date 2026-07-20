@@ -135,6 +135,12 @@
 
 ## `token-stats`의 `views`
 
+**`summary`** (REQ-040, 2026-07-17): 원장 run_total 기준 총계 —
+`{ "rendered": true, "total_runs": N, "total_usd": X, "variants": [{"variant", "runs",
+"total_usd", "median_usd", "median_output_tokens"}] }`. run_total 행이 없으면 공통
+skip 모양. md에서는 불릿으로만 렌더된다(표로 내면 골든의 표 수치 순서열이 변형되므로).
+
+
 키는 `A`(단계별) / `B`(산출물 유형별) / `C`(엔드포인트별·코드크기 대비) /
 `D`(외부연동 유무별) 네 개 — 이것이 design spec 예시와 일치하는 부분이다.
 
