@@ -16,7 +16,8 @@ from tokenstats.core.dataset import SelectionEmpty, autodetect, check_selection
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
-from tokenstats.views import _ep_attribution, a_stage, b_artifacts, c_endpoint, d_external
+from tokenstats.views import (_ep_attribution, a_stage, b_artifacts, c_endpoint,
+                              d_external, summary)
 
 _AUTODETECT_NOTE = (
     "> **--profile 미지정 — 자동탐지 모드.** `--ledger`/`--runs`에 실재하는 variant만으로 "
@@ -101,6 +102,8 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
         pricing=profile.pricing)
 
     parts = list(_HEAD)
+    s_lines, s_data = summary.render(rows)
+    parts += s_lines
     a_lines, a_data = a_stage.render(rows, runs, profile)
     parts += a_lines
     b_lines, b_data = b_artifacts.render(runs, profile)
@@ -114,7 +117,7 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
     parts += d_lines
     parts += _LIMITS
     report = "\n".join(parts) + "\n"
-    views = {"A": a_data, "B": b_data, "C": c_data, "D": d_data}
+    views = {"summary": s_data, "A": a_data, "B": b_data, "C": c_data, "D": d_data}
     return report, views
 
 
