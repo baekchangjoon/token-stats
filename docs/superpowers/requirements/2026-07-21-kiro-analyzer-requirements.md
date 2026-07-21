@@ -30,6 +30,9 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
     When `to_sequence(conv)`를 호출하면,
     Then Bash 블록은 `input.command`, Write 블록은 `input.file_path`+`input.content`를 갖고,
     `ToolUseResults`는 현재 assistant보다 먼저 `{kind:"r"}`로 방출된다.
+  - **(use_subagent — 리뷰 I4)** Given `use_subagent` tool_use를 가진 대화,
+    When `to_sequence(conv)`를 호출하면,
+    Then 그 블록의 `name`이 `"Task"`로 번역된다(원 이름은 `kiro_tool`로 보존).
 - 검증 레벨: unit + E2E black-box
 
 #### REQ-002 — 토큰 스키마 이중성을 흡수한다
@@ -65,6 +68,8 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
   - Given `rate_unit="Credit"`, When 판정하면, Then `plan_credit`, `inferred=False`.
   - Given `model_id="anthropic.claude-sonnet-4"`, `rate_unit≠Credit`,
     When 판정하면, Then `bedrock_token`, `inferred=True`.
+  - **(리전 프로파일 — 리뷰 I7)** Given `model_id="us.anthropic.claude-sonnet-4-..."`,
+    When 판정하면, Then `bedrock_token`(리전 서차지 대상 — REQ-007 limits와 연결).
   - Given `rate_unit="Foo"`, `model_id="mystery"`, When 판정하면, Then `unknown`.
 - 검증 레벨: unit + E2E black-box
 
@@ -94,6 +99,11 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
   - Given 토큰 전부 null인 plan_credit fixture,
     When `kiro-stats`를 실행하면,
     Then 리포트 md와 stats.json 어디에도 `$0.00`·`cost_usd` 키가 **나타나지 않는다**.
+  - **(토큰 열도 — 리뷰 I1)** Given 동일 fixture,
+    When 리포트·JSON을 검사하면,
+    Then `input_tokens`/`output_tokens`/`cache_*` 같은 토큰 필드가 **0으로 렌더되지
+    않는다** — 아예 나타나지 않거나 명시적으로 `null`(미측정)로만 나타난다.
+    (근본 결함이 null→0 뭉갬이므로 $뿐 아니라 토큰 열의 거짓 0도 금지)
   - Given 동일 fixture,
     When marker 분석기가 단계를 렌더하면,
     Then 단계·산출물 **구조**는 나오되 단계별 비용 열은 없다.
@@ -144,15 +154,29 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
     Then 그 대화는 실험 run이 아니므로 제외된다(거짓 분석 방지).
 - 검증 레벨: E2E black-box + unit
 
-#### REQ-010 — conversation_id로 SQLite↔원장을 조인한다
+#### REQ-010 — conversation_id로 SQLite↔원장을 조인한다 (서브에이전트 포함)
 - 유형: Functional
 - 우선순위: Must
-- 설명: 원장 줄의 `conversation_id`로 SQLite 대화와 매칭. 서브에이전트 조인
-  카디널리티(별도 conversation_id vs 중첩)는 설계 §1.8 미해결 전제 — 구현 첫 task가 확정.
+- 설명: 원장 줄의 `conversation_id`로 SQLite 대화와 매칭. **서브에이전트 조인은 이
+  프로젝트의 주 타깃(subagent_* 암)이므로 role=subagent를 반드시 다룬다.** 카디널리티
+  (별도 conversation_id vs 오케스트레이터 대화에 중첩)는 설계 §1.8 미해결 전제 — P0가
+  확정하되, **확정 전에도 두 경우 모두 지원하는 코드로 진행**한다(§3 P0 폴백).
 - 수용기준:
-  - Given conversation_id가 SQLite에 실재하는 원장,
-    When 조인하면, Then 해당 대화의 구조와 원장의 크레딧이 한 arm/rep로 합쳐진다.
+  - **(orchestrator)** Given role=orchestrator 원장 줄의 conversation_id가 SQLite에 실재,
+    When 조인하면, Then 그 대화 구조 + 원장 크레딧이 한 arm/rep로 합쳐진다.
+  - **(subagent — 별도 conv_id 케이스)** Given role=subagent 줄이 **자신의 고유
+    conversation_id**를 갖는 원장 fixture,
+    When 조인하면, Then 그 서브에이전트 대화가 해당 arm의 subagent 유닛으로 1:1 조인된다.
+  - **(subagent — 중첩 케이스)** Given role=subagent 줄이 오케스트레이터의 conversation_id를
+    **공유**하는 원장 fixture,
+    When 조인하면, Then 오케스트레이터 대화의 `use_subagent`(Task) 블록으로 대응되고,
+    서브에이전트 유닛이 오케스트레이터 대화 내에서 식별된다.
+  - **(미확정 안전)** Given 어느 케이스든,
+    When 조인 로직이 카디널리티를 판정하지 못하면,
+    Then 조용히 버리지 않고 그 사실을 `warnings[]`에 남긴다(조용한 생략 금지).
 - 검증 레벨: E2E black-box
+- 비고: 두 subagent 케이스는 fixture로 모두 검증 가능(크레딧 0). P0가 실데이터로
+  어느 쪽이 실제인지 확정하면 해당 케이스가 정본이 되고 다른 케이스는 방어로 유지.
 
 ---
 
@@ -176,7 +200,8 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
   ep_keys로 동작하되 그 사실(EP 교차보정 비활성)을 리포트에 **명시**(조용한 비활성 금지).
 - 수용기준:
   - Given `--endpoints` 없이 실행,
-    When 리포트를 보면, Then "EP 교차보정 비활성" 취지가 명시된다.
+    When stats.json의 `limits[]`를 보면,
+    Then 정확한 코드 키 `"ep_cross_correction_disabled"` 항목이 존재한다(리뷰 I9 — 기계판독).
 - 검증 레벨: E2E black-box
 
 #### REQ-013 — stats.json이 계약을 따른다
@@ -189,6 +214,10 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
   - Given plan_credit fixture와 `--json <f>`,
     When 실행하면, Then `<f>`가 유효 JSON이고 `schema_version`을 가지며, views에
     `rendered` 필드가 있고, plan 뷰에 `cost_usd` 키가 없다.
+  - **(봉투 필드 — 리뷰 I6)** Given 동일 실행,
+    When JSON을 검사하면, Then `tool=="kiro-stats"`, `dataset`에 db·ledger 경로,
+    `billing`에 모드, `views.{ledger,marker}`에 각 `rendered`(생략 시 `skipped_reason`),
+    `warnings[]`·`limits[]`가 존재한다.
 - 검증 레벨: E2E black-box
 
 #### REQ-014 — 한계는 machine-readable limits[]로, 해석 산문 없이
@@ -198,8 +227,11 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
   불가", "bedrock 리전 서차지 미반영", "과금모드 unknown" 등은 산문이 아니라 limits 항목.
 - 수용기준:
   - Given 어느 모드든 실행,
-    When 리포트·JSON을 검사하면, Then 인과 해석 산문이 없고 한계는 `limits[]`에 기계
-    판독 가능하게 존재한다.
+    When stats.json의 `limits[]`를 검사하면,
+    Then 각 한계가 `{"code": "...", "message": "..."}` 형태의 기계판독 항목으로 존재한다.
+  - **(산문 부재 — 기계판독, 리뷰 I8)** Given 리포트 md,
+    When 표(`|`로 시작)·헤더(`#`)·리스트(`-`)·코드펜스가 아닌 **자유 서술 문단**
+    (연속 2문장 이상의 산문 라인)을 찾으면, Then 그런 문단이 **없다**.
 - 검증 레벨: E2E black-box
 
 #### REQ-015 — 입력 부재·손상·조인 실패 시 정직하게 종료한다
@@ -244,16 +276,16 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |---|---|---|---|---|
-| REQ-001 | 캐논 시퀀스 리더 | `test_kiro_to_sequence*` (스파이크 승격) | unit+E2E | 🟡 red |
-| REQ-002 | 토큰 스키마 이중성 | `test_usage_maps_*` | unit | 🟡 red |
-| REQ-003 | 토큰 부재=미측정(≠0) | `test_usage_or_none_all_null` | unit | 🔴 planned |
-| REQ-004 | 과금모드 자동인지 | `test_detect_billing_*` | unit+E2E | 🟡 red |
-| REQ-005 | 모드별 비용 정책 | `test_cost_policy_*` | unit | 🔴 planned |
-| REQ-006 | plan/unknown $·토큰 열 금지 | `test_e2e_plan_no_usd` (음성통제) | E2E | 🔴 planned |
+| REQ-001 | 캐논 시퀀스 리더 | `test_fs_write_becomes_canonical_write_block`, `test_execute_bash_becomes_canonical_bash_block`, `test_tooluseresults_emitted_before_assistant_as_r_kind` (+use_subagent 신규) | unit+E2E | 🟡 red |
+| REQ-002 | 토큰 스키마 이중성 | `test_usage_maps_old_schema_uncached`, `test_usage_maps_new_schema_input_tokens` | unit | 🟢 green |
+| REQ-003 | 토큰 부재=미측정(≠0) | `test_usage_or_none_all_null` (신규 — 기존 `test_usage_null_tokens_become_zero`는 0 반환이라 REQ-003과 상반, 교체 대상) | unit | 🔴 planned |
+| REQ-004 | 과금모드 자동인지 | `test_detect_billing_plan_credit_not_inferred`, `test_detect_billing_bedrock_inferred`, `test_detect_billing_unknown` (+us./eu. 신규) | unit+E2E | 🟡 red |
+| REQ-005 | 모드별 비용 정책 | `test_cost_policy_plan`, `test_cost_policy_bedrock`, `test_cost_policy_unknown` | unit | 🔴 planned |
+| REQ-006 | plan/unknown $·토큰 열 금지 | `test_e2e_plan_no_usd_no_token_cols` (음성통제) | E2E | 🔴 planned |
 | REQ-007 | bedrock per-turn USD | `test_e2e_bedrock_usd` | E2E | 🔴 planned |
 | REQ-008 | 원장 분석기 | `test_e2e_ledger_view` | E2E | 🔴 planned |
-| REQ-009 | 마커 분석기 | `test_e2e_marker_view` + `test_parse_sequence_on_kiro` | E2E+unit | 🟡 red |
-| REQ-010 | conversation_id 조인 | `test_e2e_join` | E2E | 🔴 planned |
+| REQ-009 | 마커 분석기 | `test_e2e_marker_view` + `test_parse_sequence_runs_on_kiro_and_finds_stages_and_artifacts`, `test_parse_sequence_returns_none_without_markers` | E2E+unit | 🟡 red |
+| REQ-010 | conversation_id 조인 (서브에이전트 포함) | `test_e2e_join_orchestrator`, `test_e2e_join_subagent_separate`, `test_e2e_join_subagent_nested` | E2E | 🔴 planned |
 | REQ-011 | kiro-stats CLI | `test_e2e_cli_arbitrary_paths` | E2E | 🔴 planned |
 | REQ-012 | --endpoints 부재 명시 | `test_e2e_no_endpoints_noted` | E2E | 🔴 planned |
 | REQ-013 | stats.json 계약 | `test_e2e_stats_json_kiro` | E2E | 🔴 planned |
@@ -269,10 +301,13 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
 - Should 미연기 (2): REQ-007, 012
 - Could/Won't: 없음. 현재 연기(🔵): 없음
 
-> 🟡 red 표기: 스파이크(`tests/unit/test_kiro.py`)에 REQ-001/002/004/009 대응 테스트가
-> **이미 존재하나**, 스파이크 fixture가 plan_credit에 가짜 토큰을 채워 REQ-003/006의
-> 정직 게이트를 검증하지 못한다. 구현 첫 task가 fixture를 §1.4대로 null 교정하면
-> 일부 🟡가 재검증돼야 green이 된다.
+> 상태 표기 근거 (실제 `tests/unit/test_kiro.py`와 대조):
+> - 🟢 REQ-002: `test_usage_maps_*` 2개가 이미 통과 — 토큰 이중성 매핑을 정확히 검증.
+> - 🟡 REQ-001/004/009: 대응 테스트가 존재·통과하나 각각 신규 케이스(use_subagent→Task /
+>   us.·eu. 리전 / null-token fixture) 추가 후 재확인 필요.
+> - REQ-003: 기존 `test_usage_null_tokens_become_zero`는 null→**0**을 단언해 REQ-003(null→
+>   **None**)과 **상반** — 정직 게이트 도입 시 교체 대상. 그래서 🔴 planned.
+> - 나머지 🔴: 신규 E2E/유닛.
 
 ---
 
@@ -280,7 +315,13 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
 
 | 단계 | REQ-IDs |
 |---|---|
-| P0 서브에이전트 조인 카디널리티 확정(§1.8) + fixture null 교정 | REQ-003(fixture), REQ-010(조인 전제) |
+| P0 fixture null 교정 + 서브에이전트 조인 카디널리티 확정 시도(§1.8) | REQ-003(fixture), REQ-010(조인 전제) |
+
+> **P0 폴백 (리뷰 I5)**: §1.8 카디널리티 확정은 로컬 데이터·소스조사가 이미 실패했다.
+> 확정은 **하드 게이트가 아니다** — 확정을 시도하되 실패하면 **두 경우(별도 conv_id /
+> 중첩)를 모두 지원하는 조인 코드로 P1을 시작**한다(REQ-010의 세 subagent 수용기준이
+> 이미 두 경우를 fixture로 커버). fixture null 교정(스파이크가 가짜 토큰으로 정직 게이트를
+> 은폐하는 문제)은 **하드 선행** — 이게 안 되면 REQ-003/006이 공허해진다.
 | P1 foundation(리더·과금·비용정책·usage_or_none) | REQ-001, 002, 003, 004, 005 |
 | P2 정직 게이트 + 두 분석기 | REQ-006, 007, 008, 009 |
 | P3 CLI·stats.json·조인·정직실패 | REQ-010, 011, 012, 013, 014, 015, 016 |
