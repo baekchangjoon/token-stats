@@ -56,6 +56,12 @@ def parse_run(runs: Path, run_id: str, ep_keys):
     seq = load_entries(runs, run_id)
     if seq is None:
         return None
+    return parse_sequence(seq, ep_keys)
+
+
+def parse_sequence(seq, ep_keys):
+    """캐논 시퀀스(load_sequence 형태)를 턴 목록으로. 파일 IO와 무관 —
+    다른 소스(예: Kiro SQLite)가 같은 형태의 seq를 만들면 이 로직을 그대로 재사용한다."""
     turns, stage, target, n_markers = [], "초기(마커 이전)", "GLOBAL", 0
     for e in seq:
         if e["kind"] == "r":  # 루프 echo의 런타임 마커 — 이후 턴에 적용
