@@ -117,6 +117,10 @@ null→0으로 뭉개고 `parse_sequence`가 매 턴 `msg_cost`를 넣어 **단�
 - plan_credit → `{unit:credit, granularity:per_run, render_usd:False}`
 - bedrock_token → `{unit:usd, granularity:per_turn, render_usd:True, note:"리전 서차지 미반영"}`
 - unknown → `{unit:none, render_usd:False, note:"과금모드 판정 불가"}`
+- **mixed (최종 리뷰 I1 — CLI 파생 상태)**: `detect_billing`이 반환하는 값이 아니라, CLI가
+  조인된 대화들의 billing 모드가 2종 이상일 때 부여하는 렌더링 억제 상태. `cost_policy`의
+  기본 분기가 `render_usd=False`로 흡수한다(거짓 $0 누출·실비 조용한 누락 방지). CLI는 동시에
+  `warnings[]`에 혼합 사실을, `limits[]`에 `mixed_billing_modes`를 남긴다. 단일 모드는 무영향.
 
 ## 4. 데이터 계약 (`run_ledger.jsonl`) — 실제 스키마로 정렬 (리뷰 C1 CRITICAL)
 

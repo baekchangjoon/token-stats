@@ -108,7 +108,16 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
   - Given 동일 fixture,
     When marker 분석기가 단계를 렌더하면,
     Then 단계·산출물 **구조**는 나오되 단계별 비용 열은 없다.
+  - **(혼합 과금 — 최종 리뷰 I1)** Given 한 원장에 plan_credit·bedrock_token 대화가
+    **혼합**된 데이터셋(어느 순서든),
+    When `kiro-stats`를 실행하면,
+    Then 과금모드를 대화별로 판정해 2종 이상이면 `mode="mixed"`로 보고 **USD·토큰 렌더를
+    강제로 끈다**(거짓 $0 누출·실비 조용한 누락 방지). `warnings[]`에 혼합 사실을,
+    `limits[]`에 `mixed_billing_modes` 코드를 남긴다. 단일 모드 데이터셋은 기존 동작 유지.
 - 검증 레벨: E2E black-box (음성 통제)
+- 비고: `mixed`는 detect_billing이 반환하는 3모드(plan_credit/bedrock_token/unknown)와 별개로
+  CLI가 조인 결과에서 **파생**하는 렌더링 억제 상태다. cost_policy의 기본 분기가 이를
+  render_usd=False로 흡수한다.
 
 #### REQ-007 — bedrock_token 모드는 토큰 USD를 per-turn으로 낸다
 - 유형: Functional
