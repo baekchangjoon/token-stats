@@ -3,6 +3,7 @@
 > 출처(design spec): `docs/superpowers/specs/2026-07-21-kiro-analyzer-design.md`
 > 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트를 가짐
 > (대상 매트릭스 전부 green). **전 과정 크레딧 소비 0 — fixture 기반.**
+> **상태: 17/17 green (100%) 달성 — 매트릭스 §2 참조.**
 
 ## 0. 배경 요약
 
@@ -289,38 +290,41 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |---|---|---|---|---|
-| REQ-001 | 캐논 시퀀스 리더 | `test_fs_write_becomes_canonical_write_block`, `test_execute_bash_becomes_canonical_bash_block`, `test_tooluseresults_emitted_before_assistant_as_r_kind` (+use_subagent 신규) | unit+E2E | 🟡 red |
+| REQ-001 | 캐논 시퀀스 리더 | `test_fs_write_becomes_canonical_write_block`, `test_execute_bash_becomes_canonical_bash_block`, `test_tooluseresults_emitted_before_assistant_as_r_kind`, `test_use_subagent_becomes_task_block` | unit | 🟢 green |
 | REQ-002 | 토큰 스키마 이중성 | `test_usage_maps_old_schema_uncached`, `test_usage_maps_new_schema_input_tokens` | unit | 🟢 green |
-| REQ-003 | 토큰 부재=미측정(≠0) | `test_usage_or_none_all_null` (신규 — 기존 `test_usage_null_tokens_become_zero`는 0 반환이라 REQ-003과 상반, 교체 대상) | unit | 🔴 planned |
-| REQ-004 | 과금모드 자동인지 | `test_detect_billing_plan_credit_not_inferred`, `test_detect_billing_bedrock_inferred`, `test_detect_billing_unknown` (+us./eu. 신규) | unit+E2E | 🟡 red |
-| REQ-005 | 모드별 비용 정책 | `test_cost_policy_plan`, `test_cost_policy_bedrock`, `test_cost_policy_unknown` | unit | 🔴 planned |
-| REQ-006 | plan/unknown $·토큰 열 금지 | `test_e2e_plan_no_usd_no_token_cols` (음성통제) | E2E | 🔴 planned |
-| REQ-007 | bedrock per-turn USD | `test_e2e_bedrock_usd` | E2E | 🔴 planned |
-| REQ-008 | 원장 분석기 | `test_e2e_ledger_view` | E2E | 🔴 planned |
-| REQ-009 | 마커 분석기 | `test_e2e_marker_view` + `test_parse_sequence_runs_on_kiro_and_finds_stages_and_artifacts`, `test_parse_sequence_returns_none_without_markers` | E2E+unit | 🟡 red |
-| REQ-010 | conversation_id 조인 (서브에이전트 포함) | `test_e2e_join_orchestrator`, `test_e2e_join_subagent_separate`, `test_e2e_join_subagent_nested` | E2E | 🔴 planned |
-| REQ-011 | kiro-stats CLI | `test_e2e_cli_arbitrary_paths` | E2E | 🔴 planned |
-| REQ-012 | --endpoints 부재 명시 | `test_e2e_no_endpoints_noted` | E2E | 🔴 planned |
-| REQ-013 | stats.json 계약 | `test_e2e_stats_json_kiro` | E2E | 🔴 planned |
-| REQ-014 | 산문 없이 limits[] | `test_e2e_no_prose_limits` | E2E | 🔴 planned |
-| REQ-015 | 정직한 실패 | `test_e2e_exit2_bad_input_join` | E2E | 🔴 planned |
-| REQ-016 | unknown 모드 생략 | `test_e2e_unknown_skip` | E2E | 🔴 planned |
-| REQ-017 | 콘솔 스크립트 + 골든 무손상 | `test_e2e_console_script` + 기존 골든 | E2E | 🔴 planned |
+| REQ-003 | 토큰 부재=미측정(≠0) | `test_usage_or_none_all_null_returns_none`, `test_usage_or_none_partial_returns_dict`, `test_usage_or_none_empty_returns_none`, `test_measured_zero_tokens_is_not_none` | unit | 🟢 green |
+| REQ-004 | 과금모드 자동인지 | `test_detect_billing_plan_credit_not_inferred`, `test_detect_billing_bedrock_inferred`, `test_detect_billing_unknown`, `test_detect_billing_region_profile_is_bedrock` | unit | 🟢 green |
+| REQ-005 | 모드별 비용 정책 | `test_plan_credit_policy_no_usd`, `test_bedrock_policy_renders_usd_per_turn`, `test_unknown_policy_skips_cost` | unit | 🟢 green |
+| REQ-006 | plan/unknown $·토큰 열 금지 | `test_e2e_plan_no_usd_no_token_cols` (음성통제), `test_marker_view_plan_has_structure_but_no_usd_no_tokens` | E2E+unit | 🟢 green |
+| REQ-007 | bedrock per-turn USD | `test_marker_view_bedrock_has_per_turn_usd`, `test_bedrock_policy_renders_usd_per_turn`, `test_bedrock_fixture_has_tokens` | unit | 🟢 green |
+| REQ-008 | 원장 분석기 | `test_ledger_view_aggregates_by_arm_role_stage`, `test_ledger_view_has_no_artifact_type`, `test_credit_median_excludes_none_credits`, `test_build_ledger_writes_jsonl` | unit | 🟢 green |
+| REQ-009 | 마커 분석기 | `test_marker_view_skips_conv_without_markers`, `test_parse_sequence_runs_on_kiro_and_finds_stages_and_artifacts`, `test_parse_sequence_returns_none_without_markers` | unit | 🟢 green |
+| REQ-010 | conversation_id 조인 (서브에이전트 포함) | `test_join_orchestrator_matches_conversation`, `test_join_subagent_separate_conv`, `test_join_missing_conversation_id_warns_not_silent`, `test_subagent_convs_nested_embeds_use_subagent_block_in_orchestrator`, `test_subagent_convs_separate_returns_two_conversations_with_own_ids` | unit | 🟢 green |
+| REQ-011 | kiro-stats CLI | `test_e2e_cli_runs_arbitrary_paths` | E2E | 🟢 green |
+| REQ-012 | --endpoints 부재 명시 | `test_e2e_no_endpoints_noted`, `test_e2e_missing_endpoints_exit2` | E2E | 🟢 green |
+| REQ-013 | stats.json 계약 | `test_stats_json_envelope_and_plan_has_no_cost_usd` | unit | 🟢 green |
+| REQ-014 | 산문 없이 limits[] | `test_report_md_has_no_free_prose`, `test_collect_limits_plan_and_unknown` | unit | 🟢 green |
+| REQ-015 | 정직한 실패 (부분=warn/전체·손상=exit2) | `test_e2e_missing_ledger_exit2`, `test_e2e_corrupt_db_exit2`, `test_e2e_corrupt_endpoints_exit2`, `test_e2e_missing_endpoints_exit2`, `test_e2e_total_join_miss_exit2`, `test_join_missing_ledger_raises`, `test_join_missing_conversation_id_warns_not_silent` | E2E+unit | 🟢 green |
+| REQ-016 | unknown 모드 생략 | `test_e2e_unknown_mode_skips_cost_exit0`, `test_unknown_fixture_billing_mode_is_unknown` | E2E+unit | 🟢 green |
+| REQ-017 | 콘솔 스크립트 + 골든 무손상 | `test_e2e_console_script_help` + 기존 골든 스위트(전체 통과) | E2E | 🟢 green |
 
-**Coverage: 0/17 green (0%) — target 100%**
+**Coverage: 17/17 green (100%) — target 100% 달성**
 
 커버리지 대상(분모) = Must + 미연기 Should = **17건 전부**.
 - Must (15): REQ-001~006, 008~011, 013~017
 - Should 미연기 (2): REQ-007, 012
 - Could/Won't: 없음. 현재 연기(🔵): 없음
 
-> 상태 표기 근거 (실제 `tests/unit/test_kiro.py`와 대조):
-> - 🟢 REQ-002: `test_usage_maps_*` 2개가 이미 통과 — 토큰 이중성 매핑을 정확히 검증.
-> - 🟡 REQ-001/004/009: 대응 테스트가 존재·통과하나 각각 신규 케이스(use_subagent→Task /
->   us.·eu. 리전 / null-token fixture) 추가 후 재확인 필요.
-> - REQ-003: 기존 `test_usage_null_tokens_become_zero`는 null→**0**을 단언해 REQ-003(null→
->   **None**)과 **상반** — 정직 게이트 도입 시 교체 대상. 그래서 🔴 planned.
-> - 나머지 🔴: 신규 E2E/유닛.
+> 마감 근거 (실제 스위트 `184 passed, 1 skipped`와 대조, Task 10):
+> - 계획 단계의 잠정 테스트명은 구현에서 실제명으로 확정되어 위 표를 정정했다
+>   (예: `test_e2e_cli_arbitrary_paths`→`test_e2e_cli_runs_arbitrary_paths`,
+>   `test_usage_or_none_all_null`→`test_usage_or_none_all_null_returns_none`,
+>   `test_e2e_exit2_bad_input_join`→ 손상 db/endpoints/전체불일치/누락원장 4테스트로 분화).
+> - REQ-003: 기존 null→0 단언 테스트는 정직 게이트 도입 시 실제로 교체되어 저장소에
+>   더 이상 존재하지 않는다(스위트에서 확인). null→None + 측정된 0은 None이 아님을
+>   `test_measured_zero_tokens_is_not_none`이 함께 고정.
+> - REQ-015: Task 9 리뷰로 부분/전체 불일치를 분리 재조정 — 부분은 warning(exit 0),
+>   전체·손상 입력은 exit 2. 5개 E2E + 2개 unit이 양쪽을 고정.
 
 ---
 
