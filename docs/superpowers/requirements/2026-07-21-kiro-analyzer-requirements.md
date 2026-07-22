@@ -237,13 +237,26 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
 #### REQ-015 — 입력 부재·손상·조인 실패 시 정직하게 종료한다
 - 유형: Functional
 - 우선순위: Must
-- 설명: 원장 부재, conversation_id 불일치, 손상 JSON 등에 exit 2 + 진단(조용한 실패 금지).
+- 설명: 입력 부재·손상은 exit 2 + 진단. **부분 vs 전체 구분**(Task 9 리뷰로 재조정):
+  - **입력 경로 부재/손상**(--db, --ledger, --endpoints의 부재·비-SQLite·손상 JSON) → exit 2.
+  - **conversation_id 부분 불일치**(일부만 SQLite에 없음) → 조용히 버리지 않고 warnings에
+    남기고 나머지로 계속(REQ-010 "미확정 안전"과 일관). exit 0.
+  - **전체 불일치**(조인된 대화가 0건 = 분석할 것이 없음) → exit 2 + 진단.
 - 수용기준:
-  - Given 존재하지 않는 --ledger 경로,
-    When 실행하면, Then exit 2 + 어느 입력이 왜 실패했는지 stderr에 명시.
-  - Given SQLite에 없는 conversation_id를 참조하는 원장,
-    When 실행하면, Then exit 2 + 불일치 진단(조용히 빈 결과 금지).
+  - Given 존재하지 않는 --ledger 경로, When 실행하면, Then exit 2 + 어느 입력이 왜
+    실패했는지 stderr에 명시.
+  - **(손상 입력)** Given 비-SQLite 파일을 --db로, 또는 손상 JSON을 --endpoints로,
+    When 실행하면, Then exit 2 + 진단(raw 트레이스백 아님).
+  - **(--endpoints 부재)** Given `--endpoints`에 존재하지 않는 경로,
+    When 실행하면, Then exit 2 (지정된 입력이 없음 — 조용히 무시 금지).
+  - **(부분 불일치)** Given 일부 conversation_id만 SQLite에 없는 원장,
+    When 실행하면, Then exit 0 + 그 id들이 warnings에 나타나고 나머지는 분석된다.
+  - **(전체 불일치)** Given 모든 conversation_id가 SQLite에 없는 원장,
+    When 실행하면, Then exit 2 + "조인된 대화 0건" 진단.
 - 검증 레벨: E2E black-box
+- 비고: 초안은 "conversation_id 불일치 → exit 2"였으나, 부분 불일치를 하드 실패시키면
+  유용한 부분 분석을 버린다. Task 9 리뷰가 이 모순(REQ-010 warning vs REQ-015 exit2)을
+  잡아, 부분→warning / 전체·손상→exit2로 재조정.
 
 #### REQ-016 — unknown 모드는 비용 계산을 생략하고 사유를 남긴다
 - 유형: Functional
