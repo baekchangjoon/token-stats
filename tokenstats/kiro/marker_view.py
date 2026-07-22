@@ -22,7 +22,7 @@ def build(conversations, billing, ep_keys) -> dict:
         if turns is None:
             continue
         n_runs += 1
-        for stage, target, cost, out_t, writes in turns:
+        for stage, _target, cost, out_t, writes in turns:
             s = stages[stage]
             if render_usd:                     # bedrock에서만 cost·토큰 키 자체를 생성
                 s["cost_usd"] = s.get("cost_usd", 0.0) + cost
