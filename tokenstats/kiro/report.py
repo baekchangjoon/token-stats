@@ -1,5 +1,4 @@
 """kiro-stats 리포트 md — 표·수치·limits[]만. 인과 해석 산문 없음."""
-from tokenstats.core.kiro_cost import cost_policy
 
 
 def collect_limits(billing) -> list[dict]:
@@ -13,7 +12,6 @@ def collect_limits(billing) -> list[dict]:
     Returns:
         list[dict]: 한계 목록 [{code, message}, ...]
     """
-    p = cost_policy(billing)
     out = []
     if billing.get("mode") == "plan_credit":
         out.append({"code": "plan_credit_no_per_stage_credit",
