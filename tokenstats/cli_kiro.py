@@ -7,6 +7,7 @@
 """
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -24,7 +25,6 @@ def _parse(argv):
     ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--endpoints", type=Path, default=None,
                     help="endpoints.json (생략 시 EP 교차보정 비활성 — limits에 표기)")
-    ap.add_argument("--conversations", default=None)
     return ap.parse_args(argv)
 
 
@@ -35,6 +35,11 @@ def main(argv=None) -> int:
         if not p.exists():
             print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
             return 2
+    # REQ-015: --endpoints는 생략(None)이면 REQ-012 한계 표기로 진행하지만, 값이
+    # 주어졌는데 그 경로가 없으면 조용히 무시하지 않고 exit 2(--db/--ledger와 동일 취급).
+    if args.endpoints is not None and not args.endpoints.exists():
+        print(f"--endpoints 경로가 없습니다: {args.endpoints}", file=sys.stderr)
+        return 2
     try:
         rows = load_ledger(args.ledger)
         units, warnings = ledger_join.join(rows, args.db)
@@ -44,14 +49,27 @@ def main(argv=None) -> int:
     except json.JSONDecodeError as e:
         print(f"--ledger JSONL 파싱 실패: {args.ledger} ({e})", file=sys.stderr)
         return 2
+    except sqlite3.Error as e:
+        print(f"--db SQLite 손상/형식 아님: {args.db} ({e})", file=sys.stderr)
+        return 2
+
+    # REQ-015(전체 불일치): 조인된 대화가 0건이면 분석할 것이 없다 — exit 2.
+    # (부분 불일치는 join()이 이미 warnings에 남기고 나머지로 계속한다.)
+    if not any(u["conversation"] for u in units):
+        print("조인된 대화 0건: 모든 conversation_id가 SQLite에 없습니다", file=sys.stderr)
+        return 2
 
     # 대표 대화로 billing 판정 (조인된 첫 conversation) — REQ-016: 없으면 unknown.
     conv0 = next((u["conversation"] for u in units if u["conversation"]), None)
     billing = kiro.detect_billing(conv0) if conv0 else {"mode": "unknown"}
 
     ep_keys = []
-    if args.endpoints and args.endpoints.exists():
-        ep_data = json.loads(args.endpoints.read_text())
+    if args.endpoints is not None:
+        try:
+            ep_data = json.loads(args.endpoints.read_text())
+        except json.JSONDecodeError as e:
+            print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+            return 2
         ep_keys = [f"{e['method']} {e['path']}" for e in ep_data.get("n8", [])]
 
     convs = [u["conversation"] for u in units if u["conversation"]]
@@ -59,7 +77,7 @@ def main(argv=None) -> int:
     mv = marker_view.build(convs, billing, ep_keys)
 
     limits = report.collect_limits(billing)
-    if not args.endpoints:
+    if args.endpoints is None:
         # REQ-012: --endpoints 미제공 시 EP 교차보정이 비활성임을 조용히 생략하지 않는다.
         limits.append({"code": "ep_cross_correction_disabled",
                        "message": "--endpoints 미제공 — EP 교차보정 비활성"})
@@ -69,10 +87,11 @@ def main(argv=None) -> int:
                              warnings=warnings, limits=limits)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report.build(stats))
+    print(f"written: {args.out}")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(stats, ensure_ascii=False, indent=2))
-    print(f"written: {args.out}")
+        print(f"written: {args.json}")
     return 0
 
 
