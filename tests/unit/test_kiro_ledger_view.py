@@ -41,3 +41,11 @@ def test_ledger_view_has_no_artifact_type():
     """REQ-008: 산출물 유형은 원장에 없음 — marker 전용."""
     v = build([_unit()], {"mode": "plan_credit"})
     assert "artifact_types" not in v.get("by_arm", {}).get("flat_opus", {})
+
+
+def test_credit_median_excludes_none_credits():
+    """None 크레딧은 median에서 제외 — 0으로 세지 않는다(정직 게이트)."""
+    units = [_unit(variant="flat_opus", credits=None),   # 제외돼야
+             _unit(variant="flat_opus", credits=0.4)]     # 포함
+    v = build(units, {"mode": "plan_credit"})
+    assert v["by_arm"]["flat_opus"]["credit_median"] == 0.4   # median([0.4]), None 무시
