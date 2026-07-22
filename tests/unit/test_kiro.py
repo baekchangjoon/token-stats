@@ -157,3 +157,26 @@ def test_parse_sequence_returns_none_without_markers():
     """마커 없는 Kiro 대화는 실험 run이 아니므로 필터(None) — 오탐 방지."""
     seq = kiro.to_sequence(_pipeline_conv(with_markers=False))
     assert parse_sequence(seq, ["GET /users"]) is None
+
+
+# ── use_subagent 번역 + 리전 프로파일 과금인지 ──────────────────────────────
+def test_use_subagent_becomes_task_block():
+    """REQ-001: use_subagent → Task, 원 이름 보존."""
+    a = {"ToolUse": {"message_id": "m", "content": "위임", "tool_uses": [
+        {"id": "s", "name": "use_subagent", "orig_name": "use_subagent",
+         "args": {"prompt": "do X"}, "orig_args": {}}]}}
+    conv = {"model_info": {"model_id": "auto", "rate_unit": "Credit"},
+            "history": [{"user": {"content": {"Prompt": {"prompt": "hi"}}},
+                         "assistant": a,
+                         "request_metadata": {"input_tokens": 1}}]}
+    seq = kiro.to_sequence(conv)
+    blk = [b for b in seq[0]["blocks"] if b["type"] == "tool_use"][0]
+    assert blk["name"] == "Task" and blk["kiro_tool"] == "use_subagent"
+
+
+def test_detect_billing_region_profile_is_bedrock():
+    """REQ-004: us./eu. 리전 프로파일 model_id → bedrock (리전 서차지 대상)."""
+    conv = {"model_info": {"model_id": "us.anthropic.claude-sonnet-4-20250514",
+                           "rate_unit": "USD"}}
+    b = kiro.detect_billing(conv)
+    assert b["mode"] == "bedrock_token"
