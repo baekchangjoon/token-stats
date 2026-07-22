@@ -126,6 +126,64 @@ def test_e2e_missing_endpoints_exit2(tmp_path):
     assert str(ep) in p.stderr
 
 
+def test_e2e_nested_subagent_shared_conv_not_double_counted(tmp_path):
+    """C1/REQ-010(중첩): role=subagent 원장 행이 오케스트레이터와 conversation_id를
+    공유하면 join이 같은 물리 대화를 두 유닛에 붙인다. marker에 넘기기 전 대화를
+    conversation_id로 dedup하지 않으면 같은 트랜스크립트를 두 번 재파싱해 n_runs·
+    산출물 count/chars가 2배가 된다(중첩 서브에이전트 유닛은 트랜스크립트 내부의
+    use_subagent 블록으로 해소돼야지 두 번째 run으로 재파싱되면 안 된다)."""
+    orch = build.bedrock_conv()          # ≥3 마커 + fs_write 산출물(SQL 1 + TestCode 1)
+    cid = orch["conversation_id"]
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/nested/rep1", orch)])
+    build.build_ledger(led, [
+        build.ledger_row(role="orchestrator", conversation_id=cid),
+        build.ledger_row(role="subagent", conversation_id=cid)])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--json", str(js)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    marker = json.loads(js.read_text())["views"]["marker"]
+    assert marker["n_runs"] == 1, marker
+    total = sum(d["count"] for d in marker["artifact_types"].values())
+    assert total == 2, marker["artifact_types"]        # 이중 계수면 4
+    # ledger_view는 두 원장 행을 유지 — orchestrator/subagent 역할 카운트가 온전.
+    roles = json.loads(js.read_text())["views"]["ledger"]["by_arm"]["flat_opus"]["roles"]
+    assert roles.get("orchestrator") == 1 and roles.get("subagent") == 1, roles
+
+
+def _mixed_report(tmp_path, order):
+    """혼합 과금(plan+bedrock) 원장을 order 순으로 조인해 CLI를 돌리고 (md, json) 반환."""
+    plan = build.plan_conv()
+    bed = build.bedrock_conv()
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/plan/rep1", plan), ("/p/bed/rep1", bed)])
+    rows_by_conv = {"plan": build.ledger_row(conversation_id=plan["conversation_id"]),
+                    "bed": build.ledger_row(conversation_id=bed["conversation_id"])}
+    build.build_ledger(led, [rows_by_conv[k] for k in order])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--json", str(js)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    return out.read_text(), js.read_text()
+
+
+def test_e2e_mixed_billing_suppresses_usd_and_discloses(tmp_path):
+    """I1: plan+bedrock 혼합 원장이면 신뢰 불가한 USD를 렌더하지 않고(정직 게이트)
+    mixed_billing_modes 한계+경고를 공시한다. 두 정렬(plan-first/bedrock-first) 모두."""
+    for order in (["plan", "bed"], ["bed", "plan"]):
+        md, jsraw = _mixed_report(tmp_path, order)
+        stats = json.loads(jsraw)
+        # 거짓 $0 누출 금지: md·json 어디에도 USD/토큰 수치가 없어야.
+        assert "cost_usd" not in md and "cost_usd" not in jsraw, order
+        assert "$" not in md, order
+        assert '"input_tokens"' not in jsraw, order
+        # 정직한 공시: mixed 한계 + 경고.
+        codes = [x["code"] for x in stats["limits"]]
+        assert "mixed_billing_modes" in codes, (order, codes)
+        assert any("혼합" in w or "mixed" in w.lower() for w in stats["warnings"]), order
+
+
 def test_e2e_total_join_miss_exit2(tmp_path):
     """REQ-015(전체 불일치): 원장의 conversation_id가 전부 SQLite에 없으면 exit 2."""
     conv = build.plan_conv()

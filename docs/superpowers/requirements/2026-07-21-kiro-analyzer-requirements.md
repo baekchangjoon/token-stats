@@ -299,7 +299,7 @@ Kiro CLI(구 Amazon Q Developer CLI) SQLite 대화(`conversations_v2`) + `run_le
 | REQ-007 | bedrock per-turn USD | `test_marker_view_bedrock_has_per_turn_usd`, `test_bedrock_policy_renders_usd_per_turn`, `test_bedrock_fixture_has_tokens` | unit | 🟢 green |
 | REQ-008 | 원장 분석기 | `test_ledger_view_aggregates_by_arm_role_stage`, `test_ledger_view_has_no_artifact_type`, `test_credit_median_excludes_none_credits`, `test_build_ledger_writes_jsonl` | unit | 🟢 green |
 | REQ-009 | 마커 분석기 | `test_marker_view_skips_conv_without_markers`, `test_parse_sequence_runs_on_kiro_and_finds_stages_and_artifacts`, `test_parse_sequence_returns_none_without_markers` | unit | 🟢 green |
-| REQ-010 | conversation_id 조인 (서브에이전트 포함) | `test_join_orchestrator_matches_conversation`, `test_join_subagent_separate_conv`, `test_join_missing_conversation_id_warns_not_silent`, `test_subagent_convs_nested_embeds_use_subagent_block_in_orchestrator`, `test_subagent_convs_separate_returns_two_conversations_with_own_ids` | unit | 🟢 green |
+| REQ-010 | conversation_id 조인 (서브에이전트 포함) | `test_join_orchestrator_matches_conversation`, `test_join_subagent_separate_conv`, `test_join_missing_conversation_id_warns_not_silent`, `test_subagent_convs_nested_embeds_use_subagent_block_in_orchestrator`, `test_subagent_convs_separate_returns_two_conversations_with_own_ids`, `test_e2e_nested_subagent_shared_conv_not_double_counted` (join+marker 실제 실행 — 중첩 shared-conv_id 이중 계수 회귀 가드) | unit+E2E | 🟢 green |
 | REQ-011 | kiro-stats CLI | `test_e2e_cli_runs_arbitrary_paths` | E2E | 🟢 green |
 | REQ-012 | --endpoints 부재 명시 | `test_e2e_no_endpoints_noted`, `test_e2e_missing_endpoints_exit2` | E2E | 🟢 green |
 | REQ-013 | stats.json 계약 | `test_stats_json_envelope_and_plan_has_no_cost_usd` | unit | 🟢 green |
