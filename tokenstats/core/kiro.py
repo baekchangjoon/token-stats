@@ -141,6 +141,19 @@ def _usage_from_metadata(rm: dict) -> dict:
     }
 
 
+def usage_or_none(rm: dict) -> dict | None:
+    """토큰 필드가 전부 부재/None이면 None(미측정), 아니면 usage dict.
+
+    plan_credit 모드는 토큰을 저장하지 않아 전부 null이다(실측). 이를 0으로 뭉개면
+    단계별 $0.00이 '측정된 USD'처럼 보이는 거짓 0이 된다(정직 게이트의 근간).
+    """
+    keys = ("input_tokens", "uncached_input_tokens", "output_tokens",
+            "cache_read_input_tokens", "cache_write_input_tokens")
+    if all(rm.get(k) is None for k in keys):
+        return None
+    return _usage_from_metadata(rm)
+
+
 def _blocks_from_assistant(assistant: dict) -> list[dict]:
     """assistant(Response|ToolUse) → 캐논 blocks."""
     blocks: list[dict] = []

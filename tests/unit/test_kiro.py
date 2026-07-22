@@ -48,10 +48,22 @@ def test_usage_maps_new_schema_input_tokens():
     assert u["input_tokens"] == 111 and u["cache_creation_input_tokens"] == 44
 
 
-def test_usage_null_tokens_become_zero():
-    u = kiro._usage_from_metadata({"input_tokens": None, "output_tokens": None})
-    assert u == {"input_tokens": 0, "output_tokens": 0,
-                 "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+def test_usage_or_none_all_null_returns_none():
+    """REQ-003: 토큰 필드가 전부 None이면 '미측정'(None) — 0으로 뭉개지 않는다."""
+    rm = {"uncached_input_tokens": None, "output_tokens": None,
+          "cache_read_input_tokens": None, "cache_write_input_tokens": None}
+    assert kiro.usage_or_none(rm) is None
+
+
+def test_usage_or_none_partial_returns_dict():
+    rm = {"input_tokens": 100, "output_tokens": None,
+          "cache_read_input_tokens": None, "cache_write_input_tokens": None}
+    u = kiro.usage_or_none(rm)
+    assert u is not None and u["input_tokens"] == 100
+
+
+def test_usage_or_none_empty_returns_none():
+    assert kiro.usage_or_none({}) is None
 
 
 # ── 도구 번역: fs_write→Write, execute_bash→Bash ────────────────────────────
