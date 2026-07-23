@@ -2,167 +2,227 @@
 
 > 상위: token-stats를 AWS Kiro CLI에 적용하는 2-서브프로젝트 분해의 두 번째.
 > 서브프로젝트 1(분석기 `kiro-stats`)은 완료·머지됨(PR #7, origin/main).
-> 이 문서는 그 분석기가 소비할 `run_ledger.jsonl`을 **실제 kiro-cli 실행**으로 생산하는
-> 러너를 설계한다.
+> 이 문서는 그 분석기가 소비할 원장을 **실제 kiro-cli 실행**으로 생산하는 러너를 설계한다.
+> **개정 이력:** 3-벤더 design 리뷰(Claude/Gemini/Cursor) 반영 — linker 오조인·크레딧
+> 헤드리스 부재 가능성·subagent 크레딧 중복·암 순도·스키마 충돌을 봉합.
 
-## 0. 배경 · 연구 질문
+## 0. 배경 · 연구 질문 · 미확인 전제
 
 서브프로젝트 1의 분석기는 fixture로만 검증됐다(크레딧 0). 실제 Kiro 데이터가 아직 없다.
-이 서브프로젝트는 실제 `kiro-cli`를 프롬프트로 헤드리스 구동해 실험을 돌리고, 각 런의
-**크레딧을 런타임 stderr에서 캡처**(SQLite엔 미저장)해 원장을 생산한다.
+이 서브프로젝트는 실제 `kiro-cli`를 프롬프트로 헤드리스 구동해 실험을 돌리고 원장을 생산한다.
 
-**연구 질문:** Kiro에서 **flat(직접 수행)** 대 **subagent_per_endpoint(엔드포인트당
-서브에이전트 위임)** 2암을 비교해 — *위임이 크레딧/토큰/단계구조를 어떻게 바꾸는가?*
-서브프로젝트 1이 "주 타깃"으로 만든 subagent 조인(use_subagent→Task, 중첩/별도
-conversation_id)을 실데이터로 실증한다.
+**연구 질문:** Kiro에서 **flat(직접 수행)** 대 **subagent_per_endpoint(엔드포인트당 서브에이전트
+위임)** 2암을 비교해 — *위임이 비용(chars·구조, 가능하면 크레딧)·단계구조를 어떻게 바꾸는가?*
 
-**실현가능성(확인됨):** `kiro-cli chat "<INPUT>" --no-interactive --trust-all-tools
---model <M> --agent <A>`가 비대화식·도구자동신뢰로 실행된다. 에이전트는 `execute_bash`로
-LEGACY 마커를 echo하고 `fs_write`로 산출물을 쓴다 — 서브프로젝트 1 리더가 이미 이 두 도구를
-캐논(Bash/Write)으로 번역한다. 대화는 전역 SQLite(`~/Library/Application Support/kiro-cli/
-data.sqlite3`)에 **cwd(프로젝트 경로)를 키로** 저장된다.
+**실현가능성(실측 확인, kiro-cli v2.13.1):**
+- `kiro-cli chat "<INPUT>" --no-interactive --trust-all-tools --model <M> --agent <A>`가
+  비대화식·도구자동신뢰로 실행된다. 에이전트는 `execute_bash`로 마커를 echo, `fs_write`로
+  산출물을 쓴다(서브프로젝트 1 리더가 Bash/Write로 번역).
+- `--trust-tools=<집합>`으로 **특정 도구만 신뢰** 가능(빈 값=전부 불신). → flat 암 순도 가드에 사용.
+- 대화는 전역 SQLite(`~/Library/Application Support/kiro-cli/data.sqlite3`) `conversations_v2`에
+  **cwd(프로젝트 경로)를 key로** 저장. PK=(key, conversation_id) — **동일 cwd에 여러 대화 공존**.
+  `created_at`/`updated_at`은 **epoch 밀리초**(실측: 1784621027581).
+- 로컬 과금모드는 **plan_credit**(rate_unit="Credit", model_id="auto") — 실측.
 
-**미확인(첫 구현 task가 프로브로 확정):** `--no-interactive`에서 `use_subagent`(서브에이전트
-위임)가 동작하는가. 안 되면 그 자리에서 실험 정의를 재조정(§9 역전파).
+**미확인 전제 (첫 구현 task = 프로브가 확정, §10 역전파 대상):**
+1. **use_subagent가 `--no-interactive`에서 동작하는가** — subagent 암의 전제. 안 되면 실험 재정의.
+2. **크레딧이 헤드리스로 관측 가능한가** — 실측 정황상 **불투명**: 바이너리에 `▸`/`Credits:`
+   리터럴 없음, changelog의 크레딧 표시가 "TUI v2" 분류, `kiro-cli user`에 usage/credit 조회
+   명령 없음. **크레딧이 헤드리스 stdout/stderr에 아예 안 뜰 수 있다.** 프로브가 실 1런으로
+   확정한다. → **이 불확실성이 §1의 비용신호 설계를 좌우한다**(크레딧은 best-effort).
 
-## 1. 범위 · 비범위
+## 1. 비용 신호 설계 (리뷰 I4 봉합 — 이 서브프로젝트의 핵심 판단)
 
-**범위:** 실험 설정 → 프롬프트 합성 → kiro-cli 헤드리스 구동 → 크레딧 캡처 → 대화 링크 →
-정본 원장 생산 → (분석은 서브프로젝트 1 `kiro-stats`에 위임). 콘솔 스크립트 `kiro-run`.
+plan_credit 모드는 토큰을 SQLite에 저장하지 않고(서브프로젝트 1 실측), 크레딧도 헤드리스로
+못 얻을 수 있다(§0.2). 따라서 비용 비교를 크레딧에만 걸면 실험이 무너진다. **재구성:**
 
-**비범위:** 분석·리포트(서브프로젝트 1). SUT 준비(사용자가 `--sut`로 클론 경로 제공).
-bedrock_token 모드 실행(로컬은 plan_credit만 — bedrock은 fixture/추론으로만 둠). 실험
-결과의 인과 해석 산문(별도 `docs/reports/`).
+- **1차 비용신호 = chars + 구조 (러너가 직접 실측, 항상 가능).** `context_*_chars`(프롬프트에서),
+  `output_chars`(에이전트 `fs_write` 산출물 바이트 합), 단계/산출물 구조(분석기가 트랜스크립트에서).
+  flat vs subagent 비교는 **이것만으로 성립**한다(연구 질문에 답 가능).
+- **2차 비용신호 = 크레딧 (best-effort).** 프로브가 헤드리스에서 크레딧을 얻을 수 있다고
+  확정하면 캡처, 아니면 **`credits=null` + limit `credit_capture_unavailable_headless`**로
+  정직하게 부재를 표기. **크레딧 부재가 실험을 막지 않는다.**
+- 토큰은 plan_credit이라 애초에 없음(서브프로젝트 1 정직 게이트가 렌더 억제).
 
-## 2. 아키텍처 (단위 · 경계 · 인터페이스)
+## 2. 범위 · 비범위
 
-작은 단위, 명확한 경계, import 가능한 라이브러리 코드(진입점은 CLI 하나).
+**범위:** 실험 설정 → 프롬프트 합성 → kiro-cli 헤드리스 구동 → 대화 링크(내용 기반) → chars 실측
++ 크레딧 best-effort → 정본 원장 생산. 콘솔 스크립트 `kiro-run`.
+
+**비범위:** 분석·리포트(서브프로젝트 1 `kiro-stats`). SUT 준비(사용자가 `--sut`로 클론 제공).
+bedrock_token 실행(로컬은 plan_credit만). 인과 해석 산문(`docs/reports/`).
+
+## 3. 아키텍처 (단위 · 경계 · 인터페이스)
 
 | 단위 | 파일 | 책임 | 인터페이스(핵심) |
 |---|---|---|---|
 | 실험 설정 | `tokenstats/runner/experiment.py` | TOML→Experiment 로드·검증 | `load_experiment(path) -> Experiment` |
-| 프롬프트 합성 | `tokenstats/runner/prompt_builder.py` | 설정+런 파라미터→프롬프트 문자열 | `build_prompt(exp, arm, endpoints, run_id) -> str` |
-| kiro 구동 | `tokenstats/runner/kiro_runner.py` | subprocess 실행·캡처·크레딧 파싱·타이밍 | `run_once(prompt, arm, cwd, *, invoker) -> RunResult` |
-| 대화 링크 | `tokenstats/runner/linker.py` | 런 후 SQLite에서 conversation_id 확보 | `link_conversation(db, project_key, since_epoch) -> str \| None` |
-| 원장 기록 | `tokenstats/runner/ledger_writer.py` | RunResult→정본 원장 행(들) | `rows_for(run, link, arm) -> list[dict]` |
-| 오케스트레이션 | `tokenstats/runner/orchestrator.py` | 암×EP×rep 루프, 원장 조립 | `run_experiment(exp, matrix, *, invoker, dry_run) -> LedgerBundle` |
+| 프롬프트 합성 | `tokenstats/runner/prompt_builder.py` | 설정+런 파라미터→프롬프트(마커+RUN_ID+토폴로지) | `build_prompt(exp, arm, endpoints, run_id) -> str` |
+| kiro 구동 | `tokenstats/runner/kiro_runner.py` | subprocess 실행·캡처·크레딧 파싱(best-effort)·타이밍 | `run_once(prompt, arm, cwd, *, invoker, timeout_s) -> RunResult` |
+| 대화 링크 | `tokenstats/runner/linker.py` | run_id **내용 매칭**으로 conversation_id 확보(+재시도) | `link_conversation(db_path, project_key, run_id, *, retries) -> LinkResult` |
+| 원장 기록 | `tokenstats/runner/ledger_writer.py` | RunResult+Link→정본 원장 행(들) | `rows_for(run, link, arm, endpoints) -> list[dict]` |
+| 오케스트레이션 | `tokenstats/runner/orchestrator.py` | 암×EP×rep 루프, 원장 조립 | `run_experiment(exp, matrix, db_path, sut, *, invoker, dry_run) -> LedgerBundle` |
 | CLI | `tokenstats/cli_kiro_run.py` | 인자·비용게이트·`--dry-run`·원장 출력 | `main(argv) -> int` (console `kiro-run`) |
 
-**핵심 이음새 — `invoker`:** `kiro_runner.run_once`는 실제 subprocess 호출을 `invoker`
-(호출가능 객체)로 주입받는다. 기본 invoker는 실제 `kiro-cli`를 부르고, 테스트/`--dry-run`은
-**가짜 invoker**(마커+크레딧 라인 emit, fixture SQLite에 대화 write)를 주입한다. 이 이음새가
-전 파이프라인을 **크레딧 0**으로 E2E 테스트 가능하게 한다(서브프로젝트 1의 fixture 철학 계승).
+**핵심 이음새 — `invoker`:** `run_once`는 실제 subprocess 호출을 `invoker`(호출가능)로 주입받는다.
+기본 invoker는 실제 `kiro-cli`를 부르고, 테스트/`--dry-run`은 **가짜 invoker**(마커+RUN_ID echo,
+(선택)크레딧 라인, fixture SQLite에 대화 write)를 주입한다. 전 파이프라인을 **크레딧 0**으로
+E2E 테스트 가능(서브프로젝트 1 fixture 철학 계승).
 
-## 3. 데이터 흐름
+### 3.1 데이터 타입 스케치 (plan 분해용 — 리뷰 I13)
+
+```python
+@dataclass(frozen=True)
+class Arm:            name:str; topology:str; model:str|None; agent:str|None; effort:str|None
+@dataclass(frozen=True)
+class Experiment:     name:str; arms:list[Arm]; model:str; sut_hint:str; est_credits_per_run:float
+@dataclass(frozen=True)
+class RunResult:      run_id:str; arm:str; endpoints:list[str]; ts_start_ms:int; ts_end_ms:int;
+                     stdout:str; stderr:str; returncode:int; credits:float|None;
+                     output_chars:int; context_shared_chars:int; context_variable_chars:int;
+                     used_subagent:bool; warnings:list[str]         # used_subagent=사후 트랜스크립트 검사
+@dataclass(frozen=True)
+class LinkResult:     conversation_id:str|None; ambiguous:bool; warning:str|None
+LedgerBundle = {"rows": list[dict], "warnings": list[str], "failures": list[dict]}
+```
+
+## 4. 데이터 흐름
 
 ```
-experiment.toml + matrix(암·EP·rep)
-   └─ orchestrator: 각 (arm, endpoints, rep)에 대해
-        ├─ prompt_builder: LEGACY 마커 프로토콜 내장 프롬프트 합성
-        ├─ kiro_runner.run_once(invoker):
-        │     invoker → kiro-cli chat "<prompt>" --no-interactive --trust-all-tools …  (cwd=SUT)
-        │     ← stdout(마커·산출물 로그), stderr(크레딧), 종료코드, 소요시간
-        │     크레딧 파싱: "▸ Credits: <float>" (부재 시 None + warning)
-        ├─ linker.link_conversation(db, cwd_key, ts_start): 최신 대화 → conversation_id
-        └─ ledger_writer.rows_for: 정본 원장 행 (subagent 암은 orchestrator+subagent 행)
-   └─ LedgerBundle → run_ledger.jsonl 기록
-→ (별도) kiro-stats --db … --ledger run_ledger.jsonl … : 서브프로젝트 1이 분석
+experiment.toml + matrix(암·endpoint_set·rep) + --sut(cwd) + --db(SQLite)
+ └ orchestrator: 각 (arm, endpoint_set, rep) 셀에 대해 → run_id 생성(arm-<n>-r<rep>)
+    ├ prompt_builder: 마커 프로토콜 + `echo "LEGACY_RUN_ID <run_id>"` + 토폴로지 지시 합성
+    ├ kiro_runner.run_once(invoker):
+    │    invoker → (실) kiro-cli chat "<prompt>" --no-interactive
+    │              flat 암: --trust-tools=<use_subagent 제외 집합>  |  subagent 암: --trust-all-tools
+    │              (cwd=SUT), 타임아웃 timeout_s
+    │    ← stdout/stderr/rc/시간; 크레딧 파싱(best-effort, 부재=None); output_chars=산출물 바이트;
+    │      used_subagent=stdout/트랜스크립트에 Task/use_subagent tool_use 유무
+    ├ linker.link_conversation(db, cwd_key, run_id):
+    │    SQLite에서 value에 run_id 문자열을 **포함**하는 대화를 찾음(내용 매칭) — 타임스탬프만
+    │    신뢰 안 함. 없으면 최대 retries회 짧은 백오프로 재시도(flush lag 대응). 다수면 ambiguous+warning.
+    └ ledger_writer.rows_for: 정본 원장 행 (flat=orchestrator 1행; subagent=orchestrator+role=subagent 행들)
+ └ LedgerBundle → --out 경로에 run_ledger 기록(overwrite)
+→ (별도) kiro-stats --db … --ledger <out> --endpoints <같은 json> : 서브프로젝트 1이 분석
 ```
 
-## 4. 실험 설정 계약 (`experiment.toml`)
-
-token-stats 프로파일 철학과 일관 — 실험을 코드에 박지 않고 TOML로 선언.
+## 5. 실험 설정 계약 (`experiment.toml`)
 
 ```toml
 name = "kiro-flat-vs-subagent"
-sut_hint = "Java/Spring"           # 프롬프트에 들어갈 대상 설명(선택)
-model = "auto"                     # 기본 모델(암에서 덮어쓰기 가능)
+sut_hint = "Java/Spring — 빌드 체계는 에이전트가 탐지"
+model = "auto"
+est_credits_per_run = 0.05          # 비용 게이트 추정 기준(첫 실런 후 보정 — §9)
+timeout_s = 1800                    # kiro-cli 런 기본 타임아웃
 
 [[arms]]
 name = "flat"
-topology = "flat"                  # prompt_builder가 토폴로지 규칙 선택
-# model/agent/effort 생략 시 최상위 기본값
+topology = "flat"                   # 직접 순차 수행, 위임 금지 (프롬프트 + --trust-tools 하드가드)
 
 [[arms]]
 name = "subagent_per_endpoint"
-topology = "subagent_per_endpoint" # 엔드포인트당 use_subagent 위임 지시
-# agent = "..."                    # 필요 시 kiro 에이전트 지정
-
-# 엔드포인트 목록은 실행 시 --endpoints <json>으로 주입(서브프로젝트 1의 endpoints.json 재사용).
-# 단계 체계·마커는 서브프로젝트 1 도메인 기본값(LEGACY)을 그대로 참조.
+topology = "subagent_per_endpoint"  # 엔드포인트당 use_subagent 위임 지시
 ```
 
-- `topology`가 `subagent_*`면 prompt_builder가 "엔드포인트별 서브에이전트 위임" 지시를,
-  `flat`이면 "직접 순차 수행, 위임 금지" 지시를 넣는다(기존 rv3 prompt.md 문구 재사용).
-- **검증:** 알 수 없는 topology, 빈 arms, 중복 arm name → `ExperimentError`(정직한 실패).
+- **엔드포인트 주입:** 실행 시 `--endpoints <json> --n <key>`(기본 `n1`, 서브프로젝트 1
+  `endpoints.json`의 `n1`/`n8` 키 — kiro-stats는 `n8`을 읽으므로 분석 시 동일 파일·동일 키 전달).
+  기본 슬라이스: 지정 키의 **상위 3 엔드포인트**(비용 절감).
+- **`variant`는 닫힌 enum이 아니라 자유 라벨**(서브프로젝트 1 `ledger_view`가 그룹키로만 사용).
+  이 실험은 `flat`/`subagent_per_endpoint` 2종을 새로 명명(설계 §4의 예시 enum과 무관).
+- **검증:** 알 수 없는 topology, 빈 arms, 중복 name → `ExperimentError`(exit 2, 정직한 진단).
 
-## 5. 원장 계약 (서브프로젝트 1 정본 준수)
+### 5.1 프롬프트 토폴로지 지시 템플릿 (인라인 — 리뷰 I11)
 
-`ledger_writer`는 서브프로젝트 1 설계 §4의 정본 스키마를 **그대로** 생산해야 한다
-(드리프트 시 분석기가 깨진다). 필드: `schema_version:1, run_id, variant, role, stage,
-agent_name, model_requested, model_resolved, endpoints, endpoint_count, ts_start_epoch,
-ts_end_epoch, context_shared_chars, context_variable_chars, output_chars, credits_reported,
-input_tokens/output_tokens/cache_*_tokens(=null), notes, conversation_id, credits`.
+`prompt_builder`가 아래 골격을 합성한다(LEGACY 마커 규약은 서브프로젝트 1 도메인 기본값).
 
-- `stage`: 러너는 단계 마커를 프롬프트로 지시하지만, **단계 귀속은 분석기(marker view)가
-  트랜스크립트에서 한다** — 러너 원장 행의 `stage`는 flat 단일-대화 런에서 보통 `null`
-  (분석기가 채움). subagent 암은 orchestrator 행 + role=subagent 행(들)을 emit.
-- `credits`: plan_credit 런에서 stderr 캡처값. 부재 시 `null` + warning(**날조 금지**).
-- `conversation_id`: linker가 확보. 실패 시 `null` + warning(분석기가 조인 경고로 처리).
-- **subagent 조인 카디널리티:** 첫 프로브(§0)가 확정. (a) 서브에이전트가 별도 대화면
-  role=subagent 행에 그 고유 conversation_id. (b) 중첩(오케스트레이터 대화 내 use_subagent
-  블록)이면 role=subagent 행이 오케스트레이터 conversation_id를 공유. 서브프로젝트 1 조인은
-  이미 두 경우를 처리한다.
+- **공통 머리말:** 대상 SUT 설명(sut_hint), 엔드포인트 표, 산출물 요구(엔드포인트별 RestAssured
+  블랙박스 테스트 + 전처리 SQL + WireMock 스텁), 그리고 **계측 지시**:
+  - 런 시작 직후 정확히 한 줄: `echo "LEGACY_RUN_ID <run_id>"` (linker 내용 매칭용).
+  - 각 단계 시작 직전: `echo "LEGACY_STAGE_BEGIN <단계> <대상>"` (단계∈prestep|step1|step0|step2|
+    step2b|step3|step4|step5; 대상=GLOBAL 또는 "<METHOD> <path>"). 저작(테스트/spec write)은 step4.
+- **flat 토폴로지 규칙:** "서브에이전트 위임 툴(use_subagent/Task)을 사용하지 마라. 전 단계를 네가
+  직접 순서대로 수행하라." (+ 런타임은 `--trust-tools`로 use_subagent를 **하드 배제**.)
+- **subagent_per_endpoint 규칙:** "각 엔드포인트의 단계 작업을 use_subagent로 **엔드포인트당 하나의
+  서브에이전트에 위임**하라. 오케스트레이터는 위임·수합만 한다."
 
-## 6. 크레딧 캡처 (이 서브프로젝트의 핵심 · fixture가 증명 못 한 것)
+## 6. 원장 계약 (서브프로젝트 1 정본 준수 + 드리프트 가드)
 
-plan_credit 모드는 토큰을 SQLite에 저장하지 않고, 크레딧은 런타임에만 노출된다(서브프로젝트
-1 실측). 러너는 kiro-cli **stderr**에서 크레딧을 파싱한다.
+`ledger_writer`는 서브프로젝트 1 설계 §4 정본 스키마를 **그대로** 생산한다. 필드: `schema_version:1,
+run_id, variant, role, stage, agent_name, model_requested, model_resolved, endpoints,
+endpoint_count, ts_start_epoch, ts_end_epoch, context_shared_chars, context_variable_chars,
+output_chars, credits_reported, input_tokens/output_tokens/cache_*_tokens(=null), notes,
+conversation_id, credits`.
 
-- 파싱 대상 정규식: `▸\s*Credits?:\s*([0-9]+\.?[0-9]*)` (첫 프로브가 실제 출력으로 확정 —
-  형식이 다르면 정규식을 실측에 맞춰 조정하고 spec을 역전파).
-- 여러 줄이면 마지막(런 총합)을 취하되, 합/최종 판단은 프로브 결과로 확정.
-- **부재/불일치 시 `credits=null` + warning** — 조용한 0 금지(정직 게이트).
+- **chars 채움(리뷰 I6):** `context_shared_chars`=암 공통 프롬프트 머리말 길이;
+  `context_variable_chars`=엔드포인트별 가변부 길이; `output_chars`=에이전트 `fs_write` 산출물
+  바이트 합(트랜스크립트 Write 블록에서). 측정 불가한 값은 `null`(0으로 뭉개지 않음).
+- **stage:** 러너 행의 `stage`는 보통 `null` — **단계 귀속은 분석기 marker view가 트랜스크립트에서**
+  한다(러너는 마커를 프롬프트로 지시할 뿐).
+- **credits(리뷰 I2 — 중복집계 방지):** plan_credit 런의 총 크레딧은 **orchestrator 행에만** 기입.
+  **role=subagent 행의 `credits`는 반드시 `null`** (서브프로젝트 1 `ledger_view`는 `credits!=None`
+  행을 role 무관하게 median에 넣으므로, subagent 행이 총합을 반복하면 왜곡됨 — 실측 확인). 크레딧
+  부재 시 orchestrator 행도 `null` + limit.
+- **subagent 행 endpoints(리뷰 I2):** 그 서브에이전트가 **위임받은 단일 엔드포인트**(오케스트레이터
+  전체 목록 아님). `agent_name`=서브에이전트 식별자.
+- **conversation_id:** linker가 내용 매칭으로 확보. 실패/모호 시 `null` + warning(조용한 드롭 금지).
+- **subagent 조인 카디널리티:** 첫 프로브가 확정. (a) 서브에이전트가 별도 대화면 그 고유
+  conversation_id. (b) 중첩이면 오케스트레이터 conversation_id 공유. 서브프로젝트 1 조인이 두 경우 처리.
+- **파일명/스키마 충돌 가드(리뷰 I5):** 기존 token-stats `run_ledger.jsonl`(필드 `unit`/`cost_usd`/
+  `n`)과 스키마가 다르다. 러너 기본 출력명은 **`kiro_run_ledger.jsonl`**로 구분하고, 모든 행에
+  `schema_version:1`을 넣는다. (서브프로젝트 1 kiro-stats는 이 스키마를 읽는다.)
 
 ## 7. 에러 처리 · 정직 게이트
 
-- **비용 확인 게이트(비가역·자금):** 실제 invoker로의 실런은 CLI가 **암×EP×rep 수와 예상
-  크레딧 범위를 stderr에 출력하고 명시적 확인(`--yes` 또는 프롬프트)** 없이는 실행하지
-  않는다. `--dry-run`은 가짜 invoker로 크레딧 0.
-- kiro-cli 비0 종료/타임아웃 → 그 런을 `notes`에 실패 사유 기록 + 원장에 남기되(조용한
-  누락 금지) 후속 런 계속. 실패율을 요약에 보고.
-- 크레딧/대화 링크 부재 → §5·§6대로 null + warning.
-- SUT 경로 부재·설정 손상 → 종료코드 2 + 진단(서브프로젝트 1 CLI 규약과 동일).
+- **비용 확인 게이트(비가역·자금 — 리뷰 I8/I10):** 실 invoker 실런은 CLI가 **예상 크레딧 =
+  `실행런수 × est_credits_per_run` → `[lo,hi]`(±50%)와 런수·암을 stderr에 출력**하고, `--yes`
+  없이는 실행하지 않는다(종료코드 3=미확인 게이트). `--dry-run`은 가짜 invoker로 크레딧 0.
+  첫 실런 1회 뒤 실측 크레딧으로 `est_credits_per_run`을 보정하고 **나머지 실행 전 재확인**한다.
+- **암 순도(리뷰 I3):** flat 암은 `--trust-tools`로 use_subagent 하드 배제 + 사후 트랜스크립트에
+  Task/use_subagent tool_use가 있으면 `used_subagent=True` → notes/warnings에 "arm_purity_violation".
+- kiro-cli 비0 종료/타임아웃(`timeout_s`, 기본 1800) → 그 런을 `failures[]`+원장 notes에 사유 기록
+  (조용한 누락 금지), 후속 런 계속, 실패율 요약 보고.
+- 크레딧/대화 링크 부재 → §6대로 null + warning/limit.
+- SUT 경로 부재·설정 손상·db 경로 부재 → 종료코드 2 + 진단(서브프로젝트 1 CLI 규약).
+- **원장 출력:** `--out` 경로에 **overwrite**(실험 1회 = 원장 1개). append 아님(중복 run_id 모호성 회피).
 
 ## 8. E2E / 수용 테스트 (완료 정의 · 이중 루프 외부 루프)
 
-모두 **가짜 invoker + fixture SQLite로 크레딧 0**에서 검증(실런 전 완료 정의). 실제 kiro-cli
-실런은 별도 최종 검증(§10).
+모두 **가짜 invoker + fixture SQLite로 크레딧 0** 검증. 실 kiro-cli 실런은 별도 최종 검증(§9).
 
-- **E2E-1 (파이프라인 관통):** 가짜 invoker(마커≥3 echo + `▸ Credits: 0.05` + fixture
-  SQLite에 대화 write)로 flat 1암 1EP 런 → 유효 `run_ledger.jsonl` 생성 → 그 원장 + fixture
-  db를 **서브프로젝트 1 `kiro-stats`가 종료코드 0으로 분석**하고 리포트에 그 대화가 나타남.
-- **E2E-2 (크레딧 캡처):** stderr에 크레딧 라인이 있으면 원장 `credits`가 그 값.
-- **E2E-3 (크레딧 부재 정직):** stderr에 크레딧 라인이 없으면 `credits=null` + warning,
-  트레이스백 없음.
-- **E2E-4 (subagent 2암 원장 형태):** subagent_per_endpoint 암이 orchestrator + role=subagent
-  행(들)을 emit하고, conversation_id 카디널리티가 프로브 확정 케이스대로 채워짐.
-- **E2E-5 (대화 링크 실패 정직):** linker가 대화를 못 찾으면 `conversation_id=null` +
-  warning(조용한 드롭 금지).
-- **E2E-6 (비용 게이트):** `--yes` 없이 실 invoker 경로를 요청하면 실행 거부 + 예상 비용
-  출력, 종료코드 비0(실제 kiro-cli 미호출).
-- **E2E-7 (원장 스키마 계약):** 생성된 원장 행이 서브프로젝트 1 정본 필드셋과 일치
-  (필드명·타입) — 분석기 계약 드리프트 방지.
+- **E2E-1 (파이프라인 관통):** 가짜 invoker(마커≥3 + LEGACY_RUN_ID echo + fixture SQLite에 대화
+  write)로 flat 1암 3EP 런 → 유효 `kiro_run_ledger.jsonl` → 그 원장+fixture db를 **서브프로젝트 1
+  `kiro-stats`가 종료코드 0으로 분석**하고 그 대화가 리포트에 나타남.
+- **E2E-2 (크레딧 캡처):** invoker stderr에 크레딧 라인이 있으면 orchestrator 행 `credits`가 그 값.
+- **E2E-3 (크레딧 부재 정직):** 크레딧 라인이 없으면 `credits=null` + limit `credit_capture_
+  unavailable_headless`, 트레이스백 없음.
+- **E2E-4 (subagent 원장 형태 + 값):** subagent_per_endpoint 암이 orchestrator + role=subagent
+  행(들)을 emit; **subagent 행 credits=null**(중복집계 방지); subagent 행 endpoints=위임받은 단일
+  EP; conversation_id 카디널리티가 프로브 확정 케이스대로.
+- **E2E-5 (링크: 내용 매칭 + 실패 정직):** linker가 run_id를 **포함하는** 대화를 매칭(같은 cwd의
+  다른 run_id 대화가 있어도 오조인 안 함); 대상 대화가 없으면 재시도 후 `conversation_id=null` +
+  warning(조용한 드롭 금지); 다수 매칭 시 ambiguous+warning.
+- **E2E-6 (암 순도):** flat 트랜스크립트에 use_subagent가 있으면 `used_subagent=True` + notes에
+  "arm_purity_violation" 기록(조용히 넘기지 않음).
+- **E2E-7 (비용 게이트):** `--yes` 없이 실 invoker 경로 요청 시 실행 거부 + 예상 크레딧 출력,
+  종료코드 3(실제 kiro-cli 미호출). `--dry-run`은 게이트 없이 통과(크레딧 0).
+- **E2E-8 (원장 스키마 계약):** 생성된 행이 서브프로젝트 1 정본 필드셋·타입과 일치하고
+  `schema_version==1`; 기본 출력명이 `kiro_run_ledger.jsonl`.
+- **E2E-9 (epoch 단위):** linker/원장의 시간이 **ms**로 일관(SQLite ms와 비교 시 단위 변환 정확).
 
-**완료 정의:** E2E-1~7 전부 green(크레딧 0) + 요구사항 매트릭스 100%. 실런(§10)은 그 다음.
+**완료 정의:** E2E-1~9 전부 green(크레딧 0) + 요구사항 매트릭스 100%(다음 단계 requirements-spec이
+매트릭스를 생성 — 그 전까진 이 E2E 목록이 완료 정의; 리뷰 I7). 실런(§9)은 그 다음.
 
 ## 9. 실런 계획 (완료 정의 이후 · 비용 게이트 뒤)
 
-기본 매트릭스: **2암 × 3엔드포인트 × 1rep** (소규모 신호). CLI가 예상 크레딧을 출력하고
-확인받은 뒤 실행. 첫 1런으로 크레딧 형식·대화 링크를 실측 보정(§6 역전파 가능성) 후 나머지
-구동. 결과 원장을 `kiro-stats`로 분석해 flat vs subagent를 비교. 규모 확장은 결과 보고 후 결정.
+기본 매트릭스 셀 = **(arm, endpoint_set, rep)**. 기본: **2암 × endpoint_set(상위 3 EP) × 1rep =
+2 런**(리뷰 I8 — 3EP를 한 런에 넣는 단일 대화, EP당 독립 런 아님). 비용 게이트가
+`2 × est_credits_per_run`을 출력 → `--yes` 확인 → **첫 프로브 1런**으로 (i) use_subagent 헤드리스
+동작, (ii) 크레딧 관측 가능 여부, (iii) 링크 내용 매칭을 실측 확정하고 `est_credits_per_run` 보정 →
+**재확인 후** 나머지 실행. 결과 원장을 `kiro-stats`로 분석해 flat vs subagent를 chars·구조(+가능 시
+크레딧)로 비교. 규모 확장은 결과 보고 후 결정.
 
 ## 10. 범위 확장 역전파 (요구사항명세와 연동)
 
-첫 프로브가 subagent 미지원을 밝히거나 크레딧 형식이 예상과 다르면 STOP → 이 spec + 요구사항
-갱신 → 해당 E2E 조정 → plan task 확장 → 재개. 즉흥 phase 금지.
+첫 프로브가 §0.2(크레딧 부재)·subagent 미지원·크레딧 형식 차이·링크 실패 패턴을 밝히면 STOP →
+이 spec + 요구사항 갱신 → 해당 E2E 조정 → plan task 확장 → 재개. 즉흥 phase 금지. 갱신부는
+design 리뷰 재실행(변경 부분만).
