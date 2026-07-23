@@ -288,7 +288,10 @@ def load_experiment(path) -> Experiment:
 
 **Interfaces:**
 - Consumes: `Arm` (Task 2).
-- Produces: `build_prompt(arm: Arm, endpoints: list[str], run_id: str, sut_hint: str = "") -> str`.
+- Produces: `BuiltPrompt` dataclass `(text: str, shared_chars: int, variable_chars: int)` where
+  chars = UTF-8 byte length; `build_prompt(arm, endpoints, run_id, sut_hint="") -> BuiltPrompt`.
+  `shared_chars`=암 공통 머리말+계측+토폴로지(엔드포인트 제외) 바이트, `variable_chars`=엔드포인트
+  표 부분 바이트. (REQ-008의 context_* 실측 근거 — 0 하드코딩 금지, 리뷰 I1.)
 
 - [ ] **Step 1: 실패 테스트**
 
@@ -298,18 +301,23 @@ from tokenstats.runner.experiment import Arm
 from tokenstats.runner.prompt_builder import build_prompt
 
 def test_build_prompt_has_run_id_and_stage_markers():
-    p = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
-    assert 'LEGACY_RUN_ID flat-0-r0' in p
-    assert 'LEGACY_STAGE_BEGIN' in p
-    assert "GET /users" in p
+    bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
+    assert 'LEGACY_RUN_ID flat-0-r0' in bp.text
+    assert 'LEGACY_STAGE_BEGIN' in bp.text
+    assert "GET /users" in bp.text
 
 def test_build_prompt_flat_no_delegation():
-    p = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
-    assert "위임" in p and ("금지" in p or "사용하지" in p)
+    bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
+    assert "위임" in bp.text and ("금지" in bp.text or "사용하지" in bp.text)
 
 def test_build_prompt_subagent_delegates():
-    p = build_prompt(Arm("sub", "subagent_per_endpoint"), ["GET /users"], "sub-0-r0")
-    assert "use_subagent" in p and "엔드포인트" in p
+    bp = build_prompt(Arm("sub", "subagent_per_endpoint"), ["GET /users"], "sub-0-r0")
+    assert "use_subagent" in bp.text and "엔드포인트" in bp.text
+
+def test_build_prompt_measures_chars_not_zero():
+    bp = build_prompt(Arm("flat","flat"), ["GET /users","GET /orders"], "flat-0-r0")
+    assert bp.shared_chars > 0 and bp.variable_chars > 0     # 0 하드코딩 금지(REQ-008)
+    assert bp.variable_chars == len("- GET /users\n- GET /orders".encode("utf-8"))
 ```
 
 - [ ] **Step 2: 실패 확인** — FAIL
@@ -318,14 +326,33 @@ def test_build_prompt_subagent_delegates():
 
 ```python
 # tokenstats/runner/prompt_builder.py
-"""실험 설정 + 런 파라미터 → kiro-cli에 먹일 프롬프트. LEGACY 마커 프로토콜 내장."""
+"""실험 설정 + 런 파라미터 → kiro-cli에 먹일 프롬프트. LEGACY 마커 프로토콜 내장.
+
+BuiltPrompt은 프롬프트 텍스트와 함께 context chars(공통/가변부 UTF-8 바이트)를 실측 반환한다
+— 원장 context_shared_chars/context_variable_chars의 근거(0 하드코딩 금지, 리뷰 I1)."""
+from dataclasses import dataclass
+
 from tokenstats.runner.experiment import Arm
 
 _STAGES = "prestep | step1 | step0 | step2 | step2b | step3 | step4 | step5"
 
 
-def build_prompt(arm: Arm, endpoints, run_id: str, sut_hint: str = "") -> str:
+@dataclass(frozen=True)
+class BuiltPrompt:
+    text: str
+    shared_chars: int       # 암 공통(머리말+계측+토폴로지) UTF-8 바이트
+    variable_chars: int     # 엔드포인트 표 부분 UTF-8 바이트
+
+
+def build_prompt(arm: Arm, endpoints, run_id: str, sut_hint: str = "") -> BuiltPrompt:
     ep_lines = "\n".join(f"- {e}" for e in endpoints)
+    text = _compose(arm, ep_lines, run_id, sut_hint)
+    variable_chars = len(ep_lines.encode("utf-8"))
+    shared_chars = len(text.encode("utf-8")) - variable_chars
+    return BuiltPrompt(text=text, shared_chars=shared_chars, variable_chars=variable_chars)
+
+
+def _compose(arm: Arm, ep_lines: str, run_id: str, sut_hint: str) -> str:
     topo = _topology_rule(arm.topology)
     return f"""# LEGACY 실행 지시 — arm={arm.name} / run_id={run_id}
 
@@ -384,24 +411,28 @@ def _topology_rule(topology: str) -> str:
 - Test: `tests/unit/test_runner_kiro.py`
 
 **Interfaces:**
-- Consumes: `Arm` (Task 2).
-- Produces: `RunResult` dataclass; `run_once(prompt, arm, cwd, *, invoker, timeout_s=1800,
-  clock_ms) -> RunResult`; `parse_credits(stderr: str) -> float | None`;
-  `trust_tools_arg(arm) -> list[str]`; `output_chars_from_stdout(stdout) -> int`.
-  `invoker(cmd: list[str], cwd: str, timeout_s: int) -> InvokerResult` where
+- Consumes: `Arm` (Task 2), `BuiltPrompt` (Task 3).
+- Produces: `RunResult` **frozen** dataclass; `run_once(built, arm, cwd, run_id, endpoints, *,
+  invoker, timeout_s=1800, clock_ms=None, model="auto") -> RunResult`;
+  `parse_credits(stderr) -> float | None`; `trust_tools_arg(arm) -> list[str]`;
+  `output_chars_from_conversation(db_path, conversation_id) -> int | None` (링크된 대화의
+  fs_write 블록 바이트 합 — 리뷰 I2; conversation_id None이면 None).
   `InvokerResult = namedtuple("InvokerResult", "stdout stderr returncode timed_out")`.
 
-`RunResult` 필드: `run_id, arm, endpoints, ts_start_ms, ts_end_ms, stdout, stderr, returncode,
-timed_out, credits, output_chars, context_shared_chars, context_variable_chars, used_subagent,
-warnings`.
+`RunResult` 필드: `run_id, arm, model, endpoints, ts_start_ms, ts_end_ms, stdout, stderr,
+returncode, timed_out, credits, context_shared_chars, context_variable_chars, used_subagent,
+warnings`. (output_chars는 링크 후 `output_chars_from_conversation`으로 계산해 ledger에서
+채운다 — RunResult에 두지 않음, 리뷰 I2/I8. `model`=resolved 모델(arm.model or exp.model), 리뷰 I3.)
 
 - [ ] **Step 1: 실패 테스트**
 
 ```python
 # tests/unit/test_runner_kiro.py
+import sqlite3, json
 from tokenstats.runner.experiment import Arm
-from tokenstats.runner.kiro_runner import (parse_credits, trust_tools_arg,
-                                           run_once, RunResult)
+from tokenstats.runner.prompt_builder import BuiltPrompt
+from tokenstats.runner.kiro_runner import (parse_credits, trust_tools_arg, run_once,
+                                           output_chars_from_conversation, InvokerResult)
 
 CRED = "\x1b[38;5;8m\n ▸ Credits: 0.04 • Time: 2s\n\x1b[0m"
 
@@ -416,27 +447,48 @@ def test_parse_credits_malformed_none():
 
 def test_flat_trust_tools_excludes_subagent():
     arg = trust_tools_arg(Arm("flat", "flat"))
-    joined = " ".join(arg)
-    assert "use_subagent" not in joined and "--trust-tools" in joined
+    assert "use_subagent" not in " ".join(arg) and "--trust-tools" in " ".join(arg)
 
 def test_subagent_arm_trusts_all():
     assert trust_tools_arg(Arm("s", "subagent_per_endpoint")) == ["--trust-all-tools"]
 
 def _fake_invoker(stdout, stderr="", rc=0, timed_out=False):
-    from tokenstats.runner.kiro_runner import InvokerResult
     def inv(cmd, cwd, timeout_s):
         return InvokerResult(stdout, stderr, rc, timed_out)
     return inv
 
-def test_run_once_collects_result_and_purity():
-    # flat 트랜스크립트에 use_subagent가 있으면 purity 위반 표기
+def test_run_once_collects_result_and_purity_and_context_chars():
+    bp = BuiltPrompt("prompt", shared_chars=120, variable_chars=30)
     stdout = 'ran tool use_subagent to delegate\nCreated FooTest.java'
     clock = iter([1000, 3000])
-    r = run_once("prompt", Arm("flat", "flat"), "/cwd",
-                 invoker=_fake_invoker(stdout, CRED), clock_ms=lambda: next(clock))
+    r = run_once(bp, Arm("flat", "flat"), "/cwd", "flat-0-r0", ["GET /users"],
+                 invoker=_fake_invoker(stdout, CRED), clock_ms=lambda: next(clock),
+                 model="auto")
     assert r.ts_end_ms >= r.ts_start_ms and r.credits == 0.04
+    assert r.run_id == "flat-0-r0" and r.endpoints == ["GET /users"]
+    assert r.model == "auto"                                   # resolved 모델(리뷰 I3)
+    assert r.context_shared_chars == 120 and r.context_variable_chars == 30  # 0 아님(I1)
     assert r.used_subagent is True
     assert any("arm_purity_violation" in w for w in r.warnings)
+
+def test_output_chars_sums_writes(tmp_path):
+    # 링크된 대화의 fs_write content 바이트 합 (stdout 근사 아님, 리뷰 I2)
+    db = tmp_path / "d.sqlite3"; con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE conversations_v2 (key,conversation_id,value,created_at,updated_at)")
+    hist = [{"user":{"content":{"Prompt":{"prompt":"go"}}},
+        "assistant":{"ToolUse":{"message_id":"m","content":"c","tool_uses":[
+            {"name":"fs_write","orig_name":"fs_write",
+             "args":{"path":"a.sql","file_text":"SELECT 1"},"orig_args":{}}]}},
+        "request_metadata":{}}]
+    con.execute("INSERT INTO conversations_v2 VALUES (?,?,?,?,?)",
+                ("/c","cid",json.dumps({"history":hist}),1,1)); con.commit(); con.close()
+    assert output_chars_from_conversation(db, "cid") == len("SELECT 1".encode("utf-8"))
+
+def test_output_chars_none_when_no_conversation(tmp_path):
+    db = tmp_path / "d.sqlite3"; con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE conversations_v2 (key,conversation_id,value,created_at,updated_at)")
+    con.commit(); con.close()
+    assert output_chars_from_conversation(db, None) is None
 ```
 
 - [ ] **Step 2: 실패 확인** — FAIL
@@ -445,7 +497,7 @@ def test_run_once_collects_result_and_purity():
 
 ```python
 # tokenstats/runner/kiro_runner.py
-"""kiro-cli 헤드리스 구동 + 크레딧 캡처(best-effort) + 암 순도 검사 + chars 실측.
+"""kiro-cli 헤드리스 구동 + 크레딧 캡처(best-effort) + 암 순도 검사 + context/output chars 실측.
 
 subprocess 호출은 invoker로 주입한다 — 기본 invoker는 실제 kiro-cli, 테스트/dry-run은 가짜.
 """
@@ -455,6 +507,7 @@ from collections import namedtuple
 from dataclasses import dataclass, field
 
 from tokenstats.runner.experiment import Arm
+from tokenstats.core import kiro as _kiro          # 서브프로젝트 1 리더 재사용
 
 InvokerResult = namedtuple("InvokerResult", "stdout stderr returncode timed_out")
 
@@ -462,10 +515,11 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 _CRED = re.compile(r"▸\s*Credits?:\s*([0-9]+\.?[0-9]*)")
 
 
-@dataclass
+@dataclass(frozen=True)
 class RunResult:
     run_id: str
     arm: str
+    model: str
     endpoints: list
     ts_start_ms: int
     ts_end_ms: int
@@ -474,11 +528,10 @@ class RunResult:
     returncode: int
     timed_out: bool
     credits: float | None
-    output_chars: int
     context_shared_chars: int
     context_variable_chars: int
     used_subagent: bool
-    warnings: list = field(default_factory=list)
+    warnings: tuple = ()
 
 
 def parse_credits(stderr: str) -> float | None:
@@ -495,17 +548,27 @@ def parse_credits(stderr: str) -> float | None:
 def trust_tools_arg(arm: Arm) -> list:
     """flat 암은 use_subagent를 배제한 도구만 신뢰(순도 하드가드); 그 외는 전부 신뢰."""
     if arm.topology == "flat":
-        allowed = "fs_read,fs_write,execute_bash"      # use_subagent 제외
-        return [f"--trust-tools={allowed}"]
+        return ["--trust-tools=fs_read,fs_write,execute_bash"]   # use_subagent 제외
     return ["--trust-all-tools"]
 
 
-def output_chars_from_stdout(stdout: str) -> int:
-    """산출물 바이트 합의 근사 — 여기선 전체 stdout UTF-8 바이트(정밀 집계는 linker+트랜스크립트).
+def output_chars_from_conversation(db_path, conversation_id) -> int | None:
+    """링크된 대화의 fs_write(=Write) 산출물 content UTF-8 바이트 합 (정본 output_chars).
 
-    NOTE: 정본 output_chars는 Task 6 ledger_writer가 트랜스크립트 Write 블록에서 정밀 계산.
-    이 함수는 fallback 근사."""
-    return len((stdout or "").encode("utf-8"))
+    conversation_id가 None(링크 실패)이면 None(0으로 뭉개지 않음, 리뷰 I2)."""
+    if conversation_id is None:
+        return None
+    conv = _kiro.load_conversation(db_path, conversation_id)
+    if conv is None:
+        return None
+    total = 0
+    for e in _kiro.to_sequence(conv):
+        if e["kind"] != "a":
+            continue
+        for b in e["blocks"]:
+            if b.get("type") == "tool_use" and b.get("name") == "Write":
+                total += len((b["input"].get("content") or "").encode("utf-8"))
+    return total
 
 
 def default_invoker(cmd, cwd, timeout_s) -> InvokerResult:
@@ -517,18 +580,18 @@ def default_invoker(cmd, cwd, timeout_s) -> InvokerResult:
         return InvokerResult(e.stdout or "", e.stderr or "", 124, True)
 
 
-def run_once(prompt, arm: Arm, cwd, *, invoker, timeout_s=1800, clock_ms=None,
-             model="auto") -> RunResult:
+def run_once(built, arm: Arm, cwd, run_id, endpoints, *, invoker, timeout_s=1800,
+             clock_ms=None, model="auto") -> RunResult:
     clock_ms = clock_ms or (lambda: int(time.time() * 1000))
-    cmd = (["kiro-cli", "chat", prompt, "--no-interactive"]
-           + trust_tools_arg(arm) + ["--model", arm.model or model])
+    resolved_model = arm.model or model              # resolved 모델 기록(리뷰 I3)
+    cmd = (["kiro-cli", "chat", built.text, "--no-interactive"]
+           + trust_tools_arg(arm) + ["--model", resolved_model])
     if arm.agent:
         cmd += ["--agent", arm.agent]
     ts0 = clock_ms()
     res = invoker(cmd, cwd, timeout_s)
     ts1 = clock_ms()
     warnings = []
-    # 암 순도 사후 검사 (flat 암이 use_subagent를 썼나)
     used_sub = ("use_subagent" in (res.stdout or "")) or ("Task" in (res.stdout or ""))
     if arm.topology == "flat" and used_sub:
         warnings.append("arm_purity_violation: flat 런이 use_subagent 사용")
@@ -536,12 +599,12 @@ def run_once(prompt, arm: Arm, cwd, *, invoker, timeout_s=1800, clock_ms=None,
     if credits is None:
         warnings.append("credit_capture_unavailable_headless")
     return RunResult(
-        run_id="", arm=arm.name, endpoints=[], ts_start_ms=ts0, ts_end_ms=ts1,
-        stdout=res.stdout, stderr=res.stderr, returncode=res.returncode,
-        timed_out=res.timed_out, credits=credits,
-        output_chars=output_chars_from_stdout(res.stdout),
-        context_shared_chars=0, context_variable_chars=0,
-        used_subagent=used_sub, warnings=warnings)
+        run_id=run_id, arm=arm.name, model=resolved_model, endpoints=list(endpoints),
+        ts_start_ms=ts0, ts_end_ms=ts1, stdout=res.stdout, stderr=res.stderr,
+        returncode=res.returncode, timed_out=res.timed_out, credits=credits,
+        context_shared_chars=built.shared_chars,
+        context_variable_chars=built.variable_chars,
+        used_subagent=used_sub, warnings=tuple(warnings))
 ```
 
 - [ ] **Step 4: 통과 확인** — PASS
@@ -676,11 +739,18 @@ def _find(db_path, project_key, run_id):
 - Test: `tests/unit/test_runner_ledger.py`
 
 **Interfaces:**
-- Consumes: `RunResult` (Task 4), `LinkResult` (Task 5), `Arm` (Task 2).
-- Produces: `rows_for(run: RunResult, link: LinkResult, arm: Arm, *, subagents=None) -> list[dict]`;
-  `write_ledger(rows: list[dict], out_path) -> None` (overwrite, JSONL);
-  `DEFAULT_LEDGER_NAME = "kiro_run_ledger.jsonl"`.
-  `subagents`: optional list of `(agent_name, endpoint)` for subagent_per_endpoint arm.
+- Consumes: `RunResult` (Task 4 — has `model`, no `output_chars`), `LinkResult` (Task 5), `Arm`.
+- Produces: `rows_for(run, link, arm, *, output_chars, subagents=None) -> list[dict]`
+  (`output_chars`는 Task 4 `output_chars_from_conversation`이 링크 후 계산한 값 — int 또는 None);
+  `write_ledger(rows, out_path) -> None` (overwrite, JSONL); `DEFAULT_LEDGER_NAME = "kiro_run_ledger.jsonl"`.
+  `subagents`: optional list of `(agent_name, endpoint)`.
+
+> **subagent conversation_id 카디널리티 (리뷰 I6):** 이 v1은 **중첩(nested) 케이스**만 지원한다
+> — role=subagent 행이 오케스트레이터와 **같은** conversation_id(`link.conversation_id`)를 공유하고,
+> 서브에이전트는 그 트랜스크립트의 `use_subagent`(Task) 블록으로 식별된다(Task 1 프로브가 이 케이스로
+> 확정). 서브에이전트가 **별도 conversation_id**를 갖는 케이스는 이번 범위 밖(REQ-023처럼 후속 —
+> Task 1 프로브가 별도 케이스로 나오면 §10 역전파로 `sub_links` 파라미터를 추가). 서브프로젝트 1
+> 조인은 이미 두 케이스를 처리하므로 원장만 nested로 내면 된다.
 
 - [ ] **Step 1: 실패 테스트**
 
@@ -699,31 +769,38 @@ _CANON = {"schema_version","run_id","variant","role","stage","agent_name","model
     "conversation_id","credits"}
 
 def _run(**kw):
-    d = dict(run_id="flat-0-r0", arm="flat", endpoints=["GET /users"], ts_start_ms=1000,
-             ts_end_ms=3000, stdout="", stderr="", returncode=0, timed_out=False,
-             credits=0.07, output_chars=500, context_shared_chars=100,
-             context_variable_chars=50, used_subagent=False, warnings=[])
+    d = dict(run_id="flat-0-r0", arm="flat", model="auto", endpoints=["GET /users"],
+             ts_start_ms=1000, ts_end_ms=3000, stdout="", stderr="", returncode=0,
+             timed_out=False, credits=0.07, context_shared_chars=100,
+             context_variable_chars=50, used_subagent=False, warnings=())
     d.update(kw); return RunResult(**d)
 
 def test_rows_for_canonical_schema():
-    rows = rows_for(_run(), LinkResult("cid-1", False, None), Arm("flat","flat"))
+    rows = rows_for(_run(), LinkResult("cid-1", False, None), Arm("flat","flat"),
+                    output_chars=500)
     assert len(rows) == 1
     r = rows[0]
     assert set(r.keys()) == _CANON and r["schema_version"] == 1
     assert r["conversation_id"] == "cid-1" and r["credits"] == 0.07
     assert r["ts_start_epoch"] == 1000 and r["ts_end_epoch"] == 3000    # ms 그대로
+    assert r["output_chars"] == 500                                     # 링크 후 계산값(I2)
+    assert r["model_requested"] == "auto"                              # resolved 모델(I3)
     assert r["endpoint_count"] == 1
 
 def test_subagent_rows_credits_null_and_single_endpoint():
-    rows = rows_for(_run(arm="sub", endpoints=["GET /a","GET /b"]),
+    rows = rows_for(_run(arm="sub", model="auto", endpoints=["GET /a","GET /b"],
+                         warnings=("credit_capture_unavailable_headless",)),
                     LinkResult("cid-1", False, None), Arm("sub","subagent_per_endpoint"),
-                    subagents=[("agent-a","GET /a"), ("agent-b","GET /b")])
+                    output_chars=None, subagents=[("agent-a","GET /a"), ("agent-b","GET /b")])
     orch = [r for r in rows if r["role"] == "orchestrator"]
     subs = [r for r in rows if r["role"] == "subagent"]
     assert len(orch) == 1 and orch[0]["credits"] == 0.07
     assert len(subs) == 2 and all(s["credits"] is None for s in subs)   # 중복집계 방지
     assert {s["endpoints"][0] for s in subs} == {"GET /a", "GET /b"}
     assert all(s["agent_name"] for s in subs)
+    # 런레벨 warning은 subagent notes에 새지 않는다(리뷰 I9) — orchestrator 행에만
+    assert all("credit_capture_unavailable_headless" not in s["notes"] for s in subs)
+    assert "credit_capture_unavailable_headless" in orch[0]["notes"]
 
 def test_write_ledger_overwrites(tmp_path):
     out = tmp_path / DEFAULT_LEDGER_NAME
@@ -745,26 +822,27 @@ from pathlib import Path
 DEFAULT_LEDGER_NAME = "kiro_run_ledger.jsonl"
 
 
-def _base_row(run, link, arm, role, endpoints, credits, agent_name=""):
+def _base_row(run, link, arm, role, endpoints, credits, output_chars, notes, agent_name=""):
     return {
         "schema_version": 1,
         "run_id": run.run_id, "variant": arm.name, "role": role, "stage": None,
         "agent_name": agent_name,
-        "model_requested": arm.model, "model_resolved": None,
+        "model_requested": run.model, "model_resolved": None,   # resolved 모델(리뷰 I3)
         "endpoints": list(endpoints), "endpoint_count": len(endpoints),
         "ts_start_epoch": run.ts_start_ms, "ts_end_epoch": run.ts_end_ms,   # ms 그대로(REQ-012)
         "context_shared_chars": run.context_shared_chars,
         "context_variable_chars": run.context_variable_chars,
-        "output_chars": run.output_chars,
+        "output_chars": output_chars,                           # 링크 후 계산(int|None, 리뷰 I2)
         "credits_reported": None,
         "input_tokens": None, "output_tokens": None,
         "cache_read_tokens": None, "cache_write_tokens": None,
-        "notes": _notes(run, link),
+        "notes": notes,
         "conversation_id": link.conversation_id, "credits": credits,
     }
 
 
-def _notes(run, link):
+def _run_notes(run, link):
+    """오케스트레이터 행 notes — 런레벨 warning·링크·실패 사유."""
     parts = list(run.warnings)
     if link.warning:
         parts.append(link.warning)
@@ -775,14 +853,14 @@ def _notes(run, link):
     return "; ".join(parts)
 
 
-def rows_for(run, link, arm, *, subagents=None) -> list:
-    # orchestrator 행 — 크레딧 총합은 여기에만
+def rows_for(run, link, arm, *, output_chars, subagents=None) -> list:
+    # orchestrator 행 — 크레딧 총합·output_chars·런레벨 notes는 여기에만
     rows = [_base_row(run, link, arm, "orchestrator", run.endpoints, run.credits,
-                      agent_name="")]
+                      output_chars, _run_notes(run, link), agent_name="")]
     for agent_name, endpoint in (subagents or []):
-        # role=subagent 행 — credits=None(서브프로젝트 1 ledger_view 중복집계 방지)
+        # role=subagent 행(nested — link 공유) — credits=None(중복집계 방지), notes 비움(리뷰 I9)
         rows.append(_base_row(run, link, arm, "subagent", [endpoint], None,
-                              agent_name=agent_name))
+                              None, "", agent_name=agent_name))
     return rows
 
 
@@ -806,8 +884,9 @@ def write_ledger(rows, out_path) -> None:
 
 **Interfaces:**
 - Produces: `reset_sut(sut_dir, *, run=None)`; `isolate_sut(sut_dir, run_id, work_root, *, run=None) -> str`
-  (격리 cwd 경로 반환); `teardown_sut(isolated_path, *, run=None)`; `prune_orphans(work_root, *, run=None)`;
-  `SutError`. `run` 은 subprocess 러너 주입(테스트용); 기본은 실제 subprocess.
+  (격리 cwd 경로 반환); `teardown_sut(isolated_path, sut_dir=None, *, run=None)`;
+  `prune_orphans(sut_dir, work_root, *, run=None)`; `SutError`. `run` 은 subprocess 러너 주입(테스트용);
+  기본은 실제 subprocess. **git worktree remove/prune은 sut_dir(=SUT repo)에서 실행**(리뷰 I5).
 
 - [ ] **Step 1: 실패 테스트**
 
@@ -832,11 +911,22 @@ def test_reset_sut_restores_clean(tmp_path):
     reset_sut(r)
     assert (r/"a.txt").read_text() == "orig" and not (r/"new.txt").exists()
 
-def test_isolate_and_teardown(tmp_path):
+def test_isolate_and_teardown_removes_worktree_entry(tmp_path):
     r = _make_repo(tmp_path); work = tmp_path / "work"; work.mkdir()
     iso = isolate_sut(r, "flat-0-r0", work)
     assert Path(iso).exists() and Path(iso) != r and (Path(iso)/"a.txt").exists()
-    teardown_sut(iso)
+    teardown_sut(iso, r)
+    assert not Path(iso).exists()
+    # git worktree admin 메타데이터도 정리됐는지(디스크만 지운 게 아니라, 리뷰 I5)
+    lst = subprocess.run(["git","worktree","list"], cwd=r, capture_output=True, text=True)
+    assert str(iso) not in lst.stdout
+
+def test_orphan_prune_on_startup(tmp_path):
+    from tokenstats.runner.sut import prune_orphans
+    r = _make_repo(tmp_path); work = tmp_path / "work"; work.mkdir()
+    iso = isolate_sut(r, "flat-0-r0", work)      # 고아 사본 생성(정리 안 함)
+    assert Path(iso).exists()
+    prune_orphans(r, work)                        # 시작 시 prune
     assert not Path(iso).exists()
 ```
 
@@ -880,7 +970,7 @@ def isolate_sut(sut_dir, run_id, work_root, *, run=_run) -> str:
     """parallel: 격리 사본 경로 반환. git repo면 worktree, 아니면 디렉터리 복사."""
     dest = Path(work_root) / f"{_PREFIX}{run_id}"
     if dest.exists():
-        teardown_sut(dest, run=run)
+        teardown_sut(dest, sut_dir, run=run)
     try:
         if _is_git(sut_dir):
             run(["git", "-C", str(sut_dir), "worktree", "add", "--detach", str(dest), "HEAD"])
@@ -891,14 +981,17 @@ def isolate_sut(sut_dir, run_id, work_root, *, run=_run) -> str:
     return str(dest)
 
 
-def teardown_sut(isolated_path, *, run=_run) -> None:
-    """모든 종료 경로에서 호출 — 격리 사본/worktree 제거(존재하지 않아도 조용히)."""
+def teardown_sut(isolated_path, sut_dir=None, *, run=_run) -> None:
+    """모든 종료 경로에서 호출 — 격리 사본/worktree 제거(존재하지 않아도 조용히).
+
+    git worktree remove는 **SUT repo(sut_dir)에서** 실행해야 admin 메타데이터까지 정리된다
+    (리뷰 I5 — cwd 없이 돌리면 엉뚱한 repo/무력화). sut_dir이 git repo면 그것으로."""
     p = Path(isolated_path)
     if not p.exists():
         return
-    if (p / ".git").exists() or _looks_worktree(p):
+    if _looks_worktree(p) and sut_dir and _is_git(sut_dir):
         try:
-            run(["git", "worktree", "remove", "--force", str(p)])
+            run(["git", "-C", str(sut_dir), "worktree", "remove", "--force", str(p)])
             return
         except subprocess.CalledProcessError:
             pass
@@ -910,17 +1003,18 @@ def _looks_worktree(p) -> bool:
     return gitfile.is_file()   # worktree는 .git이 파일(gitdir 포인터)
 
 
-def prune_orphans(work_root, *, run=_run) -> None:
-    """오케스트레이터 시작 시 이전 세션 고아 사본 정리 + git worktree prune."""
-    try:
-        run(["git", "worktree", "prune"])
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        pass
+def prune_orphans(sut_dir, work_root, *, run=_run) -> None:
+    """오케스트레이터 시작 시 이전 세션 고아 사본 정리 + git worktree prune(SUT repo에서)."""
+    if _is_git(sut_dir):
+        try:
+            run(["git", "-C", str(sut_dir), "worktree", "prune"])
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            pass
     root = Path(work_root)
     if root.exists():
         for child in root.iterdir():
             if child.name.startswith(_PREFIX):
-                teardown_sut(child, run=run)
+                teardown_sut(child, sut_dir, run=run)
 ```
 
 - [ ] **Step 4: 통과 확인** — PASS
@@ -1035,13 +1129,13 @@ class _FakeLinker:
 class _FakeSut:
     class SutError(Exception): pass
     @staticmethod
-    def prune_orphans(work): pass
+    def prune_orphans(sut_dir, work): pass
     @staticmethod
     def reset_sut(sut): pass
     @staticmethod
     def isolate_sut(sut, run_id, work): return f"{work}/iso-{run_id}"
     @staticmethod
-    def teardown_sut(iso): pass
+    def teardown_sut(iso, sut_dir=None): pass
 
 def _make_exp(execution, max_parallel=2):
     return Experiment("exp", [Arm("flat","flat"), Arm("sub","subagent_per_endpoint")],
@@ -1076,7 +1170,7 @@ def test_run_experiment_parallel_caps_at_max(tmp_path):
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from tokenstats.runner.prompt_builder import build_prompt
-from tokenstats.runner.kiro_runner import run_once
+from tokenstats.runner.kiro_runner import run_once, output_chars_from_conversation
 from tokenstats.runner import linker as _linker
 from tokenstats.runner import sut as _sut
 from tokenstats.runner.ledger_writer import rows_for
@@ -1084,26 +1178,28 @@ from tokenstats.runner.ledger_writer import rows_for
 
 def run_experiment(exp, endpoints, db_path, sut_dir, work_root, *, invoker,
                    clock_ms=None, reps=1, linker=_linker, sut=_sut) -> dict:
-    cells = [(arm, rep) for rep in range(reps) for arm in exp.arms]
+    # 셀 = (cell_index, arm, rep). cell_index로 run_id의 <n> 슬롯을 채운다(리뷰 I4).
+    cells = [(i, arm, rep) for i, (arm, rep)
+             in enumerate((arm, rep) for rep in range(reps) for arm in exp.arms)]
     bundle = {"rows": [], "warnings": [], "failures": []}
     if exp.execution == "parallel":
-        sut.prune_orphans(work_root)
+        sut.prune_orphans(sut_dir, work_root)      # sut_dir 전달(리뷰 I5)
         with ThreadPoolExecutor(max_workers=exp.max_parallel) as pool:
-            futs = {pool.submit(_one_cell, exp, arm, rep, endpoints, db_path, sut_dir,
-                                work_root, invoker, clock_ms, linker, sut, True): (arm, rep)
-                    for arm, rep in cells}
+            futs = [pool.submit(_one_cell, exp, i, arm, rep, endpoints, db_path, sut_dir,
+                                work_root, invoker, clock_ms, linker, sut, True)
+                    for i, arm, rep in cells]
             for f in as_completed(futs):
                 _merge(bundle, f.result())
     else:
-        for arm, rep in cells:
-            _merge(bundle, _one_cell(exp, arm, rep, endpoints, db_path, sut_dir,
+        for i, arm, rep in cells:
+            _merge(bundle, _one_cell(exp, i, arm, rep, endpoints, db_path, sut_dir,
                                      work_root, invoker, clock_ms, linker, sut, False))
     return bundle
 
 
-def _one_cell(exp, arm, rep, endpoints, db_path, sut_dir, work_root, invoker,
+def _one_cell(exp, cell_index, arm, rep, endpoints, db_path, sut_dir, work_root, invoker,
               clock_ms, linker, sut, parallel):
-    run_id = f"{arm.name}-{rep}-r{rep}"
+    run_id = f"{arm.name}-{cell_index}-r{rep}"     # arm-<n>-r<rep> (리뷰 I4)
     out = {"rows": [], "warnings": [], "failures": []}
     cwd, iso = sut_dir, None
     try:
@@ -1115,14 +1211,15 @@ def _one_cell(exp, arm, rep, endpoints, db_path, sut_dir, work_root, invoker,
         out["failures"].append({"run_id": run_id, "reason": f"sut_prep:{e}"})
         return out
     try:
-        prompt = build_prompt(arm, endpoints, run_id, exp.sut_hint)
-        run = run_once(prompt, arm, cwd, invoker=invoker, timeout_s=exp.timeout_s,
-                       clock_ms=clock_ms, model=exp.model)
-        run.run_id = run_id; run.endpoints = list(endpoints)
+        built = build_prompt(arm, endpoints, run_id, exp.sut_hint)
+        run = run_once(built, arm, cwd, run_id, endpoints, invoker=invoker,
+                       timeout_s=exp.timeout_s, clock_ms=clock_ms, model=exp.model)
         link = linker.link_conversation(db_path, cwd, run_id)
+        output_chars = output_chars_from_conversation(db_path, link.conversation_id)  # I2
         subagents = ([(f"{run_id}-sa{i}", ep) for i, ep in enumerate(endpoints)]
                      if arm.topology == "subagent_per_endpoint" else None)
-        out["rows"].extend(rows_for(run, link, arm, subagents=subagents))
+        out["rows"].extend(rows_for(run, link, arm, output_chars=output_chars,
+                                    subagents=subagents))
         out["warnings"].extend(run.warnings)
         if link.warning:
             out["warnings"].append(link.warning)
@@ -1131,7 +1228,7 @@ def _one_cell(exp, arm, rep, endpoints, db_path, sut_dir, work_root, invoker,
                 "reason": "timeout" if run.timed_out else f"exit:{run.returncode}"})
     finally:
         if iso is not None:
-            sut.teardown_sut(iso)
+            sut.teardown_sut(iso, sut_dir)      # 모든 종료 경로 teardown(sut_dir로, 리뷰 I5)
     return out
 
 
@@ -1139,6 +1236,14 @@ def _merge(bundle, part):
     for k in ("rows", "warnings", "failures"):
         bundle[k].extend(part[k])
 ```
+
+> NOTE(구현자, 리뷰 I7): Task 9 Step 1에 아래 매트릭스 명명 테스트도 추가하라 —
+> `test_run_experiment_records_failed_run`(비0 종료 invoker → failures[]+원장 행 계속),
+> `test_timeout_run_recorded`(timed_out invoker → failures[] "timeout"),
+> `test_sut_prep_failure_recorded`(sut.isolate_sut가 SutError → 그 셀 시도 안 함),
+> `test_parallel_runs_distinct_cwd`(parallel에서 각 런 cwd가 다름 — _FakeSut.isolate_sut가
+> run_id별 경로 반환하는지 record로 확인), `test_run_id_format_arm_n_rep`(reps>1에서 run_id가
+> `{arm}-{n}-r{rep}` 유일). fake invoker가 db에 대화를 쓰면 output_chars도 검증.
 
 - [ ] **Step 4: 통과 확인** — PASS
 - [ ] **Step 5: 커밋** — `git commit -m "feat(kiro-runner): orchestrator seq|parallel+isolation (REQ-017,018,022,024,026,027)"`
@@ -1251,8 +1356,10 @@ def main(argv=None) -> int:
     out = Path(args.out) if args.out else Path.cwd() / DEFAULT_LEDGER_NAME
     write_ledger(bundle["rows"], out)
     print(f"written: {out}", file=sys.stderr)
-    print(f"warnings: {len(bundle['warnings'])}  failures: {len(bundle['failures'])}",
-          file=sys.stderr)
+    n_fail = len(bundle["failures"])
+    rate = (n_fail / n_runs) if n_runs else 0.0
+    print(f"runs: {n_runs}  failures: {n_fail} ({rate:.0%})  "
+          f"warnings: {len(bundle['warnings'])}", file=sys.stderr)   # 실패율(REQ-018, 리뷰 I10)
     return 0
 
 
