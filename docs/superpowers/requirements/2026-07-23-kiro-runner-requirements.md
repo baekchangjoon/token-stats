@@ -341,35 +341,35 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |---|---|---|---|---|
-| REQ-001 | 실험 설정 로드·검증 | `test_load_experiment_ok`, `test_load_experiment_invalid_raises`, `test_load_experiment_invalid_execution_raises` | unit | 🔴 planned |
-| REQ-002 | 프롬프트 마커 프로토콜 | `test_build_prompt_has_run_id_and_stage_markers` | unit | 🔴 planned |
-| REQ-003 | 토폴로지 분기 | `test_build_prompt_flat_no_delegation`, `test_build_prompt_subagent_delegates` | unit | 🔴 planned |
-| REQ-004 | kiro 헤드리스 구동 수집 | `test_run_once_collects_result` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
-| REQ-005 | 크레딧 캡처 | `test_parse_credits_from_stderr` + `test_e2e_credits_captured` | unit+E2E | 🔴 planned |
-| REQ-006 | 크레딧 부재·손상 정직 | `test_parse_credits_absent_none`, `test_parse_credits_malformed_none` + `test_e2e_credits_absent_limit` | unit+E2E | 🔴 planned |
-| REQ-007 | flat 암 순도 하드가드 | `test_flat_trust_tools_excludes_subagent`, `test_arm_purity_violation_flagged` + `test_e2e_arm_purity` | unit+E2E | 🔴 planned |
-| REQ-008 | 산출물 chars(바이트) 실측 | `test_output_chars_sums_writes`, `test_output_chars_multibyte_utf8` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
-| REQ-009 | run_id 내용 매칭 링크 | `test_link_by_run_id_content_not_timestamp`, `test_link_scoped_by_project_key` + `test_e2e_link_content_match` | unit+E2E | 🔴 planned |
-| REQ-010 | flush lag 재시도 | `test_link_retries_until_present` | unit | 🔴 planned |
-| REQ-011 | 링크 실패·모호 정직 | `test_link_missing_none_warns`, `test_link_ambiguous_warns` + `test_e2e_link_missing` | unit+E2E | 🔴 planned |
-| REQ-012 | 시간 단위 ms 일관 | `test_timestamps_are_ms` + `test_e2e_epoch_ms` | unit+E2E | 🔴 planned |
-| REQ-013 | 정본 원장 스키마 | `test_rows_for_canonical_schema` + `test_e2e_ledger_schema` | unit+E2E | 🔴 planned |
-| REQ-014 | 분석기 파이프라인 관통 | `test_e2e_pipeline_flat` | E2E | 🔴 planned |
-| REQ-015 | subagent 중복집계 방지 | `test_subagent_rows_credits_null`, `test_subagent_row_single_endpoint` + `test_e2e_subagent_ledger` | unit+E2E | 🔴 planned |
-| REQ-016 | 원장 출력명·overwrite | `test_default_ledger_filename`, `test_ledger_overwrites` | unit | 🔴 planned |
-| REQ-017 | 오케스트레이션 매트릭스 | `test_run_experiment_matrix` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
-| REQ-018 | 실패 런 비은폐(종료·타임아웃) | `test_failed_run_recorded_continues`, `test_timeout_run_recorded` + `test_e2e_failure_reported` | unit+E2E | 🔴 planned |
-| REQ-019 | 비용 확인 게이트(±50%) | `test_e2e_cost_gate_blocks_without_yes`, `test_e2e_dry_run_no_gate` | E2E | 🔴 planned |
-| REQ-020 | CLI 입력 정직 실패 | `test_e2e_missing_sut_exit2`, `test_e2e_corrupt_toml_exit2`, `test_e2e_missing_endpoints_exit2` | E2E | 🔴 planned |
-| REQ-021 | 콘솔 스크립트 kiro-run | `test_e2e_console_script_help` | E2E | 🔴 planned |
-| REQ-022 | 실행 모드(순차·병렬) | `test_orchestrator_sequential_one_at_a_time`, `test_orchestrator_parallel_caps_at_max` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-001 | 실험 설정 로드·검증 | `test_load_experiment_ok`, `test_load_experiment_invalid_raises`, `test_load_experiment_invalid_execution_raises` | unit | 🟢 green |
+| REQ-002 | 프롬프트 마커 프로토콜 | `test_build_prompt_has_run_id_and_stage_markers` | unit | 🟢 green |
+| REQ-003 | 토폴로지 분기 | `test_build_prompt_flat_no_delegation`, `test_build_prompt_subagent_delegates` | unit | 🟢 green |
+| REQ-004 | kiro 헤드리스 구동 수집 | `test_run_once_collects_result_and_purity_and_context_chars` + `test_e2e_pipeline_flat_consumed_by_analyzer` | unit+E2E | 🟢 green |
+| REQ-005 | 크레딧 캡처 | `test_parse_credits_from_stderr` + `test_e2e_credits_captured` | unit+E2E | 🟢 green |
+| REQ-006 | 크레딧 부재·손상 정직 | `test_parse_credits_absent_none`, `test_parse_credits_malformed_none` + `test_e2e_credits_absent_limit`, `test_e2e_credits_malformed_limit` | unit+E2E | 🟢 green |
+| REQ-007 | flat 암 순도 하드가드 | `test_flat_trust_tools_excludes_subagent`, `test_run_once_collects_result_and_purity_and_context_chars` + `test_e2e_arm_purity` | unit+E2E | 🟢 green |
+| REQ-008 | 산출물 chars(바이트) 실측 | `test_output_chars_sums_writes`, `test_output_chars_multibyte_utf8` + `test_e2e_pipeline_flat_consumed_by_analyzer` | unit+E2E | 🟢 green |
+| REQ-009 | run_id 내용 매칭 링크 | `test_link_by_run_id_content_not_timestamp`, `test_link_scoped_by_project_key` + `test_e2e_link_content_match` | unit+E2E | 🟢 green |
+| REQ-010 | flush lag 재시도 | `test_link_retries_until_present` | unit | 🟢 green |
+| REQ-011 | 링크 실패·모호 정직 | `test_link_missing_none_warns`, `test_link_ambiguous_warns` + `test_e2e_link_missing` | unit+E2E | 🟢 green |
+| REQ-012 | 시간 단위 ms 일관 | `test_rows_for_canonical_schema` + `test_e2e_epoch_ms` | unit+E2E | 🟢 green |
+| REQ-013 | 정본 원장 스키마 | `test_rows_for_canonical_schema` + `test_e2e_ledger_schema` | unit+E2E | 🟢 green |
+| REQ-014 | 분석기 파이프라인 관통 | `test_e2e_pipeline_flat_consumed_by_analyzer` | E2E | 🟢 green |
+| REQ-015 | subagent 중복집계 방지 | `test_subagent_rows_credits_null_and_single_endpoint` + `test_e2e_subagent_ledger` | unit+E2E | 🟢 green |
+| REQ-016 | 원장 출력명·overwrite | `test_default_ledger_filename`, `test_write_ledger_overwrites` (+ E2E `test_e2e_ledger_schema`로 기본 파일명 재확인) | unit | 🟢 green |
+| REQ-017 | 오케스트레이션 매트릭스 | `test_run_id_format_arm_n_rep` + `test_e2e_pipeline_flat_consumed_by_analyzer` | unit+E2E | 🟢 green |
+| REQ-018 | 실패 런 비은폐(종료·타임아웃) | `test_run_experiment_records_failed_run`, `test_timeout_run_recorded` + `test_e2e_failure_reported`, `test_e2e_timeout_reported` | unit+E2E | 🟢 green |
+| REQ-019 | 비용 확인 게이트(±50%) | `test_e2e_cost_gate_blocks_without_yes`, `test_e2e_dry_run_no_gate` | E2E | 🟢 green |
+| REQ-020 | CLI 입력 정직 실패 | `test_e2e_missing_sut_exit2`, `test_e2e_corrupt_toml_exit2`, `test_e2e_missing_endpoints_exit2`, `test_e2e_corrupt_endpoints_json_exit2` | E2E | 🟢 green |
+| REQ-021 | 콘솔 스크립트 kiro-run | `test_e2e_console_script_help` | E2E | 🟢 green |
+| REQ-022 | 실행 모드(순차·병렬) | `test_run_experiment_sequential_one_at_a_time`, `test_run_experiment_parallel_caps_at_max` + `test_e2e_pipeline_flat_consumed_by_analyzer`(순차), `test_e2e_parallel_isolation`(병렬) | unit+E2E | 🟢 green |
 | REQ-023 | (deferred) est 보정·재게이트 | 수동(§9 실런) | manual | 🔵 deferred |
-| REQ-024 | 클린·격리 SUT+준비 실패 | `test_sut_reset_before_each_run_sequential`, `test_parallel_run_isolated_cwd`, `test_sut_prep_failure_recorded` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
-| REQ-025 | 엔드포인트 슬라이스 선택 | `test_endpoint_slice_default_n1_top3`, `test_endpoint_slice_n8` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
-| REQ-026 | 병렬 격리(cwd/project_key) | `test_parallel_runs_distinct_cwd`, `test_parallel_output_chars_not_cross_contaminated` + `test_e2e_parallel_isolation` | unit+E2E | 🔴 planned |
-| REQ-027 | 격리 사본 teardown+prune | `test_isolated_copy_torn_down_on_success`, `test_isolated_copy_torn_down_on_failure`, `test_orphan_prune_on_startup` + `test_e2e_parallel_isolation` | unit+E2E | 🔴 planned |
+| REQ-024 | 클린·격리 SUT+준비 실패 | `test_reset_sut_restores_clean`, `test_parallel_runs_distinct_cwd`, `test_sut_prep_failure_recorded` + `test_e2e_pipeline_flat_consumed_by_analyzer`(순차 리셋), `test_e2e_parallel_isolation`(격리 사본) | unit+E2E | 🟢 green |
+| REQ-025 | 엔드포인트 슬라이스 선택 | `test_endpoint_slice_default_n8_top3`, `test_endpoint_slice_n1_fewer_than_3` + `test_e2e_endpoint_slice_selected_via_cli` | unit+E2E | 🟢 green |
+| REQ-026 | 병렬 격리(cwd/project_key) | `test_parallel_runs_distinct_cwd` + `test_e2e_parallel_isolation` | unit+E2E | 🟢 green |
+| REQ-027 | 격리 사본 teardown+prune | `test_isolate_and_teardown_removes_worktree_entry`, `test_isolated_copy_torn_down_on_failure`, `test_orphan_prune_on_startup` + `test_e2e_parallel_isolation` | unit+E2E | 🟢 green |
 
-**Coverage: 0/26 green (0%) — target 100%**
+**Coverage: 26/26 green (100%)**
 
 커버리지 대상(분모) = Must + 미연기 Should = **26건**.
 - Must (24): REQ-001~015, 017~020, 022, 024, 025, 026, 027
@@ -380,6 +380,23 @@
 > 실 kiro-cli 실런(§9 design)은 완료 정의 **이후**의 별도 검증이라 이 매트릭스(크레딧 0
 > 자동화 E2E)의 분모에 넣지 않는다(REQ-023이 그 예). use_subagent 헤드리스 동작은 구현 첫
 > task의 프로브가 확정하며, 미지원이면 §10 역전파로 REQ-003/007/015를 조정한다.
+>
+> **Task 11 매트릭스 마감 시 교정(실제 테스트명이 정본)**: 이전 계획 단계의 매트릭스는 아직
+> 작성되지 않은 테스트를 이름으로만 예정해뒀다. 구현(Task 4~11) 과정에서 실제로 통과하는
+> 단위 테스트의 이름이 계획과 달라진 경우(예: `test_run_once_collects_result`→
+> `test_run_once_collects_result_and_purity_and_context_chars`, `test_orchestrator_sequential_
+> one_at_a_time`→`test_run_experiment_sequential_one_at_a_time`, `test_sut_reset_before_each_
+> run_sequential`→`test_reset_sut_restores_clean` 등) 위 표는 **실제로 존재하고 통과하는
+> 테스트명으로 교정**했다. 계획에는 있었지만 실제로는 별도 테스트로 분리되지 않은 항목
+> (`test_arm_purity_violation_flagged`, `test_subagent_row_single_endpoint`,
+> `test_parallel_output_chars_not_cross_contaminated`, `test_timestamps_are_ms`,
+> `test_run_experiment_matrix`, `test_default_ledger_filename`(구), `test_isolated_copy_torn_
+> down_on_success`(구) 등)은 그 수용기준을 실제로 커버하는 기존/신규 테스트로 대체했다.
+> 진짜 커버리지 공백으로 확인된 것(멀티바이트 UTF-8 chars, 기본 원장 파일명 상수, 병렬 실패
+> 경로 teardown)은 Task 11에서 작은 단위 테스트 3건(`test_output_chars_multibyte_utf8`,
+> `test_default_ledger_filename`, `test_isolated_copy_torn_down_on_failure`)을 새로 추가해
+> 메꿨다 — 이름만 맞춘 눈속임(rubber-stamp)이 아니라 각 행을 실제 pytest 통과 결과와
+> 대조해 교정한 것이다.
 
 ---
 

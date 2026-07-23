@@ -292,6 +292,30 @@ def test_run_experiment_records_failure_when_lock_persists(tmp_path):
     assert "locked" in bundle["failures"][0]["reason"]
 
 
+def test_isolated_copy_torn_down_on_failure(tmp_path):
+    # 병렬 셀의 invoker가 예외를 던져 실패해도(REQ-018), 그 셀의 격리 사본은 finally에서
+    # teardown돼야 한다(REQ-027 실패 경로) — 실제 sut 모듈(디렉터리 복사 격리)로 검증.
+    from pathlib import Path
+    from tokenstats.runner import sut as real_sut
+
+    sut_dir = tmp_path / "sut"; sut_dir.mkdir()
+    (sut_dir / "seed.txt").write_text("x")   # 비-git SUT → 디렉터리 복사 격리
+    work = tmp_path / "work"; work.mkdir()
+
+    captured = {}
+    def inv(cmd, cwd, timeout_s):
+        captured["cwd"] = cwd
+        raise RuntimeError("invoker exploded")
+
+    bundle = run_experiment(_one_arm_exp("parallel", max_parallel=1), ["GET /e0"],
+                            _empty_db(tmp_path), str(sut_dir), str(work), invoker=inv,
+                            reps=1, linker=_FakeLinker, sut=real_sut)
+
+    assert len(bundle["failures"]) == 1
+    assert "cell_error:RuntimeError" in bundle["failures"][0]["reason"]
+    assert not Path(captured["cwd"]).exists()    # 실패해도 격리 사본은 teardown됨
+
+
 def test_run_id_format_arm_n_rep(tmp_path):
     # reps>1에서 run_id는 f"{arm}-{n}-r{rep}" 형태이며 셀마다 유일해야 한다
     # (cell_index가 arm/rep 조합과 별개로 매겨지는지 확인, 리뷰 I4).

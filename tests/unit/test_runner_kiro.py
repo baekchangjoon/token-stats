@@ -59,3 +59,19 @@ def test_output_chars_none_when_no_conversation(tmp_path):
     con.execute("CREATE TABLE conversations_v2 (key,conversation_id,value,created_at,updated_at)")
     con.commit(); con.close()
     assert output_chars_from_conversation(db, None) is None
+
+def test_output_chars_multibyte_utf8(tmp_path):
+    # 비ASCII(한글) 산출물은 codepoint 수가 아니라 UTF-8 바이트 수로 집계돼야 한다(REQ-008).
+    db = tmp_path / "d.sqlite3"; con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE conversations_v2 (key,conversation_id,value,created_at,updated_at)")
+    text = "한글테스트"   # 5 codepoints, 완성형 한글 1글자=UTF-8 3바이트 → 15바이트
+    hist = [{"user":{"content":{"Prompt":{"prompt":"go"}}},
+        "assistant":{"ToolUse":{"message_id":"m","content":"c","tool_uses":[
+            {"name":"fs_write","orig_name":"fs_write",
+             "args":{"path":"a.sql","file_text":text},"orig_args":{}}]}},
+        "request_metadata":{}}]
+    con.execute("INSERT INTO conversations_v2 VALUES (?,?,?,?,?)",
+                ("/c","cid",json.dumps({"history":hist}),1,1)); con.commit(); con.close()
+    expected_bytes = len(text.encode("utf-8"))
+    assert expected_bytes != len(text)          # 전제 확인: 바이트 수 ≠ 코드포인트 수
+    assert output_chars_from_conversation(db, "cid") == expected_bytes

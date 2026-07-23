@@ -44,6 +44,10 @@ def test_subagent_rows_credits_null_and_single_endpoint():
     assert all("credit_capture_unavailable_headless" not in s["notes"] for s in subs)
     assert "credit_capture_unavailable_headless" in orch[0]["notes"]
 
+def test_default_ledger_filename():
+    # 기존 token-stats run_ledger.jsonl(필드 unit/cost_usd/n)과 스키마가 달라 구분해야 한다(REQ-016).
+    assert DEFAULT_LEDGER_NAME == "kiro_run_ledger.jsonl"
+
 def test_write_ledger_overwrites(tmp_path):
     out = tmp_path / DEFAULT_LEDGER_NAME
     write_ledger([{"a": 1}], out); write_ledger([{"b": 2}], out)
