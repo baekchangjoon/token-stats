@@ -82,7 +82,8 @@ E2E 테스트 가능(서브프로젝트 1 fixture 철학 계승).
 @dataclass(frozen=True)
 class Arm:            name:str; topology:str; model:str|None; agent:str|None; effort:str|None
 @dataclass(frozen=True)
-class Experiment:     name:str; arms:list[Arm]; model:str; sut_hint:str; est_credits_per_run:float
+class Experiment:     name:str; arms:list[Arm]; model:str; sut_hint:str; est_credits_per_run:float;
+                     timeout_s:int                                    # kiro-cli 런 타임아웃(기본 1800)
 @dataclass(frozen=True)
 class RunResult:      run_id:str; arm:str; endpoints:list[str]; ts_start_ms:int; ts_end_ms:int;
                      stdout:str; stderr:str; returncode:int; credits:float|None;
@@ -226,9 +227,12 @@ conversation_id, credits`.
 - **E2E-8 (원장 스키마 계약):** 생성된 행이 서브프로젝트 1 정본 필드셋·타입과 일치하고
   `schema_version==1`; 기본 출력명이 `kiro_run_ledger.jsonl`.
 - **E2E-9 (epoch 단위):** linker/원장의 시간이 **ms**로 일관(SQLite ms와 비교 시 단위 변환 정확).
+- **E2E-10 (실패·타임아웃·입력 검증):** invoker 비0 종료/타임아웃 런이 failures[]+원장(측정 불가
+  지표 null+notes)에 기록되고 후속 런 계속; --sut/--db/--endpoints/experiment.toml 부재·손상 →
+  종료코드 2 + 진단(트레이스백 아님).
 
-**완료 정의:** E2E-1~9 전부 green(크레딧 0) + 요구사항 매트릭스 100%(다음 단계 requirements-spec이
-매트릭스를 생성 — 그 전까진 이 E2E 목록이 완료 정의; 리뷰 I7). 실런(§9)은 그 다음.
+**완료 정의:** E2E-1~10 전부 green(크레딧 0) + 요구사항 매트릭스 100%(requirements-spec이 REQ-001~
+025 매트릭스 생성, REQ-023은 🔵 deferred). 실런(§9)은 그 다음.
 
 ## 9. 실런 계획 (완료 정의 이후 · 비용 게이트 뒤)
 
