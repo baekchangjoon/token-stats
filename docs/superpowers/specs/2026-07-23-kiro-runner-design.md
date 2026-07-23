@@ -90,7 +90,8 @@ E2E 테스트 가능(서브프로젝트 1 fixture 철학 계승).
 class Arm:            name:str; topology:str; model:str|None; agent:str|None; effort:str|None
 @dataclass(frozen=True)
 class Experiment:     name:str; arms:list[Arm]; model:str; sut_hint:str; est_credits_per_run:float;
-                     timeout_s:int                                    # kiro-cli 런 타임아웃(기본 1800)
+                     timeout_s:int;                                   # kiro-cli 런 타임아웃(기본 1800)
+                     execution:str; max_parallel:int                 # 'sequential'(기본)|'parallel'; 병렬 동시성 상한
 @dataclass(frozen=True)
 class RunResult:      run_id:str; arm:str; endpoints:list[str]; ts_start_ms:int; ts_end_ms:int;
                      stdout:str; stderr:str; returncode:int; credits:float|None;
@@ -129,6 +130,8 @@ sut_hint = "Java/Spring — 빌드 체계는 에이전트가 탐지"
 model = "auto"
 est_credits_per_run = 0.05          # 비용 게이트 추정 기준(첫 실런 후 보정 — §9)
 timeout_s = 1800                    # kiro-cli 런 기본 타임아웃
+execution = "sequential"            # "sequential"(기본) | "parallel"
+max_parallel = 3                    # execution="parallel"일 때 동시 실행 상한(무시됨 if sequential)
 
 [[arms]]
 name = "flat"
@@ -188,19 +191,21 @@ conversation_id, credits`.
 
 ## 7. 실행 모델 · 에러 처리 · 정직 게이트
 
-- **순차 실행 (동시 실행 금지 — 산출물 격리):** orchestrator는 매트릭스 셀을 **한 번에 하나씩
-  순차로** 구동한다. 병렬 금지. 근거(실측 반영):
-  (1) **[결정적] 공유 `--sut` cwd에서 여러 에이전트의 `fs_write`가 서로 덮어써 `output_chars`·
-  산출물이 오염된다.** 두 에이전트가 같은 Java 프로젝트를 동시에 편집하면 서로의 작업을 망친다.
-  (2) 전역 SQLite 동시 쓰기 락 경합/지연(WAL·재시도로 대개 완화 — 부차적).
-  (3) ~~크레딧 델타 간섭~~ — **실측으로 반증됨**: 동일 프롬프트 2개를 동시 실행해도 각 footer가
-  각자 비용(≈0.07)만 보고하고 합산(0.14)되지 않는다. 크레딧은 서버 계산 **per-prompt** 값이라
-  동시 소비가 섞이지 않는다(§0 프로브 확장). stderr도 프로세스별 분리, 링크는 run_id 내용매칭 —
-  귀속 값 자체는 동시라도 안전. **그럼에도 (1) 산출물 충돌 때문에 순차를 규약으로 못박는다**
-  (또는 런별 격리 SUT 사본이 대안이나, 소규모 실험엔 순차가 단순·충분).
-- **런 간 SUT 클린 리셋:** 각 런 시작 전 SUT 작업트리를 클린 상태로 되돌린다(git repo면
-  `git -C <sut> checkout -- . && git -C <sut> clean -fd`; 아니면 스냅샷 복원). 이전 런의 산출물이
-  다음 런에 누적돼 `output_chars`를 오염시키지 않게 한다. 리셋 실패는 그 런을 `failures[]`에 기록.
+- **실행 모드 (순차 기본 · 병렬 옵션):** orchestrator는 `execution` 설정에 따라 셀을 구동한다.
+  귀속 안전성의 실측 근거: 크레딧은 per-prompt(§0 — 동시라도 값 오염 없음), stderr는 프로세스별
+  분리, 링크는 run_id 내용매칭. **유일한 병렬 위험은 공유 SUT의 `fs_write` 충돌**(두 에이전트가
+  같은 코드베이스 동시 편집 → `output_chars`·산출물 오염). 이건 **런별 격리 SUT**로 제거한다.
+  - **`sequential`(기본):** 셀을 한 번에 하나씩. 각 런 전 공유 `--sut`를 클린 리셋(git repo면
+    `git -C <sut> checkout -- . && git -C <sut> clean -fd`; 아니면 스냅샷 복원). 가장 단순·안전.
+  - **`parallel`:** 최대 `max_parallel`개를 동시 구동. **각 런은 격리된 SUT 작업 사본(별도 cwd)**
+    에서 돈다 — git repo면 `git worktree add`(싸다, .git 공유), 아니면 디렉터리 복사. 격리 cwd라
+    fs_write 충돌이 없고, SQLite에서 **런별 project_key가 달라** 링크가 더 깨끗하다(크레딧·chars
+    귀속은 이미 per-run). 완료 후 worktree/사본 정리.
+- **SQLite 경합(병렬):** 여러 kiro-cli가 전역 DB에 동시 write하나, 실측상 2-way 동시 실행이
+  둘 다 성공(대화 저장, exit 0) — 낮은 병렬도는 안전. `max_parallel`은 보수적으로(기본 3) 두고,
+  SQLITE_BUSY 등 관측 시 그 런을 재시도/failures로 처리.
+- **SUT 준비 실패:** 순차 리셋 또는 병렬 사본 생성이 실패하면 그 런을 시도하지 않고 `failures[]`에
+  사유 기록(다음 런 계속).
 - **비용 확인 게이트(비가역·자금 — 리뷰 I8/I10):** 실 invoker 실런은 CLI가 **예상 크레딧 =
   `실행런수 × est_credits_per_run` → `[lo,hi]`(±50%)와 런수·암을 stderr에 출력**하고, `--yes`
   없이는 실행하지 않는다(종료코드 3=미확인 게이트). `--dry-run`은 가짜 invoker로 크레딧 0.
@@ -239,9 +244,12 @@ conversation_id, credits`.
 - **E2E-10 (실패·타임아웃·입력 검증):** invoker 비0 종료/타임아웃 런이 failures[]+원장(측정 불가
   지표 null+notes)에 기록되고 후속 런 계속; --sut/--db/--endpoints/experiment.toml 부재·손상 →
   종료코드 2 + 진단(트레이스백 아님).
+- **E2E-11 (병렬 격리):** execution=parallel에서 동시 실행되는 런들이 서로 다른 격리 cwd(사본)를
+  받아 동시 실행 수가 max_parallel을 넘지 않고, 각 런 output_chars가 다른 런 산출물에 오염되지
+  않으며(각자 사본 집계), 링크가 런별 project_key로 정확히 귀속된다. (가짜 invoker + fixture SQLite.)
 
-**완료 정의:** E2E-1~10 전부 green(크레딧 0) + 요구사항 매트릭스 100%(requirements-spec이 REQ-001~
-025 매트릭스 생성, REQ-023은 🔵 deferred). 실런(§9)은 그 다음.
+**완료 정의:** E2E-1~11 전부 green(크레딧 0) + 요구사항 매트릭스 100%(requirements-spec이 REQ-001~
+026 매트릭스 생성, REQ-023은 🔵 deferred). 실런(§9)은 그 다음.
 
 ## 9. 실런 계획 (완료 정의 이후 · 비용 게이트 뒤)
 

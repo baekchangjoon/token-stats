@@ -256,12 +256,18 @@
   - Given 패키지 설치, When `kiro-run --help`, Then 종료코드 0으로 사용법이 출력된다.
 - 검증 레벨: E2E black-box
 
-#### REQ-022 — 런을 순차 실행한다 (동시성 귀속 안전)
+#### REQ-022 — 실행 모드를 지원한다 (순차 기본 · 병렬 옵션)
 - 유형: Functional
 - 우선순위: Must
-- 설명: orchestrator는 매트릭스 셀을 한 번에 하나씩 순차로 구동한다(병렬 금지). 결정적 근거는
-  **공유 SUT cwd에서 동시 fs_write 산출물 충돌**(실측: 크레딧은 per-prompt라 동시라도 값 오염
-  없음이 확인됐으나, 산출물 충돌은 여전 — design §7).
+- 설명: `execution` 설정으로 `sequential`(기본, 한 번에 하나) 또는 `parallel`(최대 max_parallel
+  동시)로 셀을 구동한다. 크레딧 per-prompt·stderr 프로세스별·run_id 링크는 동시라도 안전(실측);
+  유일한 병렬 위험(공유 SUT fs_write 충돌)은 REQ-026 격리로 제거.
+- 수용기준:
+  - Given execution=sequential, When 오케스트레이션하면, Then 동시 실행 수가 항상 1(직전 런 종료
+    후 다음 런 시작)이다.
+  - Given execution=parallel, max_parallel=K, When 오케스트레이션하면, Then 여러 런이 동시에
+    dispatch되고 동시 실행 수가 K를 넘지 않는다.
+- 검증 레벨: unit + E2E
 - 수용기준:
   - Given 여러 셀 매트릭스, When 오케스트레이션하면, Then invoker 호출이 겹치지 않고 순차로
     일어난다(직전 런 종료 후 다음 런 시작).
@@ -277,15 +283,17 @@
   - Given 첫 실런의 실측 크레딧, When 보정하면, Then 나머지 실행 전 갱신된 추정으로 재게이트된다.
 - 검증 레벨: 수동(실런) — 🔵 deferred(분모 제외)
 
-#### REQ-024 — 런 간 SUT를 클린 리셋하고 실패를 표기한다
+#### REQ-024 — 각 런을 클린·격리된 SUT에서 시작하고 준비 실패를 표기한다
 - 유형: Functional
 - 우선순위: Must
-- 설명: 각 런 시작 **전** SUT 작업트리를 클린 상태로 리셋(git repo면 checkout+clean). 리셋
-  실패 시 그 런을 시도하지 않고 failures[]에 사유 기록.
+- 설명: 각 런은 클린 SUT에서 시작한다. **sequential**: 공유 SUT를 런 전 클린 리셋(git repo면
+  checkout+clean). **parallel**: 런마다 격리 SUT 사본(git worktree 또는 디렉터리 복사)을 그 런의
+  cwd로. 준비(리셋/사본) 실패 시 그 런을 시도하지 않고 failures[]에 사유 기록.
 - 수용기준:
-  - Given 각 런 전, When 실행하면, Then SUT 리셋 훅이 그 런 프롬프트 구동 **전에** 호출된다.
-  - **(리셋 실패)** Given 리셋 훅이 실패, When 오케스트레이션하면, Then 그 셀은 시도되지 않고
-    failures[]에 사유와 함께 남으며 후속 런은 계속된다.
+  - Given sequential, 각 런 전, When 실행하면, Then SUT 리셋이 그 런 프롬프트 구동 **전에** 일어난다.
+  - Given parallel, When 각 런을 준비하면, Then 그 런의 cwd가 격리된 SUT 사본(공유 SUT와 다른 경로)이다.
+  - **(준비 실패)** Given 리셋/사본 준비가 실패, When 오케스트레이션하면, Then 그 셀은 시도되지
+    않고 failures[]에 사유와 함께 남으며 후속 런은 계속된다.
 - 검증 레벨: unit + E2E
 
 #### REQ-025 — 엔드포인트 슬라이스를 선택한다 (--n 기본 · 상위 N)
@@ -296,6 +304,18 @@
 - 수용기준:
   - Given --n 미지정, When 엔드포인트를 선택하면, Then `n1` 키의 상위 3 엔드포인트가 쓰인다.
   - Given `--n n8`, When 선택하면, Then `n8` 키의 상위 3 엔드포인트가 쓰인다.
+- 검증 레벨: unit + E2E
+
+#### REQ-026 — 병렬 모드는 런별 SUT를 격리해 충돌을 막는다
+- 유형: Functional
+- 우선순위: Must
+- 설명: execution=parallel에서 동시 실행되는 각 런은 **서로 다른 cwd**(격리 SUT 사본)에서 돌아
+  fs_write가 충돌하지 않고, 그 결과 SQLite에서 런별 project_key가 구별돼 링크가 오조인되지 않는다.
+- 수용기준:
+  - Given parallel로 동시 실행되는 2런, When 준비하면, Then 두 런의 cwd(및 그에 따른 project_key)가
+    서로 다르다.
+  - Given 각 런이 자기 cwd에 산출물을 씀, When 병렬 실행하면, Then 한 런의 output_chars가 다른 런의
+    산출물에 오염되지 않는다(각자 사본에서 집계).
 - 검증 레벨: unit + E2E
 
 ---
@@ -325,15 +345,16 @@
 | REQ-019 | 비용 확인 게이트(±50%) | `test_e2e_cost_gate_blocks_without_yes`, `test_e2e_dry_run_no_gate` | E2E | 🔴 planned |
 | REQ-020 | CLI 입력 정직 실패 | `test_e2e_missing_sut_exit2`, `test_e2e_corrupt_toml_exit2`, `test_e2e_missing_endpoints_exit2` | E2E | 🔴 planned |
 | REQ-021 | 콘솔 스크립트 kiro-run | `test_e2e_console_script_help` | E2E | 🔴 planned |
-| REQ-022 | 순차 실행 | `test_orchestrator_runs_sequentially` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-022 | 실행 모드(순차·병렬) | `test_orchestrator_sequential_one_at_a_time`, `test_orchestrator_parallel_caps_at_max` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
 | REQ-023 | (deferred) est 보정·재게이트 | 수동(§9 실런) | manual | 🔵 deferred |
-| REQ-024 | 런 간 SUT 리셋+실패 | `test_sut_reset_before_each_run`, `test_sut_reset_failure_recorded` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-024 | 클린·격리 SUT+준비 실패 | `test_sut_reset_before_each_run_sequential`, `test_parallel_run_isolated_cwd`, `test_sut_prep_failure_recorded` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
 | REQ-025 | 엔드포인트 슬라이스 선택 | `test_endpoint_slice_default_n1_top3`, `test_endpoint_slice_n8` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-026 | 병렬 격리(cwd/project_key) | `test_parallel_runs_distinct_cwd`, `test_parallel_output_chars_not_cross_contaminated` + `test_e2e_parallel_isolation` | unit+E2E | 🔴 planned |
 
-**Coverage: 0/24 green (0%) — target 100%**
+**Coverage: 0/25 green (0%) — target 100%**
 
-커버리지 대상(분모) = Must + 미연기 Should = **24건**.
-- Must (22): REQ-001~015, 017~020, 022, 024, 025
+커버리지 대상(분모) = Must + 미연기 Should = **25건**.
+- Must (23): REQ-001~015, 017~020, 022, 024, 025, 026
 - Should 미연기 (2): REQ-016, 021
 - 연기(🔵, 분모 제외): REQ-023(실 크레딧 소비 — §9 수동 검증)
 - Could/Won't: 없음
@@ -349,6 +370,7 @@
 | design E2E | REQ-IDs |
 |---|---|
 | E2E-1 파이프라인 관통 | REQ-004, 008, 013, 014, 017, 022, 024, 025 |
+| E2E-11 병렬 격리 | REQ-022(parallel), 024(사본), 026 |
 | E2E-2 크레딧 캡처 | REQ-005 |
 | E2E-3 크레딧 부재·손상 정직 | REQ-006 |
 | E2E-4 subagent 원장 형태·값 | REQ-015 |
