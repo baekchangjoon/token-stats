@@ -1,0 +1,306 @@
+# Kiro 실험 실행 러너 요구사항명세 (서브프로젝트 2)
+
+> 출처(design spec): `docs/superpowers/specs/2026-07-23-kiro-runner-design.md`
+> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트를 가짐
+> (대상 매트릭스 전부 green). **E2E는 전부 가짜 invoker + fixture SQLite로 크레딧 0에서
+> 검증** — 실 kiro-cli 실런(비용 게이트 뒤)은 완료 정의 이후의 별도 검증.
+
+## 0. 배경 요약
+
+`kiro-run` CLI가 실험 설정(TOML)에서 프롬프트를 합성해 실제 `kiro-cli`를 헤드리스로 구동하고,
+크레딧(헤드리스 stderr에서 캡처 — 실측 확정)·chars·대화 링크를 모아 서브프로젝트 1 분석기
+`kiro-stats`가 소비하는 `kiro_run_ledger.jsonl`을 생산한다. 실험: flat vs subagent_per_endpoint.
+`invoker` 이음새로 전 파이프라인을 크레딧 0으로 E2E 검증한다.
+
+---
+
+## 1. 요구사항 목록
+
+### 그룹 A — 실험 설정 & 프롬프트 합성
+
+#### REQ-001 — 실험 설정 TOML을 로드·검증한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: `load_experiment(path)`가 arms(name/topology/model/agent/effort)·model·sut_hint·
+  est_credits_per_run·timeout_s를 Experiment로 로드한다.
+- 수용기준:
+  - Given 유효한 experiment.toml, When 로드하면, Then arms·기본값이 정확히 파싱된다.
+  - Given 알 수 없는 topology / 빈 arms / 중복 arm name, When 로드하면,
+    Then `ExperimentError`(정직한 진단, 트레이스백 아님).
+- 검증 레벨: unit
+
+#### REQ-002 — 프롬프트에 계측 마커 프로토콜을 심는다
+- 유형: Functional
+- 우선순위: Must
+- 설명: `build_prompt`가 런 시작 `echo "LEGACY_RUN_ID <run_id>"` 한 줄과 단계 마커
+  (`LEGACY_STAGE_BEGIN <단계> <대상>`) 지시, 엔드포인트 표, 산출물 요구를 합성한다.
+- 수용기준:
+  - Given arm·endpoints·run_id, When `build_prompt`를 호출하면,
+    Then 결과 문자열에 그 run_id를 담은 `LEGACY_RUN_ID` echo 지시와 단계 마커 규약이 포함된다.
+- 검증 레벨: unit
+
+#### REQ-003 — 토폴로지별 지시를 분기한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: topology가 `flat`이면 "위임 금지, 직접 수행", `subagent_per_endpoint`이면 "엔드포인트당
+  use_subagent 위임" 지시를 프롬프트에 넣는다.
+- 수용기준:
+  - Given topology=flat, When 프롬프트를 합성하면, Then "위임 금지/직접 수행" 취지 문구가 있다.
+  - Given topology=subagent_per_endpoint, When 합성하면, Then "엔드포인트당 서브에이전트 위임"
+    문구가 있다.
+- 검증 레벨: unit
+
+### 그룹 B — kiro 구동 & 크레딧 캡처 & 암 순도
+
+#### REQ-004 — kiro-cli를 헤드리스로 구동하고 결과를 수집한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: `run_once(prompt, arm, cwd, *, invoker, timeout_s)`가 invoker로 실행하고
+  stdout/stderr/returncode/시작·종료 ms를 RunResult로 모은다.
+- 수용기준:
+  - Given 정상 invoker, When `run_once`, Then RunResult에 stdout·stderr·rc·ts_start_ms·
+    ts_end_ms가 채워지고 ts_end_ms ≥ ts_start_ms.
+- 검증 레벨: unit + E2E
+
+#### REQ-005 — 헤드리스 stderr에서 크레딧을 캡처한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: stderr의 ` ▸ Credits: <f> • Time: <n>s`를 ANSI 제거 후 정규식으로 파싱해 float으로.
+- 수용기준:
+  - Given stderr에 `▸ Credits: 0.04 • Time: 2s`(ANSI 포함), When 파싱하면, Then `credits==0.04`.
+- 검증 레벨: unit + E2E
+
+#### REQ-006 — 크레딧 부재를 정직하게 표기한다 (0으로 뭉개지 않음)
+- 유형: Functional
+- 우선순위: Must
+- 설명: stderr에 크레딧 라인이 없거나 파싱 실패면 `credits=None` + limit
+  `credit_capture_unavailable_headless`. 트레이스백 없음.
+- 수용기준:
+  - Given 크레딧 라인 없는 stderr, When 파싱하면, Then `credits is None`이고 그 사실이
+    warning/limit로 표기되며 예외가 새지 않는다.
+- 검증 레벨: unit + E2E
+
+#### REQ-007 — flat 암의 순도를 하드가드하고 위반을 표기한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: flat 암은 `--trust-tools`로 use_subagent를 배제하고, 사후 트랜스크립트/stdout에
+  Task/use_subagent tool_use가 있으면 `used_subagent=True` + notes `arm_purity_violation`.
+- 수용기준:
+  - Given flat 암 invoker 인자, When kiro-cli를 부르면, Then `--trust-tools` 인자가
+    use_subagent를 포함하지 않는다.
+  - Given flat 런 트랜스크립트에 use_subagent tool_use가 있음, When 검사하면,
+    Then `used_subagent==True`이고 notes에 `arm_purity_violation`이 남는다(조용히 넘기지 않음).
+- 검증 레벨: unit + E2E
+
+#### REQ-008 — 산출물 chars를 실측한다 (1차 비용신호)
+- 유형: Functional
+- 우선순위: Must
+- 설명: `output_chars`=에이전트 fs_write 산출물 바이트 합, `context_shared_chars`/
+  `context_variable_chars`=프롬프트 머리말/가변부 길이. 측정 불가는 null(0 아님).
+- 수용기준:
+  - Given fs_write 블록이 있는 런, When chars를 실측하면, Then output_chars가 그 산출물
+    바이트 합과 같다.
+- 검증 레벨: unit + E2E
+
+### 그룹 C — 대화 링크 (내용 매칭)
+
+#### REQ-009 — run_id 내용 매칭으로 대화를 링크한다 (타임스탬프만 신뢰하지 않음)
+- 유형: Functional
+- 우선순위: Must
+- 설명: `link_conversation(db, project_key, run_id)`가 SQLite value에 run_id 문자열을
+  **포함**하는 대화를 찾아 conversation_id를 반환한다.
+- 수용기준:
+  - Given 같은 cwd에 run_id가 다른 대화 2건, When 특정 run_id로 링크하면,
+    Then 그 run_id를 포함하는 대화의 conversation_id만 반환한다(오조인 없음).
+- 검증 레벨: unit + E2E
+
+#### REQ-010 — 대화 커밋 지연(flush lag)에 재시도한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: 매칭 대화가 없으면 최대 retries회 짧은 백오프로 재시도(subprocess 종료 후 쓰기 지연 대응).
+- 수용기준:
+  - Given 첫 조회엔 없다가 N번째에 나타나는 대화, When 링크하면, Then 재시도로 찾아 반환한다.
+- 검증 레벨: unit
+
+#### REQ-011 — 링크 실패·모호를 정직하게 표기한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: 재시도 후에도 없으면 `conversation_id=None` + warning. 다수 매칭이면 `ambiguous=True`
+  + warning(조용한 드롭 금지).
+- 수용기준:
+  - Given 매칭 대화 없음, When 링크하면, Then `conversation_id is None` + warning.
+  - Given run_id 포함 대화 2건, When 링크하면, Then `ambiguous==True` + warning.
+- 검증 레벨: unit + E2E
+
+#### REQ-012 — 시간 단위를 ms로 일관 처리한다
+- 유형: Non-functional
+- 우선순위: Must
+- 설명: SQLite created_at/updated_at은 ms. 러너의 ts_*·비교·원장 기록이 ms로 일관.
+- 수용기준:
+  - Given ms 타임스탬프 fixture, When 링크/원장 기록하면, Then 단위 변환 오류 없이 정확히 비교·기록된다.
+- 검증 레벨: unit + E2E
+
+### 그룹 D — 원장 기록 (서브프로젝트 1 계약)
+
+#### REQ-013 — 정본 원장 스키마를 생산한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: `rows_for`가 서브프로젝트 1 §4 정본 필드셋(schema_version:1 포함)을 그대로 생산한다.
+- 수용기준:
+  - Given RunResult+Link, When 행을 만들면, Then 필드명·타입이 서브프로젝트 1 정본과 일치하고
+    `schema_version==1`.
+- 검증 레벨: unit + E2E
+
+#### REQ-014 — 원장이 서브프로젝트 1 분석기에 그대로 소비된다 (파이프라인 관통)
+- 유형: Functional
+- 우선순위: Must
+- 설명: 러너가 생산한 원장 + fixture SQLite를 `kiro-stats`가 종료코드 0으로 분석하고 그 대화가
+  리포트에 나타난다.
+- 수용기준:
+  - Given 러너 원장 + fixture db, When `kiro-stats --db … --ledger … --endpoints …`을 실행하면,
+    Then 종료코드 0이고 리포트에 그 런의 대화/암이 나타난다.
+- 검증 레벨: E2E black-box
+
+#### REQ-015 — subagent 암 원장 형태와 값이 중복집계를 유발하지 않는다
+- 유형: Functional
+- 우선순위: Must
+- 설명: subagent_per_endpoint 암은 orchestrator + role=subagent 행(들)을 emit하되,
+  **role=subagent 행 credits=None**(총합은 orchestrator만), subagent 행 endpoints=위임받은
+  단일 EP.
+- 수용기준:
+  - Given subagent 암 런, When 행을 만들면, Then role=subagent 행의 credits는 모두 None이고,
+    orchestrator 행에만 크레딧 총합이 있으며, subagent 행 endpoints는 단일 EP다.
+- 검증 레벨: unit + E2E
+
+#### REQ-016 — 기본 원장 출력명이 스키마 충돌을 회피한다
+- 유형: Functional
+- 우선순위: Should
+- 설명: 기본 출력명 `kiro_run_ledger.jsonl`(기존 `run_ledger.jsonl`과 구분), `--out`으로 override,
+  실험 1회=원장 1개(overwrite).
+- 수용기준:
+  - Given `--out` 미지정, When 실행하면, Then `kiro_run_ledger.jsonl`에 기록된다.
+  - Given 기존 파일 존재, When 재실행하면, Then overwrite된다(append 아님).
+- 검증 레벨: unit + E2E
+
+### 그룹 E — 오케스트레이션 & CLI & 비용 게이트
+
+#### REQ-017 — 실험을 암×endpoint_set×rep로 오케스트레이션한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: `run_experiment`가 매트릭스 셀(arm, endpoint_set, rep)마다 프롬프트→구동→링크→행을 돌려
+  LedgerBundle(rows/warnings/failures)로 조립. 셀=엔드포인트셋 한 런(EP당 독립 런 아님).
+- 수용기준:
+  - Given 2암 × endpoint_set(3EP) × 1rep, When 오케스트레이션하면, Then 2개 런이 돌고
+    각 런 endpoint_count==3인 행이 생긴다.
+- 검증 레벨: unit + E2E
+
+#### REQ-018 — 실패 런을 조용히 누락하지 않는다
+- 유형: Functional
+- 우선순위: Must
+- 설명: kiro-cli 비0 종료/타임아웃 런은 failures[]+원장 notes에 사유 기록 후 후속 런 계속,
+  실패율을 요약에 보고.
+- 수용기준:
+  - Given 한 런의 invoker가 비0 종료, When 오케스트레이션하면, Then 그 런이 failures[]에
+    사유와 함께 남고 나머지 런은 계속되며 요약에 실패가 보고된다.
+- 검증 레벨: unit + E2E
+
+#### REQ-019 — 실 실행 전 비용 확인 게이트를 강제한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: 실 invoker 실런은 `예상 크레딧 = 런수 × est_credits_per_run → [lo,hi]`와 런수·암을
+  stderr에 출력하고 `--yes` 없이는 실행 거부(종료코드 3, kiro-cli 미호출). `--dry-run`은
+  가짜 invoker(크레딧 0)로 게이트 없이 통과.
+- 수용기준:
+  - Given `--yes` 없이 실 invoker 경로 요청, When 실행하면, Then 예상 크레딧이 출력되고
+    종료코드 3이며 실제 kiro-cli가 호출되지 않는다.
+  - Given `--dry-run`, When 실행하면, Then 게이트 없이 가짜 invoker로 파이프라인이 돈다.
+- 검증 레벨: E2E black-box
+
+#### REQ-020 — CLI 입력 부재·손상을 정직하게 종료한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: --sut/--db/experiment.toml 경로 부재·설정 손상 → 종료코드 2 + 진단(트레이스백 아님).
+- 수용기준:
+  - Given 존재하지 않는 --sut 또는 --db 경로, When 실행하면, Then 종료코드 2 + stderr 진단.
+  - Given 손상 experiment.toml, When 실행하면, Then 종료코드 2 + 진단.
+- 검증 레벨: E2E black-box
+
+#### REQ-021 — 콘솔 스크립트 `kiro-run`으로 설치·실행된다
+- 유형: Functional
+- 우선순위: Should
+- 설명: pyproject [project.scripts]에 `kiro-run = "tokenstats.cli_kiro_run:main"` 등록.
+- 수용기준:
+  - Given 패키지 설치, When `kiro-run --help`, Then 종료코드 0으로 사용법이 출력된다.
+- 검증 레벨: E2E black-box
+
+#### REQ-022 — 런을 순차 실행하고 런 간 SUT를 클린 리셋한다 (동시성 귀속 안전)
+- 유형: Functional
+- 우선순위: Must
+- 설명: orchestrator는 매트릭스 셀을 한 번에 하나씩 순차로 구동한다(병렬 금지 — 공유 cwd
+  fs_write 충돌·SQLite 경합·크레딧 델타 간섭 회피). 각 런 시작 전 SUT를 클린 상태로 리셋한다.
+- 수용기준:
+  - Given 여러 셀 매트릭스, When 오케스트레이션하면, Then invoker 호출이 겹치지 않고 순차로
+    일어난다(직전 런 종료 후 다음 런 시작).
+  - Given 각 런 전, When 실행하면, Then SUT 리셋 훅이 그 런 프롬프트 구동 **전에** 호출된다.
+- 검증 레벨: unit + E2E
+
+---
+
+## 2. 추적 매트릭스
+
+| REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
+|---|---|---|---|---|
+| REQ-001 | 실험 설정 로드·검증 | `test_load_experiment_ok`, `test_load_experiment_invalid_raises` | unit | 🔴 planned |
+| REQ-002 | 프롬프트 마커 프로토콜 | `test_build_prompt_has_run_id_and_stage_markers` | unit | 🔴 planned |
+| REQ-003 | 토폴로지 분기 | `test_build_prompt_flat_no_delegation`, `test_build_prompt_subagent_delegates` | unit | 🔴 planned |
+| REQ-004 | kiro 헤드리스 구동 수집 | `test_run_once_collects_result` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-005 | 크레딧 캡처 | `test_parse_credits_from_stderr` + `test_e2e_credits_captured` | unit+E2E | 🔴 planned |
+| REQ-006 | 크레딧 부재 정직 | `test_parse_credits_absent_none` + `test_e2e_credits_absent_limit` | unit+E2E | 🔴 planned |
+| REQ-007 | flat 암 순도 하드가드 | `test_flat_trust_tools_excludes_subagent`, `test_arm_purity_violation_flagged` + `test_e2e_arm_purity` | unit+E2E | 🔴 planned |
+| REQ-008 | 산출물 chars 실측 | `test_output_chars_sums_writes` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-009 | run_id 내용 매칭 링크 | `test_link_by_run_id_content_not_timestamp` + `test_e2e_link_content_match` | unit+E2E | 🔴 planned |
+| REQ-010 | flush lag 재시도 | `test_link_retries_until_present` | unit | 🔴 planned |
+| REQ-011 | 링크 실패·모호 정직 | `test_link_missing_none_warns`, `test_link_ambiguous_warns` + `test_e2e_link_missing` | unit+E2E | 🔴 planned |
+| REQ-012 | 시간 단위 ms 일관 | `test_timestamps_are_ms` + `test_e2e_epoch_ms` | unit+E2E | 🔴 planned |
+| REQ-013 | 정본 원장 스키마 | `test_rows_for_canonical_schema` + `test_e2e_ledger_schema` | unit+E2E | 🔴 planned |
+| REQ-014 | 분석기 파이프라인 관통 | `test_e2e_pipeline_flat` | E2E | 🔴 planned |
+| REQ-015 | subagent 중복집계 방지 | `test_subagent_rows_credits_null`, `test_subagent_row_single_endpoint` + `test_e2e_subagent_ledger` | unit+E2E | 🔴 planned |
+| REQ-016 | 원장 출력명·overwrite | `test_default_ledger_filename`, `test_ledger_overwrites` | unit | 🔴 planned |
+| REQ-017 | 오케스트레이션 매트릭스 | `test_run_experiment_matrix` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+| REQ-018 | 실패 런 비은폐 | `test_failed_run_recorded_continues` + `test_e2e_failure_reported` | unit+E2E | 🔴 planned |
+| REQ-019 | 비용 확인 게이트 | `test_e2e_cost_gate_blocks_without_yes`, `test_e2e_dry_run_no_gate` | E2E | 🔴 planned |
+| REQ-020 | CLI 입력 정직 실패 | `test_e2e_missing_sut_exit2`, `test_e2e_corrupt_toml_exit2` | E2E | 🔴 planned |
+| REQ-021 | 콘솔 스크립트 kiro-run | `test_e2e_console_script_help` | E2E | 🔴 planned |
+| REQ-022 | 순차 실행 + SUT 리셋 | `test_orchestrator_runs_sequentially`, `test_sut_reset_before_each_run` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
+
+**Coverage: 0/22 green (0%) — target 100%**
+
+커버리지 대상(분모) = Must + 미연기 Should = **22건 전부**.
+- Must (20): REQ-001~015, 017~020, 022
+- Should 미연기 (2): REQ-016, 021
+- Could/Won't: 없음. 현재 연기(🔵): 없음
+
+> 실 kiro-cli 실런(§9 design)은 완료 정의 **이후**의 별도 검증이라 이 매트릭스(크레딧 0
+> 자동화 E2E)의 분모에 넣지 않는다. use_subagent 헤드리스 동작은 구현 첫 task의 프로브가
+> 확정하며, 미지원이면 §10 역전파로 REQ-003/007/015를 조정한다.
+
+---
+
+## 3. 요구사항 ↔ E2E(§8 design) 매핑
+
+| design E2E | REQ-IDs |
+|---|---|
+| E2E-1 파이프라인 관통 | REQ-004, 008, 013, 014, 017 |
+| E2E-2 크레딧 캡처 | REQ-005 |
+| E2E-3 크레딧 부재 정직 | REQ-006 |
+| E2E-4 subagent 원장 형태·값 | REQ-015 |
+| E2E-5 링크 내용매칭·실패 정직 | REQ-009, 011 |
+| E2E-6 암 순도 | REQ-007 |
+| E2E-7 비용 게이트 | REQ-019 |
+| E2E-8 원장 스키마 계약 | REQ-013, 016 |
+| E2E-9 epoch 단위 | REQ-012 |
+
+## 4. 범위 확장 역전파
+
+구현 중(특히 첫 프로브가 use_subagent 미지원·크레딧 형식 변화를 밝히면) STOP → REQ 추가/조정
+→ design spec 갱신 → E2E 조정 → plan task 확장 → 재개. 갱신부만 design 리뷰 재실행.
