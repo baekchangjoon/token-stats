@@ -36,6 +36,18 @@ def test_link_ambiguous_warns(tmp_path):
     r = link_conversation(db, "/sut", "flat-0-r0")
     assert r.ambiguous is True and r.warning
 
+def test_link_run_id_underscore_is_literal_not_wildcard(tmp_path):
+    # run_id의 '_'는 SQL LIKE에서 단일문자 와일드카드가 아니라 리터럴이어야 한다.
+    # "subXagent-0-r0"(X는 임의의 문자)는 "sub_agent-0-r0"과 다른 문자열이므로
+    # 매칭돼선 안 되고, 리터럴로 일치하는 대화 하나만 반환돼야 한다.
+    db = _db(tmp_path, [
+        ("/sut", "literal", json.dumps({"x": "LEGACY_RUN_ID sub_agent-0-r0"}), 1000),
+        ("/sut", "wildcard-lookalike",
+         json.dumps({"x": "LEGACY_RUN_ID subXagent-0-r0"}), 2000)])
+    r = link_conversation(db, "/sut", "sub_agent-0-r0")
+    assert r.conversation_id == "literal"
+    assert r.ambiguous is False
+
 def test_link_retries_until_present(tmp_path):
     db = _db(tmp_path, [])
     calls = {"n": 0}

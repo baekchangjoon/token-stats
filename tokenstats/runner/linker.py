@@ -28,14 +28,19 @@ def link_conversation(db_path, project_key, run_id, *, retries=5, backoff_s=0.5,
 def _find(db_path, project_key, run_id):
     # kiro-cli는 cwd를 realpath로 정규화해 key로 저장한다(Task 1 프로브 실측:
     # /var/... → /private/var/...). project_key도 realpath로 맞춰야 매칭된다.
+    #
+    # run_id는 f"{arm.name}-{cell_index}-r{rep}" 형태이고 arm 이름은 snake_case라
+    # '_'를 포함할 수 있다. SQL LIKE에서 '_'는 단일문자 와일드카드이므로
+    # `LIKE '%run_id%'`로 매칭하면 '_' 자리에 임의의 한 글자가 와도 매칭되는
+    # 오탐(false positive)이 생긴다. 이를 막기 위해 key로만 필터링해 전량 조회한
+    # 뒤 Python `in` 리터럴 부분 문자열 검사로 필터링한다(와일드카드 해석 없음).
     import os
     key = os.path.realpath(project_key)
     con = sqlite3.connect(str(db_path))
     try:
         rows = con.execute(
-            "SELECT conversation_id FROM conversations_v2 "
-            "WHERE key=? AND value LIKE ? ORDER BY updated_at ASC",
-            (key, f"%{run_id}%")).fetchall()
+            "SELECT conversation_id, value FROM conversations_v2 "
+            "WHERE key=? ORDER BY updated_at ASC", (key,)).fetchall()
     finally:
         con.close()
-    return [r[0] for r in rows]
+    return [cid for cid, value in rows if run_id in (value or "")]
