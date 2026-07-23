@@ -9,6 +9,7 @@ import re
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from tokenstats.core import domain
 from tokenstats.core.profile import Profile
 from tokenstats.core.transcript import load_sequence
 
@@ -46,7 +47,21 @@ def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
     seq = load_entries(runs, run_id)
     if seq is None:
         return None
-    schema, marker_re = profile.stage_schema, profile.marker_re
+    return parse_sequence(seq, ep_keys, profile)
+
+
+def parse_sequence(seq, ep_keys, profile: Profile | None = None):
+    """캐논 시퀀스(load_sequence 형태)를 턴 목록으로. 파일 IO와 무관 —
+    다른 소스(예: Kiro SQLite)가 같은 형태의 seq를 만들면 이 로직을 그대로 재사용한다.
+
+    profile 생략 시 도메인 기본값(현행 legacy-exp 상수 = 마커/단계/분류/단가)을 쓴다 —
+    프로파일이 없는 소비자(Kiro 등)용. parse_run은 자신의 profile을 넘긴다."""
+    if profile is None:
+        schema, marker_re = domain.DEFAULT_STAGE_SCHEMA, domain.DEFAULT_MARKER_RE
+        classify_stage, pricing = domain.DEFAULT_STAGE_CLASSIFY, domain.DEFAULT_PRICING
+    else:
+        schema, marker_re = profile.stage_schema, profile.marker_re
+        classify_stage, pricing = profile.classify_stage, profile.pricing
     stage_ids, norm_stage = set(schema.ids), schema.norm
     turns, stage, target, n_markers = [], "초기(마커 이전)", "GLOBAL", 0
     for e in seq:
@@ -74,7 +89,7 @@ def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
             elif b.get("name") in ("Write", "Edit"):
                 p = inp.get("file_path", "")
                 sz = len(inp.get("content") or inp.get("new_string") or "")
-                writes.append((profile.classify_stage.classify(p), sz, p))
+                writes.append((classify_stage.classify(p), sz, p))
         if literal_marker:
             stage, target = literal_marker
         # write 슬러그로 target 교차 보정 (저작 턴의 EP 귀속 정밀화)
@@ -85,7 +100,7 @@ def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
                 if m:
                     t_target = m
                     break
-        model = profile.pricing.resolve(e["model"])
-        turns.append((stage, t_target, profile.pricing.msg_cost(e["usage"], model),
+        model = pricing.resolve(e["model"])
+        turns.append((stage, t_target, pricing.msg_cost(e["usage"], model),
                       e["usage"].get("output_tokens", 0), writes))
     return turns if n_markers >= 3 else None

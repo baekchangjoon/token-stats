@@ -11,6 +11,9 @@
 - `stage-stats` — 단계별(prestep, step0~5) 토큰·비용 + 마커-증거 대사(조용한 생략 탐지)
 - `token-stats` — 다중 뷰(단계별 / 산출물 유형별 / 엔드포인트별·코드크기 대비 / 외부연동 유무별)
 - `tokenstats-narrate` — (옵셔널) 위 산출물의 JSON을 LLM에 물려 해설 산문 생성
+- `kiro-stats` — AWS Kiro CLI(구 Amazon Q Developer CLI)의 **SQLite 대화**를 대상으로 한
+  단계/암/산출물 분석. 과금모드(plan_credit/bedrock_token)를 자동 인지하고, 토큰이 없는
+  plan 모드에서는 $·토큰 열을 렌더하지 않는다(정직 게이트). 아래 별도 절 참고.
 
 두 CLI는 수치·표만 낸다. 해석 산문은 별도 층(`tokenstats-narrate`)이나 `docs/reports/`가
 담당한다 — 이유는 CLAUDE.md 참고.
@@ -42,8 +45,8 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
 `uv`가 없으면 `python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"`로 대체할 수
-있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate` 세
-콘솔 스크립트가 생긴다.
+있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate`,
+`tokenstats-ledger`, `kiro-stats` 다섯 콘솔 스크립트가 생긴다.
 
 ## 첫 실행
 
@@ -105,9 +108,42 @@ legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pric
 번들링) 수행인지, 어느 셀을 측정하려다 실패했는지처럼 데이터만으로는 알 수 없는
 판정은 보류하고, 그 사실을 리포트 상단에 명시한다.
 
+## Kiro CLI 데이터 분석 (kiro-stats)
+
+`stage-stats`/`token-stats`가 Claude Code의 JSONL 트랜스크립트를 읽는 데 반해,
+`kiro-stats`는 **AWS Kiro CLI가 대화를 저장하는 SQLite DB**(`conversations_v2` 테이블)를
+읽어 같은 단계/암/산출물 분석을 낸다. 실험 원장(`run_ledger.jsonl`)을 대화의
+`conversation_id`로 조인해 arm·role·stage·EP·크레딧을 집계한다.
+
+```bash
+.venv/bin/kiro-stats \
+  --db "~/Library/Application Support/kiro-cli/data.sqlite3" \
+  --ledger /path/to/run_ledger.jsonl \
+  --out results/kiro-stats.md --json results/kiro-stats.json \
+  --endpoints /path/to/endpoints.json
+```
+
+**과금모드 자동 인지 (핵심).** Kiro는 두 방식으로 과금될 수 있고, `kiro-stats`는 이를
+대화의 `model_info`에서 자동 판정한다:
+
+- `plan_credit` — Kiro 자체 구독 플랜(`rate_unit=="Credit"`). **SQLite에 토큰을 저장하지
+  않는다**(실측: 전부 null). 따라서 리포트·JSON에 `cost_usd`·토큰 열이 **나타나지 않는다**
+  — null을 0으로 뭉개 `$0.00`을 "측정값"처럼 보이게 하지 않는다(정직 게이트). 단계·산출물
+  **구조**만 렌더된다.
+- `bedrock_token` — 사용자 자신의 AWS Bedrock 경유. 토큰이 저장되므로 per-turn USD를
+  계산해 단계별로 분해한다(리전 서차지 미반영 근사 — limits에 명시).
+- `unknown` — 판정 불가. 비용 계산을 생략하고 사유를 남긴다.
+- `mixed` — 한 원장에 plan·bedrock 대화가 섞이면 CLI가 이 상태를 부여해 USD/토큰 렌더를
+  끄고 `mixed_billing_modes` 경고를 남긴다(신뢰할 수 없는 비용 억제).
+
+`--endpoints`를 생략하면 EP 교차보정이 비활성화되며, 그 사실을 `ep_cross_correction_disabled`
+limit으로 리포트에 **명시**한다(조용히 끄지 않는다). 손상된 `--db`/`--endpoints`나 존재하지
+않는 입력 경로, 전체 conversation_id 불일치는 raw 트레이스백 대신 종료코드 2 + 진단으로
+끝낸다. 계약·과금모드 상세는 `docs/superpowers/specs/2026-07-21-kiro-analyzer-design.md` 참고.
+
 ## 종료코드
 
-`stage-stats` / `token-stats` 공통:
+`stage-stats` / `token-stats` / `kiro-stats` 공통:
 
 | 코드 | 뜻 |
 |---|---|

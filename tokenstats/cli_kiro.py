@@ -1,0 +1,132 @@
+"""kiro-stats — Kiro CLI 대화 + run_ledger 분석.
+
+원장(run_ledger.jsonl)과 Kiro SQLite(conversations_v2)를 conversation_id로
+조인하고, 물리 대화를 conversation_id로 dedup(중첩 서브에이전트 이중 계수 방지)한
+뒤 각 대화의 과금모드를 판정해 원장뷰·마커뷰 두 분석기를 돌려 리포트 md와
+stats.json을 낸다. 과금모드가 이질(mixed)이면 신뢰 불가한 USD를 렌더하지 않고
+mixed_billing_modes로 공시한다. `--endpoints` 없이도 동작하되(REQ-012) 그
+사실을 limits에 명시적으로 남긴다 — 조용한 생략 금지.
+"""
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from tokenstats.core.ledger import load_ledger
+from tokenstats.core import kiro
+from tokenstats.kiro import ledger_join, ledger_view, marker_view, report, stats_json
+
+
+def _parse(argv):
+    ap = argparse.ArgumentParser(prog="kiro-stats",
+                                 description="Kiro CLI 대화+원장 단계/과금/산출물 분석")
+    ap.add_argument("--db", required=True, type=Path, help="Kiro SQLite (conversations_v2)")
+    ap.add_argument("--ledger", required=True, type=Path, help="run_ledger.jsonl")
+    ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
+    ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
+    ap.add_argument("--endpoints", type=Path, default=None,
+                    help="endpoints.json (생략 시 EP 교차보정 비활성 — limits에 표기)")
+    return ap.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = _parse(argv if argv is not None else sys.argv[1:])
+    # REQ-015: 입력 경로 부재 → exit 2 + 어느 경로가 왜 실패했는지.
+    for label, p in (("--db", args.db), ("--ledger", args.ledger)):
+        if not p.exists():
+            print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
+            return 2
+    # REQ-015: --endpoints는 생략(None)이면 REQ-012 한계 표기로 진행하지만, 값이
+    # 주어졌는데 그 경로가 없으면 조용히 무시하지 않고 exit 2(--db/--ledger와 동일 취급).
+    if args.endpoints is not None and not args.endpoints.exists():
+        print(f"--endpoints 경로가 없습니다: {args.endpoints}", file=sys.stderr)
+        return 2
+    try:
+        rows = load_ledger(args.ledger)
+        units, warnings = ledger_join.join(rows, args.db)
+    except ledger_join.JoinError as e:
+        print(f"조인 실패: {e}", file=sys.stderr)
+        return 2
+    except json.JSONDecodeError as e:
+        print(f"--ledger JSONL 파싱 실패: {args.ledger} ({e})", file=sys.stderr)
+        return 2
+    except sqlite3.Error as e:
+        print(f"--db SQLite 손상/형식 아님: {args.db} ({e})", file=sys.stderr)
+        return 2
+
+    # REQ-015(전체 불일치): 조인된 대화가 0건이면 분석할 것이 없다 — exit 2.
+    # (부분 불일치는 join()이 이미 warnings에 남기고 나머지로 계속한다.)
+    if not any(u["conversation"] for u in units):
+        print("조인된 대화 0건: 모든 conversation_id가 SQLite에 없습니다", file=sys.stderr)
+        return 2
+
+    # C1: marker_view는 물리 트랜스크립트를 분석하므로 각 대화를 한 번만 봐야 한다.
+    # 중첩 서브에이전트(role=subagent)가 오케스트레이터와 conversation_id를 공유하면
+    # join이 같은 물리 대화를 두 유닛(오케스트레이터·서브에이전트)에 붙인다. 그대로
+    # marker에 넘기면 같은 트랜스크립트를 두 번 재파싱해 n_runs·산출물 count/chars가
+    # 2배가 되므로, join이 보관한 conversation_id로 물리 대화를 dedup한다.
+    # (ledger_view는 units를 그대로 받아 두 원장 행을 유지 — per-role count는 올바르다.)
+    seen_cids = set()
+    convs = []
+    for u in units:
+        conv = u["conversation"]
+        if conv is None:
+            continue
+        cid = u.get("conversation_id")
+        if cid in seen_cids:
+            continue
+        seen_cids.add(cid)
+        convs.append(conv)
+
+    # I1: 조인된 각 물리 대화의 과금모드를 개별 판정한다. 전체 불일치 게이트(위)를
+    # 통과했으므로 convs는 비어 있지 않다 — 대표 대화 하나로 전역 적용하던 방식은
+    # 원장이 plan+bedrock을 혼합하면 (a) plan 대화에 거짓 $0을 접거나 (b) bedrock
+    # 비용을 경고 없이 누락한다. 모드가 이질(mixed)이면 신뢰 불가한 USD/토큰 렌더를
+    # 강제로 끄고(정직 게이트) mixed_billing_modes 한계+경고로 공시한다.
+    per_conv_billing = [kiro.detect_billing(c) for c in convs]
+    modes = sorted({b["mode"] for b in per_conv_billing})
+    if len(modes) > 1:
+        billing = {"mode": "mixed", "modes": modes, "inferred": True,
+                   "cost_basis": "mixed"}
+    else:
+        billing = per_conv_billing[0]
+
+    ep_keys = []
+    if args.endpoints is not None:
+        try:
+            ep_data = json.loads(args.endpoints.read_text())
+        except json.JSONDecodeError as e:
+            print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+            return 2
+        ep_keys = [f"{e['method']} {e['path']}" for e in ep_data.get("n8", [])]
+
+    lv = ledger_view.build(units, billing)
+    mv = marker_view.build(convs, billing, ep_keys)
+
+    limits = report.collect_limits(billing)
+    if len(modes) > 1:
+        # 혼합 과금 — cost_policy(mixed)가 render_usd=False라 USD/토큰은 이미 억제된다.
+        limits.append({"code": "mixed_billing_modes",
+                       "message": f"혼합 과금모드 {modes} — USD/토큰 렌더 억제(정직 게이트)"})
+        warnings.append(f"혼합 과금모드 감지: {modes} — 신뢰 불가한 USD를 렌더하지 않음")
+    if args.endpoints is None:
+        # REQ-012: --endpoints 미제공 시 EP 교차보정이 비활성임을 조용히 생략하지 않는다.
+        limits.append({"code": "ep_cross_correction_disabled",
+                       "message": "--endpoints 미제공 — EP 교차보정 비활성"})
+
+    stats = stats_json.build(dataset={"db": str(args.db), "ledger": str(args.ledger)},
+                             billing=billing, ledger_v=lv, marker_v=mv,
+                             warnings=warnings, limits=limits)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(report.build(stats))
+    print(f"written: {args.out}")
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(stats, ensure_ascii=False, indent=2))
+        print(f"written: {args.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
