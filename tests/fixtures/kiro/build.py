@@ -210,9 +210,9 @@ def ledger_row(**kw):
         "endpoint_count": kw.get("endpoint_count", 0),
         "ts_start_epoch": kw.get("ts_start_epoch"),
         "ts_end_epoch": kw.get("ts_end_epoch"),
-        "context_shared_chars": kw.get("context_shared_chars", 0),
-        "context_variable_chars": kw.get("context_variable_chars", 0),
-        "output_chars": kw.get("output_chars", 0),
+        "context_shared_chars": kw.get("context_shared_chars"),
+        "context_variable_chars": kw.get("context_variable_chars"),
+        "output_chars": kw.get("output_chars"),
         "credits_reported": kw.get("credits_reported"),   # Layer B — 에이전트는 못 봄
         "input_tokens": None, "output_tokens": None,       # Layer B — 원장은 토큰 안 줌
         "cache_read_tokens": None, "cache_write_tokens": None,

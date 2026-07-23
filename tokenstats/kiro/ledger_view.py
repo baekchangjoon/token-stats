@@ -41,10 +41,12 @@ def build(units, billing) -> dict:
         # 엔드포인트: 집합으로 수집
         for ep in u.get("endpoints") or []:
             a["endpoints"].add(ep)
-        # 문자수: 합산
-        a["shared_chars"] += u.get("context_shared_chars", 0)
-        a["variable_chars"] += u.get("context_variable_chars", 0)
-        a["output_chars"] += u.get("output_chars", 0)
+        # 문자수: 합산. 러너의 정직 게이트(REQ-008)상 이 필드들은 키는 항상 있되
+        # 값이 None일 수 있다(subagent 행, 링크 실패 행, 측정 불가) — `or 0`으로
+        # None-safe하게 가드한다(크레딧 합산과 동일 패턴, 위 참고).
+        a["shared_chars"] += u.get("context_shared_chars") or 0
+        a["variable_chars"] += u.get("context_variable_chars") or 0
+        a["output_chars"] += u.get("output_chars") or 0
 
     out = {}
     for arm, d in by_arm.items():

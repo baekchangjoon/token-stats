@@ -109,6 +109,67 @@ def test_e2e_pipeline_flat_consumed_by_analyzer(tmp_path):
 
 
 # ══════════════════════════════════════════════════════════════════════════
+# C1 회귀 — 러너의 정직한 output_chars=None을 서브프로젝트 1 분석기가 크래시 없이
+# 소비한다(리뷰 Critical). subagent 행·링크 실패 행은 output_chars가 키는 있되 값이
+# None(honesty gate) — 분석기 ledger_view.build가 `+= None`으로 TypeError를 내면 안 된다.
+# ══════════════════════════════════════════════════════════════════════════
+
+def test_e2e_subagent_ledger_consumed_by_analyzer(tmp_path):
+    # subagent_per_endpoint 암 → subagent 행은 output_chars=None(ledger_writer, 중복집계 방지).
+    # 이 원장을 kiro-stats(서브프로젝트 1)가 그대로 소비할 수 있어야 한다(수정 전엔 exit!=0).
+    db = tmp_path / "data.sqlite3"; make_fixture_db(db)
+    exp = Experiment("exp", [Arm("sub", "subagent_per_endpoint")], execution="sequential")
+    sut = tmp_path / "sut"; sut.mkdir()
+    bundle = run_experiment(exp, ["GET /e0", "GET /e1"], str(db), str(sut),
+                            str(tmp_path / "work"), invoker=fake_invoker(db))
+    subs = [r for r in bundle["rows"] if r["role"] == "subagent"]
+    assert subs and all(s["output_chars"] is None for s in subs)   # C1 재현 전제조건
+    ledger = tmp_path / "kiro_run_ledger.jsonl"; write_ledger(bundle["rows"], ledger)
+    ep = tmp_path / "e.json"; ep.write_text(json.dumps({"n8": [{"method": "GET", "path": "/e0"}]}))
+    out = tmp_path / "r.md"
+    p = subprocess.run([sys.executable, "-m", "tokenstats.cli_kiro",
+                        "--db", str(db), "--ledger", str(ledger), "--out", str(out),
+                        "--endpoints", str(ep)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr   # 수정 전: TypeError로 non-zero
+    assert out.exists()
+
+
+def test_e2e_flat_partial_link_failure_consumed_by_analyzer(tmp_path):
+    # flat 암 2회 실행 — rep0은 정상 링크, rep1은 fixture DB에 전혀 쓰지 않아 링크 실패
+    # (REQ-011: conversation_id=None) → output_chars_from_conversation도 None을 반환.
+    # None 행과 실측 int 행이 같은 arm에 혼재하는 조건을 재현한다.
+    db = tmp_path / "data.sqlite3"; make_fixture_db(db)
+    exp = Experiment("exp", [Arm("flat", "flat")], execution="sequential")
+    sut = tmp_path / "sut"; sut.mkdir()
+    linked_invoker = fake_invoker(db)
+
+    def invoker(cmd, cwd, timeout_s):
+        run_id = re.search(r"LEGACY_RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
+        if run_id.endswith("r0"):
+            return linked_invoker(cmd, cwd, timeout_s)
+        # r1: 대화를 fixture SQLite에 write하지 않음 → 링크 실패
+        return InvokerResult(f"LEGACY_RUN_ID {run_id}\n", " ▸ Credits: 0.05 • Time: 1s",
+                             0, False)
+
+    bundle = run_experiment(exp, ["GET /e0"], str(db), str(sut), str(tmp_path / "work"),
+                            invoker=invoker, reps=2, linker=_fast_linker())
+    rows = bundle["rows"]
+    linked = [r for r in rows if r["conversation_id"] is not None]
+    unlinked = [r for r in rows if r["conversation_id"] is None]
+    assert len(linked) == 1 and len(unlinked) == 1
+    assert unlinked[0]["output_chars"] is None       # C1 재현 전제조건
+    assert linked[0]["output_chars"] is not None
+    ledger = tmp_path / "kiro_run_ledger.jsonl"; write_ledger(rows, ledger)
+    ep = tmp_path / "e.json"; ep.write_text(json.dumps({"n8": [{"method": "GET", "path": "/e0"}]}))
+    out = tmp_path / "r.md"
+    p = subprocess.run([sys.executable, "-m", "tokenstats.cli_kiro",
+                        "--db", str(db), "--ledger", str(ledger), "--out", str(out),
+                        "--endpoints", str(ep)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr   # 수정 전: TypeError로 non-zero
+    assert out.exists()
+
+
+# ══════════════════════════════════════════════════════════════════════════
 # E2E-2 — 크레딧 캡처 (REQ-005)
 # ══════════════════════════════════════════════════════════════════════════
 
