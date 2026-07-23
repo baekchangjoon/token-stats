@@ -1,6 +1,7 @@
 """SUT 작업트리 리셋(sequential) / 격리 사본(parallel) / 정리. git worktree 우선, 아니면 복사."""
 import shutil
 import subprocess
+import warnings
 from pathlib import Path
 
 _PREFIX = "kiro_run_iso_"
@@ -19,13 +20,18 @@ def _is_git(sut_dir) -> bool:
 
 
 def reset_sut(sut_dir, *, run=_run) -> None:
-    """sequential: 공유 SUT를 클린 상태로. git repo면 checkout+clean, 아니면 no-op(경고)."""
+    """sequential: 공유 SUT를 클린 상태로. git repo면 checkout+clean, 아니면 no-op(warnings로 경고)."""
     if _is_git(sut_dir):
         try:
             run(["git", "-C", str(sut_dir), "checkout", "--", "."])
             run(["git", "-C", str(sut_dir), "clean", "-fdq"])
         except subprocess.CalledProcessError as e:
             raise SutError(f"SUT 리셋 실패: {sut_dir} ({e})") from e
+    else:
+        warnings.warn(
+            f"reset_sut: {sut_dir} is not a git repo; cannot clean between runs",
+            stacklevel=2,
+        )
 
 
 def isolate_sut(sut_dir, run_id, work_root, *, run=_run) -> str:
@@ -35,6 +41,10 @@ def isolate_sut(sut_dir, run_id, work_root, *, run=_run) -> str:
         teardown_sut(dest, sut_dir, run=run)
     try:
         if _is_git(sut_dir):
+            # 이전 teardown이 rmtree 폴백으로 끝났으면 디스크는 지워졌어도 git의 worktree
+            # registry에는 여전히 "missing but registered"로 남아, 같은 경로 재사용 시
+            # `worktree add`가 실패한다 — add 직전에 prune으로 stale entry를 걷어낸다.
+            run(["git", "-C", str(sut_dir), "worktree", "prune"])
             run(["git", "-C", str(sut_dir), "worktree", "add", "--detach", str(dest), "HEAD"])
         else:
             shutil.copytree(sut_dir, dest)
