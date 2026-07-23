@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
 from tokenstats.core.endpoints import load_endpoints
-from tokenstats.core.profile import Cell, Profile, ProfileNotFound, builtin_names, load_profile
+from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
 from tokenstats.stage.render import build_report, limits_text
 
 _AUTODETECT_NOTE = (
@@ -48,8 +48,10 @@ def _parse_args(argv):
         prog="stage-stats",
         description="명시적 단계 구분자(LEGACY_STAGE_BEGIN) 기반 단계별 토큰 통계 + 마커-증거 대사")
     ap.add_argument("--runs", required=True, type=Path, help="run 디렉터리들의 부모")
-    ap.add_argument("--endpoints", required=True, type=Path, help="endpoints.json")
-    ap.add_argument("--sut", required=True, type=Path, help="SUT 소스 루트 (method_sizes용)")
+    ap.add_argument("--endpoints", type=Path, default=None,
+                    help="endpoints.json — 생략 시 EP 교차보정·C′ 뷰가 사유와 함께 생략")
+    ap.add_argument("--sut", type=Path, default=None,
+                    help="SUT 소스 루트 (method_sizes용) — 생략 시 C′ 뷰가 사유와 함께 생략")
     ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
     ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--profile", default=None,
@@ -64,17 +66,18 @@ def main(argv=None) -> int:
     # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--runs", args.runs), ("--endpoints", args.endpoints),
                      ("--sut", args.sut)):
-        if not p.exists():
+        if p is not None and not p.exists():
             print(f"{label} 경로가 없습니다: {p}", file=sys.stderr)
             return 2
     if not args.runs.is_dir():
         print(f"--runs 경로가 디렉터리가 아닙니다: {args.runs}", file=sys.stderr)
         return 2
-    try:
-        load_endpoints(args.endpoints)
-    except json.JSONDecodeError as e:
-        print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
-        return 2
+    if args.endpoints:
+        try:
+            load_endpoints(args.endpoints)
+        except json.JSONDecodeError as e:
+            print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+            return 2
 
     autodetect_mode = args.profile is None
     if autodetect_mode:
@@ -89,7 +92,7 @@ def main(argv=None) -> int:
     else:
         try:
             profile = load_profile(args.profile)
-        except ProfileNotFound as e:
+        except ProfileError as e:
             print(str(e), file=sys.stderr)
             return 2
         reps = args.reps or profile.default_reps

@@ -1,0 +1,30 @@
+# PR·main 머지 테스트 게이트.
+#
+# SUT(legacy-sut — gitignore된 핀 전용 클론)가 CI에는 없으므로, sut 픽스처를 쓰는
+# 테스트(골든 E2E 포함)는 conftest의 skip 규칙대로 건너뛴다 — 로컬 기준
+# 174 passed 중 CI에서는 143 passed + 32 skipped가 기대치다(2026-07-20 실측).
+# 골든 게이트의 완전 검증은 SUT 클론이 있는 로컬에서 수행한다 (README·CLAUDE.md).
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # conftest가 서브프로세스 인터프리터를 <repo>/.venv/bin/python으로 고정하므로
+      # 같은 위치에 venv를 만든다 (README 설치 절차와 동일).
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e ".[dev]"
+      - name: Run tests
+        run: .venv/bin/python -m pytest tests -q

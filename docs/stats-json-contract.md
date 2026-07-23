@@ -135,6 +135,12 @@
 
 ## `token-stats`의 `views`
 
+**`summary`** (REQ-040, 2026-07-17): 원장 run_total 기준 총계 —
+`{ "rendered": true, "total_runs": N, "total_usd": X, "variants": [{"variant", "runs",
+"total_usd", "median_usd", "median_output_tokens"}] }`. run_total 행이 없으면 공통
+skip 모양. md에서는 불릿으로만 렌더된다(표로 내면 골든의 표 수치 순서열이 변형되므로).
+
+
 키는 `A`(단계별) / `B`(산출물 유형별) / `C`(엔드포인트별·코드크기 대비) /
 `D`(외부연동 유무별) 네 개 — 이것이 design spec 예시와 일치하는 부분이다.
 
@@ -195,6 +201,9 @@
         "summary_skipped_reason": null
       }
     ]
+    // 프로파일에 view_groups.B가 없으면 (2026-07-17 범용화 ① 수리 c):
+    // { "rendered": false, "skipped_reason": "..." } — 예전엔 빈 groups로
+    // rendered: true가 나왔다(빈 뷰가 측정처럼 읽히는 문제).
   },
   "C": {
     "rendered": true,
@@ -213,9 +222,12 @@
   "D": {
     "rendered": true,
     "ext_flag": { "true_count": 0, "total": 8 },     // C가 생략되면 null
-    "stub_endpoints": [],
+    "stub_endpoints": [],      // view_groups.D.stub_manifest_runs 미선언이면 null
+                               // (스캔 대상 0건의 '0건'은 측정이 아니므로 — 수리 b)
+    "stub_skipped_reason": null, // stub_endpoints가 null인 사유. 선언돼 있으면 null
     "cost_comparison": null,   // 스텁 有/無 두 그룹이 모두 비어있지 않을 때만 채워짐:
                                // { "with_stub_median_usd": ..., "without_stub_median_usd": ..., "ratio": ... }
+                               // stub_manifest_runs 미선언이면 항상 null (비교가 정의되지 않음)
     "low_power_note": true     // cost_comparison이 null인 이유가 "표본 부족"일 때 true
   }
 }

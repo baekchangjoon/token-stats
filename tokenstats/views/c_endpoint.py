@@ -80,6 +80,12 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
     없이 ext_flag=None만 보이면 뷰 D가 "kn_estimator 없음"이라고 잘못 단정하게 된다
     (HANDOFF §3-2 개선 1호 — rv3는 kn_estimator가 멀쩡히 있고 EP 귀속 표본만 0건).
     """
+    if sut is None or not eps:
+        # REQ-038: --sut/--endpoints 미지정이면 SUT 코드 크기 조인이 정의되지 않는다.
+        reason = ("--sut/--endpoints 미지정 — SUT 코드 크기 w 조인을 할 수 없습니다. "
+                  "뷰 A·B에는 필요하지 않은 입력입니다")
+        return ([_TITLE, "", f"> **생략** — {reason}", ""],
+                {"rendered": False, "skipped_reason": reason, "ext_flag": None})
     build_slices, reason = load_build_slices()
     if build_slices is None:
         return ([_TITLE, "", f"> **생략** — {reason}", ""],

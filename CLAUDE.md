@@ -20,5 +20,9 @@
   물렸을 때 거짓이 된다(실제로 그랬던 사례가 `docs/reports/2026-07-16-session1-token-stats-해설.md`
   머리말에 기록돼 있다).
 - 계약 문서: `docs/stats-json-contract.md`(`--json` 산출물 스키마),
-  `docs/profile-schema.md`(프로파일 TOML), `docs/kn-estimator-contract.md`
+  `docs/profile-schema.md`(프로파일 TOML + 도메인 설정 섹션), `docs/kn-estimator-contract.md`
   (`build_slices` 인터페이스).
+- 도메인 상수(가격표·분류표·마커·단계 체계·마커셋)의 정본은 `tokenstats/core/domain.py`
+  기본값 + 프로파일 TOML 덮어쓰기다(범용화 ①·②, 2026-07-17 —
+  `docs/superpowers/requirements/2026-07-17-generalization-p1-p2-requirements.md`).
+  기본값은 legacy-exp 상수와 동일해야 한다(행위 보존).

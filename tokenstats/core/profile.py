@@ -9,14 +9,23 @@ runs/에도 없지만 골든은 그 열을 빈 값으로 렌더한다. '측정�
   - pack_based   (좁음): 마커 부재 + 증거 존재 = 정상 판정
 차이는 flat_template 계열 — template_like=True 이지만 pack_based=False 다.
 """
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tokenstats.core import domain
+from tokenstats.core.classify import Classifier
+from tokenstats.core.domain import DomainConfigError
+
 _BUILTIN_DIR = Path(__file__).resolve().parent.parent / "profiles"
 
 
-class ProfileNotFound(Exception):
+class ProfileError(Exception):
+    """프로파일 로드 실패 — CLI는 사유를 stderr에 내고 exit 2 한다."""
+
+
+class ProfileNotFound(ProfileError):
     pass
 
 
@@ -38,6 +47,14 @@ class Profile:
     n: int
     run_id_template: str
     view_groups: dict = field(default_factory=dict)
+    # ---- 도메인 설정 (범용화 ①·②) — 생략 시 기본값 = 현행 legacy-exp 상수 (행위 보존) ----
+    pricing: domain.Pricing = domain.DEFAULT_PRICING
+    marker_re: re.Pattern = domain.DEFAULT_MARKER_RE
+    marker_name: str = domain.DEFAULT_MARKER_NAME
+    classify_token: Classifier = domain.DEFAULT_TOKEN_CLASSIFY
+    classify_stage: Classifier = domain.DEFAULT_STAGE_CLASSIFY
+    stage_schema: domain.StageSchema = domain.DEFAULT_STAGE_SCHEMA
+    marker_sets: dict = field(default_factory=lambda: dict(domain.DEFAULT_MARKER_SETS))
 
     def run_id(self, cell: Cell, rep: int) -> str:
         return self.run_id_template.format(arm=cell.arm, n=self.n, rep=rep)
@@ -59,13 +76,35 @@ def load_profile(name_or_path: str) -> Profile:
                 f"프로파일 '{name_or_path}' 을 찾을 수 없습니다. "
                 f"내장 프로파일: {', '.join(builtin_names())}. "
                 f"또는 TOML 파일 경로를 주십시오.")
-    raw = tomllib.loads(path.read_text())
+    try:
+        raw = tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as e:
+        raise ProfileError(f"프로파일 TOML 파싱 실패: {path} ({e})") from e
     cells = [Cell(label=c["label"], arm=c["arm"], model=c["model"],
                   topology=c["topology"],
                   template_like=c["template_like"], pack_based=c["pack_based"])
              for c in raw.get("cells", [])]
-    return Profile(name=raw["name"], cells=cells,
-                   default_reps=raw.get("default_reps", []),
-                   n=raw.get("n", 8),
-                   run_id_template=raw.get("run_id_template", "{arm}-n{n}-r{rep}"),
-                   view_groups=raw.get("view_groups", {}))
+    try:
+        marker_re, marker_name = domain.marker_from_toml(raw.get("markers"))
+        classify = raw.get("classify") or {}
+        return Profile(
+            name=raw["name"], cells=cells,
+            default_reps=raw.get("default_reps", []),
+            n=raw.get("n", 8),
+            run_id_template=raw.get("run_id_template", "{arm}-n{n}-r{rep}"),
+            view_groups=raw.get("view_groups", {}),
+            pricing=domain.pricing_from_toml(raw.get("pricing")),
+            marker_re=marker_re, marker_name=marker_name,
+            classify_token=domain.classifier_from_toml(
+                classify.get("token_stats"), domain.DEFAULT_TOKEN_CLASSIFY),
+            classify_stage=domain.classifier_from_toml(
+                classify.get("stage_stats"), domain.DEFAULT_STAGE_CLASSIFY),
+            stage_schema=domain.stage_schema_from_toml(raw.get("stage_schema")),
+            marker_sets=domain.marker_sets_from_toml(raw.get("marker_sets")))
+    except DomainConfigError as e:
+        raise ProfileError(f"프로파일 '{path}' 의 도메인 섹션이 잘못됐습니다 — {e}") from e
+    except (TypeError, ValueError, KeyError, IndexError, AttributeError) as e:
+        # 도메인 섹션의 타입 오류(스칼라 가격, dict 아닌 rule 등)가 traceback으로
+        # 새면 exit 2 규약이 깨진다 — 정직한 실패로 변환한다 (3벤더 리뷰 C3/A2).
+        raise ProfileError(
+            f"프로파일 '{path}' 파싱 실패 — {type(e).__name__}: {e}") from e

@@ -1,29 +1,26 @@
-"""LEGACY_STAGE_BEGIN 마커 인식.
+"""단계 마커 인식 — 기본값은 LEGACY_STAGE_BEGIN 프로토콜.
 
 마커는 두 경로로 회수된다 (flat-n8-r4 포렌식으로 확정):
   1) Bash tool_use의 command 텍스트 (단독 echo)
   2) tool_result stdout (모델이 셸 루프로 echo한 경우 — command에는 $var만 남음)
+
+범용화 ①·② 이후 마커 정규식·단계 체계의 정본은 `core/domain.py`의 기본값과
+프로파일 TOML([markers]/[stage_schema])이다. 이 모듈의 상수들은 기본 체계에서
+파생된 하위호환 별칭이다 — 프로파일을 받는 코드 경로는 `profile.marker_re`/
+`profile.stage_schema`를 쓴다.
 """
-import re
+from tokenstats.core.domain import (DEFAULT_MARKER_RE, DEFAULT_STAGE_SCHEMA)
 
-STAGES = ["prestep", "step1", "step0", "step2", "step2b", "step3", "step4", "step5"]
+STAGES = DEFAULT_STAGE_SCHEMA.ids
 
-STAGE_ROLE = {"prestep": "환경/스키마 파악", "step1": "스택 탐지", "step0": "사전 확인",
-              "step2": "정상 케이스 설계", "step2b": "변조 케이스 설계",
-              "step3": "분석(+SQL/스텁)", "step4": "코드/spec 생성+렌더", "step5": "검증"}
+STAGE_ROLE = DEFAULT_STAGE_SCHEMA.role_map
 
-# 타깃은 모델에 따라 따옴표로 감싸거나(\"GET ...\") 그대로 emit — 둘 다 허용
-MARKER_RE = re.compile(
-    r'LEGACY_STAGE_BEGIN\s+(\w+)\s+\\?"?((?:GET|POST|PUT|DELETE|PATCH)\s+[^"\\\n]+|GLOBAL)')
+MARKER_RE = DEFAULT_MARKER_RE
 
 # 모델이 창작한 하위 라벨(step3a/3b 등)은 모 단계로 정규화
-STAGE_ALIAS = {"step3a": "step3", "step3b": "step3", "step3c": "step3", "step3d": "step3"}
+STAGE_ALIAS = DEFAULT_STAGE_SCHEMA.alias
 
-SKILL_STAGE = {"setup-test-env": "prestep", "detect-dev-stack": "step1",
-               "dependency-tree": "step0", "generate-test-plan": "step2",
-               "generate-vtc-from-red-params": "step2b", "analyze-auth-flow": "step3",
-               "detect-external-calls": "step3", "analyze-test-data": "step3",
-               "validate-test-code": "step5", "template-render": "step4"}
+SKILL_STAGE = DEFAULT_STAGE_SCHEMA.skill_stage
 
 
 def norm_stage(s: str) -> str:

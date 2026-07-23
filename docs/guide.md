@@ -1,0 +1,150 @@
+# token-stats 사용자 가이드
+
+Claude Code로 실험(또는 반복 작업)을 돌리고 있고, **"토큰과 돈이 어디에 쓰였는지"**를
+알고 싶은 사람을 위한 문서다. 내부 동작을 몰라도 이 가이드만으로 처음부터 끝까지
+갈 수 있다. (설계 근거·계약이 궁금해지면 `docs/`의 개별 문서로 내려간다.)
+
+> **Claude Code 안에서라면 이 가이드 대신 스킬을 쓰는 게 가장 쉽다** — 이 저장소를
+> 열고 `/token-stats`(이미 돌린 것 분석) 또는 `/token-stats-instrument`(돌릴 실험
+> 계측 준비)를 호출하면, 아래 전 과정을 스킬이 질문해가며 대신한다. 이 가이드는
+> CLI를 직접 다루는 사람용이다.
+
+## 0. 무엇을 얻게 되나
+
+- **비용이 어느 단계에 몰리는가** — 파이프라인 단계별 토큰·비용 표
+- **무엇을 만드는 데 썼는가** — 산출물 유형별(테스트코드/SQL/문서…) 생성 토큰 표
+- **선언한 작업이 실제로 수행됐는가** — 마커 vs 산출물 증거 대사(조용한 생략 탐지)
+- 사람이 읽는 리포트(md) + 기계가 읽는 `stats.json` + (옵션) LLM 해설
+
+## 1. 준비물 — 딱 하나, run 디렉터리
+
+실험 run 하나마다 디렉터리 하나. **Claude Code 세션 트랜스크립트를 복사해 넣는 것이
+전부다** (트랜스크립트는 `~/.claude/projects/<프로젝트>/<세션id>.jsonl`에 쌓인다):
+
+```
+runs/
+  myarm-n8-r1/                  ← run_id = 디렉터리 이름 ({arm}-n{n}-r{rep} 권장)
+    transcript.jsonl            ← 메인 세션 트랜스크립트 (필수)
+    transcript/subagents/       ← 서브에이전트를 썼다면 (선택)
+      agent-*.jsonl
+      agent-*.meta.json
+    result.json                 ← claude -p --output-format json 결과 (선택 — 실측 비용)
+    snapshot/                   ← 산출물 스냅샷 (선택 — stage-stats 대사용)
+```
+
+run_id 이름 규칙: `{arm}-n{n}-r{rep}` — arm은 비교하려는 변형(전략) 이름, n은 표본
+크기, rep은 회차. 예: `flat-n8-r1`. 다른 규칙을 쓰면 뒤에서 `--run-id-template`로
+알려주면 된다.
+
+## 2. 원장 만들기 — `tokenstats-ledger`
+
+`token-stats`는 유닛별 토큰 회계 파일(원장)을 입력으로 받는다. 직접 만들 필요 없다:
+
+```bash
+tokenstats-ledger --runs runs/ --out run_ledger.jsonl
+```
+
+트랜스크립트가 있는 모든 run을 스캔해 원장을 만든다. 같은 run을 다시 넣으면
+중복 대신 거부한다(갱신하려면 `--replace`). run_id가 표준 패턴이 아니면:
+
+```bash
+tokenstats-ledger --run runs/내맘대로이름 --out run_ledger.jsonl --arm myarm --n 8 --rep 1
+```
+
+> `stage-stats`만 쓸 거라면 이 단계는 건너뛰어도 된다 — 원장이 필요 없다.
+
+## 3. 첫 리포트 — 프로파일 없이 바로
+
+```bash
+token-stats --ledger run_ledger.jsonl --runs runs/ --out report.md --json stats.json
+stage-stats --runs runs/ --reps 1 2 3 --out stage-report.md
+```
+
+이게 끝이다. `--sut`(분석 대상 소스)나 `--endpoints`는 **없어도 된다** — 그 입력이
+필요한 뷰(엔드포인트별 코드크기 대비 뷰)만 사유와 함께 생략되고 나머지는 전부 나온다.
+
+프로파일 없이 돌리면 리포트 상단에 "자동탐지 모드 — 보류한 판정 목록"이 명시된다.
+데이터에 실재하는 arm만으로 표를 구성했다는 뜻이다.
+
+## 4. 정확한 리포트 — 프로파일 TOML 1개
+
+측정 의도(어떤 arm×모델 조합을 재려 했는지), 열 순서·라벨, 뷰별 run 묶음은
+데이터만으로 알 수 없다. TOML 파일 하나로 선언한다:
+
+```toml
+schema_version = 2
+name = "my-experiment"
+default_reps = [1, 2, 3]
+n = 8
+run_id_template = "{arm}-n{n}-r{rep}"
+
+[[cells]]                      # 측정(하려)한 조합마다 하나
+label = "베이스라인/opus"       # 표에 보일 이름
+arm = "myarm"                  # run_id의 {arm}
+model = "opus"
+topology = "direct"            # direct | subagent | template | pack_based | script_driven
+template_like = false          # 모르면 둘 다 false로 시작
+pack_based = false
+
+[view_groups]                  # token-stats 뷰별 run 묶음 (안 채운 뷰는 사유와 함께 생략)
+[[view_groups.B]]
+label = "베이스라인 × opus"
+run_ids = ["myarm-n8-r1", "myarm-n8-r2", "myarm-n8-r3"]
+model = "opus"
+```
+
+```bash
+token-stats --ledger run_ledger.jsonl --runs runs/ --profile my-experiment.toml --out report.md
+```
+
+**legacy-exp 실험이 아니라면** 도메인 섹션까지 같은 파일에서 덮어쓴다 — 마커 문자열,
+산출물 분류표, 모델 단가, 단계 체계. 전부 옵셔널이고, 필드 정의는
+`docs/profile-schema.md`("도메인 설정 섹션")가 정본이다. 요지만:
+
+```toml
+[markers]                      # 단계 시작 마커 (실험 프롬프트가 이걸 echo하게 해둔다)
+regex = 'MYPROJ_PHASE\s+(\w+)\s+(\S+)'
+name = "MYPROJ_PHASE"
+
+[[stage_schema.stages]]        # 파이프라인 단계 정의
+id = "designing"
+role = "설계"
+evidence_globs = ["artifacts/design/*"]   # 이 단계의 산출물 증거 위치
+skills = ["run-design"]                   # 이 단계로 집계할 실행 명령 부분문자열
+
+[classify.token_stats]         # 산출물 분류 (Write/Edit 파일 경로 패턴)
+rules = [ {kind = "Terraform", pattern = '\.tf$'} ]
+
+[pricing.models]               # 단가가 다르면 (기본: Anthropic opus/sonnet/haiku)
+opus = [5, 25]                 # [input $/M, output $/M]
+```
+
+## 5. 리포트 읽는 법
+
+- **뷰 A (단계별)**: 비용이 어느 단계에 몰리는지. `비중` = 그 run 총비용 대비 몫.
+- **뷰 B (산출물 유형별)**: output 토큰이 "무언가를 만드는 데" vs "추론·탐색·보고에"
+  얼마나 쓰였는지. 콘텐츠 환산(chars/4)이 주 지표.
+- **대사(stage-stats)**: 단계마다 `마커(선언) vs 스킬 실행·산출물(증거)`를 교차 검증.
+  **⚠️ = 선언은 했는데 증거가 없는 단계** — 조용한 생략 의심.
+- **생략된 뷰**: 잘못이 아니다. 사유가 리포트 본문·stderr·stats.json 세 곳에 남는다.
+- `stats.json`: 표의 모든 수치가 담긴 기계용 산출물 (스키마: `docs/stats-json-contract.md`).
+- LLM 해설이 필요하면: `tokenstats-narrate --json stats.json --out 해설.md` — 산문의
+  모든 수치가 stats.json에 실재하는지 환각 가드가 검증한다.
+
+## 6. 뭔가 잘 안 될 때
+
+| 증상 | 뜻 / 조치 |
+|---|---|
+| exit 2 + "경로가 없습니다" | 지정한 입력 경로 오타 |
+| exit 2 + "선택된 run 0건" 진단 | 프로파일이 기대한 run_id와 실재 run_id가 안 겹침 — 진단에 두 목록과 교집합이 찍히니 rep 대역/arm 이름을 맞춘다 |
+| stderr `WARNING missing: [...]` | 오류 아님 — "선언했는데 데이터에 없는 셀" 보고 (측정 의도의 기록) |
+| 리포트에 "생략" | 오류 아님 — 그 뷰에 필요한 입력·선언이 없다는 사유가 함께 적혀 있다 |
+| exit 2 + "도메인 섹션이 잘못됐습니다" | 프로파일 TOML 문법·타입 문제 — 메시지가 어느 섹션인지 알려준다 |
+| 마커 기반 표가 비어 있음 | 실험 프롬프트가 마커를 echo하지 않았거나 `[markers]` regex가 안 맞음 (run당 마커 3개 미만이면 무효 처리) |
+
+## 7. 한계 (알고 쓰기)
+
+- 트랜스크립트는 **Claude Code 세션 JSONL** 전용이다 — 다른 에이전트 로그는 못 읽는다.
+- 엔드포인트별 코드크기 대비 뷰(C/C′)는 Java/Spring SUT 전용이다 — `--sut`/`--endpoints`를
+  주지 않으면 그 뷰만 빠진 리포트가 나온다.
+- 뷰 B의 귀속은 Write/Edit 도구 호출 기준 근사다 — Bash heredoc으로 쓴 파일은 "기타"로 샌다.

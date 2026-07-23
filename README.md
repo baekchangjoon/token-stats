@@ -2,6 +2,12 @@
 
 실험 run 원장·트랜스크립트에서 **단계별·산출물종류별 토큰 사용량**을 추출하는 통계 도구.
 
+**처음 쓴다면**: Claude Code 안이면 `/token-stats` 스킬(대화형 — 질문에 답하면
+끝까지 알아서), CLI를 직접 쓰려면 `docs/guide.md`(사용자 가이드). 돌릴 실험을
+미리 계측하려면 `/token-stats-instrument`. 이 README는 이 저장소의 실험
+데이터셋(rv3/세션1) 기준 레퍼런스다.
+
+- `tokenstats-ledger` — Claude Code 트랜스크립트에서 run 원장(run_ledger.jsonl) 생성
 - `stage-stats` — 단계별(prestep, step0~5) 토큰·비용 + 마커-증거 대사(조용한 생략 탐지)
 - `token-stats` — 다중 뷰(단계별 / 산출물 유형별 / 엔드포인트별·코드크기 대비 / 외부연동 유무별)
 - `tokenstats-narrate` — (옵셔널) 위 산출물의 JSON을 LLM에 물려 해설 산문 생성
@@ -21,13 +27,13 @@
   인터프리터로 가상환경을 만든다. `uv venv --python 3.12`는 PATH에서 `python3.12`를
   찾는다 — 설치했는데도 `uv`가 못 찾으면 `which python3.12`로 PATH에 있는지 먼저
   확인한다.
-- **SUT(테스트 대상) 소스 트리.** `method_sizes`/`build_slices` 계산에 코드 크기를 재는
-  용도로 쓰인다. **이 저장소엔 포함돼 있지 않다** — `.gitignore`에 `legacy-sut/`가
-  올라 있고, 실제로는 특정 커밋에 고정된 별도 클론이다. 클론을 준비해 `--sut`로 경로를
-  넘긴다. 이걸 빼먹고 실행하면 "이 저장소 안 어딘가에 SUT가 있겠지"라는 잘못된 가정으로
-  막히는 게 이 프로젝트에서 신규 사용자가 가장 먼저 부딪히는 지점이다. `--sut`는 Spring
-  프로젝트의 소스 루트(`src/main/java/...`가 그 아래 있는 디렉터리)를 기대한다 —
-  `endpoints.json`에 적힌 컨트롤러 파일 경로가 그 루트 기준 상대경로이기 때문이다.
+- **SUT(테스트 대상) 소스 트리 — 선택 입력.** `method_sizes`/`build_slices` 계산에
+  코드 크기를 재는 용도로 쓰인다. **이 저장소엔 포함돼 있지 않다** — `.gitignore`에
+  `legacy-sut/`가 올라 있고, 실제로는 특정 커밋에 고정된 별도 클론이다. 아래 "첫 실행"
+  결과를 그대로 재현하려면 클론을 준비해 `--sut`로 넘긴다. `--sut`는 Spring 프로젝트의
+  소스 루트(`src/main/java/...`가 그 아래 있는 디렉터리)를 기대한다 — `endpoints.json`에
+  적힌 컨트롤러 파일 경로가 그 루트 기준 상대경로이기 때문이다. **없으면 생략해도
+  된다** — 코드크기 대비 뷰(C/C′)만 사유와 함께 빠지고 나머지는 전부 나온다(REQ-038).
 - 실험 데이터(run 원장·트랜스크립트)도 마찬가지로 경로 인자(`--runs`, `--ledger`,
   `--endpoints`)로 명시해서 넘긴다 — 저장소 루트를 기준으로 자동으로 찾지 않는다.
 
@@ -40,7 +46,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 `uv`가 없으면 `python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"`로 대체할 수
 있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate`,
-`kiro-stats` 네 콘솔 스크립트가 생긴다.
+`tokenstats-ledger`, `kiro-stats` 다섯 콘솔 스크립트가 생긴다.
 
 ## 첫 실행
 
@@ -81,6 +87,12 @@ rep 41~43)와 `results/prior-e44fa24/`(세션1 실험, 12개 arm × rep 1~3). `-
 
 프로파일 TOML 하나를 추가하면 된다 — **코드를 고치지 않는다.** 필드 설명은
 `docs/profile-schema.md`를 참고한다.
+
+legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pricing]`/`[markers]`/
+`[classify]`/`[stage_schema]`/`[marker_sets]`)까지 프로파일에서 덮어쓸 수 있다 —
+전부 옵셔널이며 생략하면 기본값(legacy-repo/legacy-exp 상수)이다. 남는 전제는
+트랜스크립트 형식(Claude Code 세션 JSONL)과 뷰 C의 Java SUT 스캔뿐이다(후자는
+없으면 뷰 C만 생략된다).
 
 ```bash
 .venv/bin/token-stats --profile /path/to/my-dataset.toml \
