@@ -714,12 +714,16 @@ def link_conversation(db_path, project_key, run_id, *, retries=5, backoff_s=0.5,
 
 
 def _find(db_path, project_key, run_id):
+    # kiro-cli는 cwd를 realpath로 정규화해 key로 저장한다(Task 1 프로브 실측:
+    # /var/... → /private/var/...). project_key도 realpath로 맞춰야 매칭된다.
+    import os
+    key = os.path.realpath(project_key)
     con = sqlite3.connect(str(db_path))
     try:
         rows = con.execute(
             "SELECT conversation_id FROM conversations_v2 "
             "WHERE key=? AND value LIKE ? ORDER BY updated_at ASC",
-            (project_key, f"%{run_id}%")).fetchall()
+            (key, f"%{run_id}%")).fetchall()
     finally:
         con.close()
     return [r[0] for r in rows]
@@ -1167,6 +1171,7 @@ def test_run_experiment_parallel_caps_at_max(tmp_path):
 ```python
 # tokenstats/runner/orchestrator.py
 """암×endpoint_set×rep 매트릭스를 실행 모드에 따라 구동하고 원장 번들을 조립한다."""
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from tokenstats.runner.prompt_builder import build_prompt
@@ -1210,6 +1215,9 @@ def _one_cell(exp, cell_index, arm, rep, endpoints, db_path, sut_dir, work_root,
     except sut.SutError as e:
         out["failures"].append({"run_id": run_id, "reason": f"sut_prep:{e}"})
         return out
+    # kiro-cli가 cwd를 realpath 정규화해 SQLite key로 저장하므로(Task 1 프로브),
+    # cwd를 realpath로 맞춰 run_once·linker·fixture가 같은 key를 쓰게 한다.
+    cwd = os.path.realpath(cwd)
     try:
         built = build_prompt(arm, endpoints, run_id, exp.sut_hint)
         run = run_once(built, arm, cwd, run_id, endpoints, invoker=invoker,
