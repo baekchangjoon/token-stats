@@ -24,12 +24,18 @@
   `created_at`/`updated_at`은 **epoch 밀리초**(실측: 1784621027581).
 - 로컬 과금모드는 **plan_credit**(rate_unit="Credit", model_id="auto") — 실측.
 
-**미확인 전제 (첫 구현 task = 프로브가 확정, §10 역전파 대상):**
+**크레딧 헤드리스 캡처 — 실측으로 확정됨(프로브 1런, 0.04 크레딧 소비):**
+`kiro-cli chat "<prompt>" --no-interactive`의 **stderr**에 정확히
+` ▸ Credits: 0.04 • Time: 2s`가 (ANSI 색코드로 감싸여) 나온다. ANSI escape를 제거한 뒤
+정규식 `▸\s*Credits?:\s*([0-9]+\.?[0-9]*)`로 `0.04`가 매칭됨(실측 검증). 대화는 SQLite에
+저장되고(대화수 10→11), value에 프롬프트 문자열이 포함돼 **run_id 내용 매칭이 성립**하며,
+`updated_at`은 ms(1784768760676), 토큰 필드는 전부 null(plan_credit 확정). → 리뷰 I4의
+"헤드리스 크레딧 부재 가능" 우려는 실측으로 해소. 그럼에도 §1은 chars를 1차 신호로 두어
+크레딧 파싱이 실패하는 예외(형식 변화 등)에도 실험이 무너지지 않게 한다(방어적 설계).
+
+**남은 미확인 전제 (구현 첫 task = 프로브가 확정, §10 역전파 대상):**
 1. **use_subagent가 `--no-interactive`에서 동작하는가** — subagent 암의 전제. 안 되면 실험 재정의.
-2. **크레딧이 헤드리스로 관측 가능한가** — 실측 정황상 **불투명**: 바이너리에 `▸`/`Credits:`
-   리터럴 없음, changelog의 크레딧 표시가 "TUI v2" 분류, `kiro-cli user`에 usage/credit 조회
-   명령 없음. **크레딧이 헤드리스 stdout/stderr에 아예 안 뜰 수 있다.** 프로브가 실 1런으로
-   확정한다. → **이 불확실성이 §1의 비용신호 설계를 좌우한다**(크레딧은 best-effort).
+   (크레딧·링크·토큰 전제는 위에서 실측 확정 완료.)
 
 ## 1. 비용 신호 설계 (리뷰 I4 봉합 — 이 서브프로젝트의 핵심 판단)
 
@@ -39,9 +45,10 @@ plan_credit 모드는 토큰을 SQLite에 저장하지 않고(서브프로젝트
 - **1차 비용신호 = chars + 구조 (러너가 직접 실측, 항상 가능).** `context_*_chars`(프롬프트에서),
   `output_chars`(에이전트 `fs_write` 산출물 바이트 합), 단계/산출물 구조(분석기가 트랜스크립트에서).
   flat vs subagent 비교는 **이것만으로 성립**한다(연구 질문에 답 가능).
-- **2차 비용신호 = 크레딧 (best-effort).** 프로브가 헤드리스에서 크레딧을 얻을 수 있다고
-  확정하면 캡처, 아니면 **`credits=null` + limit `credit_capture_unavailable_headless`**로
-  정직하게 부재를 표기. **크레딧 부재가 실험을 막지 않는다.**
+- **2차 비용신호 = 크레딧 (실측 확정 — §0 프로브).** 헤드리스 stderr에서 캡처 가능함이
+  확인됐다(` ▸ Credits: 0.04 • Time: 2s`). 파싱은 ANSI 제거 후 정규식. 파싱 실패/형식 변화 등
+  예외 시 **`credits=null` + limit `credit_capture_unavailable_headless`**로 정직 표기 —
+  이 경우에도 1차 신호(chars)로 실험은 성립한다.
 - 토큰은 plan_credit이라 애초에 없음(서브프로젝트 1 정직 게이트가 렌더 억제).
 
 ## 2. 범위 · 비범위
