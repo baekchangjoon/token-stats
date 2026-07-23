@@ -16,6 +16,9 @@
 - `kiro-stats` — AWS Kiro CLI(구 Amazon Q Developer CLI)의 **SQLite 대화**를 대상으로 한
   단계/암/산출물 분석. 과금모드(plan_credit/bedrock_token)를 자동 인지하고, 토큰이 없는
   plan 모드에서는 $·토큰 열을 렌더하지 않는다(정직 게이트). 아래 별도 절 참고.
+- `kiro-run` — 실제 `kiro-cli`를 헤드리스로 구동해 flat vs subagent 실험을 돌리고,
+  크레딧(stderr)·chars·대화 링크를 모아 `kiro-stats`가 소비하는 원장을 생산한다.
+  **실 크레딧 소비** — 비용 확인 게이트(`--yes`) + 크레딧 0 dry-run. 아래 별도 절 참고.
 
 두 CLI는 수치·표만 낸다. 해석 산문은 별도 층(`tokenstats-narrate`)이나 `docs/reports/`가
 담당한다 — 이유는 CLAUDE.md 참고.
@@ -48,7 +51,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 `uv`가 없으면 `python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"`로 대체할 수
 있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate`,
-`tokenstats-ledger`, `kiro-stats` 다섯 콘솔 스크립트가 생긴다.
+`tokenstats-ledger`, `kiro-stats`, `kiro-run` 여섯 콘솔 스크립트가 생긴다.
 
 설치 확인은 아무 CLI나 `--version`을 지원한다 — 예: `.venv/bin/token-stats --version`.
 
@@ -169,6 +172,41 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). 손상된
 않는 입력 경로, 전체 conversation_id 불일치는 raw 트레이스백 대신 종료코드 2 + 진단으로
 끝낸다. 계약·과금모드 상세는 `docs/superpowers/specs/2026-07-21-kiro-analyzer-design.md` 참고.
 
+## Kiro 실험 실행 (kiro-run)
+
+`kiro-stats`가 **이미 있는** Kiro 대화를 분석하는 데 반해, `kiro-run`은 실제 `kiro-cli`를
+헤드리스로 구동해 실험을 **생성**한다. `experiment.toml`(암·토폴로지·모델)에서 프롬프트를
+합성해 `kiro-cli chat --no-interactive`로 돌리고, 크레딧(stderr `▸ Credits`)·산출물 chars·
+대화 conversation_id를 모아 `kiro-stats`가 소비하는 `kiro_run_ledger.jsonl`을 낸다.
+연구 질문: **flat(직접 수행) vs subagent_per_endpoint(엔드포인트당 위임)가 비용·구조를
+어떻게 바꾸나.**
+
+```bash
+# 크레딧 0 dry-run (가짜 invoker — 파이프라인 점검용, 실제 kiro-cli 미호출)
+.venv/bin/kiro-run --experiment experiment.toml --db "$KIRO_DB" \
+  --sut /path/to/java-sut --endpoints results/endpoints.json --n n8 \
+  --out results/kiro_run_ledger.jsonl --dry-run
+
+# 실제 실행 (실 크레딧 소비 — 비용 확인 게이트)
+.venv/bin/kiro-run --experiment experiment.toml --db "$KIRO_DB" \
+  --sut /path/to/java-sut --endpoints results/endpoints.json --yes
+# → 그 다음: kiro-stats --db "$KIRO_DB" --ledger results/kiro_run_ledger.jsonl ... 로 분석
+```
+
+**핵심 안전·정직 장치:**
+- **비용 확인 게이트:** `--yes` 없이 실 실행을 요청하면 예상 크레딧(런수 × 추정치 ±50%)을
+  출력하고 **종료코드 3으로 거부**한다(실제 kiro-cli 미호출). `--dry-run`은 가짜 invoker로
+  크레딧 0.
+- **크레딧 캡처:** plan_credit 모드는 토큰을 저장하지 않으므로 크레딧을 헤드리스 stderr에서
+  캡처한다(실측 확정). 못 잡으면 `null` + 경고(0 날조 금지).
+- **암 순도:** flat 암은 `--trust-tools`로 use_subagent를 하드 배제(위임 불가 보장).
+- **실행 모드:** `execution=sequential`(기본, 공유 SUT 클린 리셋) | `parallel`(런별 격리 SUT
+  사본 + `max_parallel` 상한 + 모든 종료 경로 teardown). 병렬이라도 크레딧은 per-prompt라
+  귀속이 안전(실측 확인).
+
+전제: 대상 SUT(Java/Spring) 클론을 `--sut`로 준다. 계약 상세는
+`docs/superpowers/specs/2026-07-23-kiro-runner-design.md` 참고.
+
 ## 종료코드
 
 `stage-stats` / `token-stats` / `kiro-stats` 공통:
@@ -177,6 +215,14 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). 손상된
 |---|---|
 | 0 | 리포트 산출 완료(일부 뷰가 데이터 부족으로 생략됐으면 사유를 리포트 본문·표준에러 양쪽에 명시) |
 | 2 | 선택된 run이 0건이거나(프로파일이 기대한 run_id와 실제 데이터가 안 겹침), 입력 경로가 없거나 손상됨 |
+
+`kiro-run`은 위 0·2에 더해 **비용 게이트 코드**가 있다:
+
+| 코드 | 뜻 |
+|---|---|
+| 0 | 실험 실행 완료(원장 생성; 실패 런은 failures로 기록되고 실패율 보고) |
+| 2 | 입력 경로 부재·손상(--experiment/--db/--sut/--endpoints), 설정 검증 실패 |
+| 3 | 비용 확인 게이트 — 실 실행을 `--yes` 없이 요청(예상 크레딧 출력 후 kiro-cli 미호출) |
 
 `tokenstats-narrate`(서술기)는 두 코드가 더 있다 — 도구(1층)와 서술기(3층)의 실패
 원인이 다르기 때문에 따로 구분한다:
