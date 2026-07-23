@@ -186,6 +186,112 @@ def test_parallel_runs_distinct_cwd(tmp_path):
     assert len(set(seen_cwds)) == len(seen_cwds)     # 모두 서로 다른 cwd
 
 
+# ── NOTE(구현자, 리뷰 Critical) 셀 단위 장애 격리 + SQLite 락 재시도 테스트 ──────
+
+def test_run_experiment_isolates_cell_exception_sequential(tmp_path):
+    # 두 번째 셀(rep=1)의 invoker가 RuntimeError를 던져도, run_experiment는
+    # 예외를 전파하지 않고 계속 진행해야 한다: 실패 셀은 failures[]에 기록되고
+    # 첫 번째 셀의 rows는 bundle에 그대로 남아 있어야 한다(리뷰 Critical, REQ-018).
+    run_id_fail = "flat-1-r1"
+    db = _db_with_conversation(tmp_path, str((tmp_path / "sut").resolve()),
+                               "cid-flat-0-r0", "SELECT 1")
+
+    def inv(cmd, cwd, timeout_s):
+        if run_id_fail in cmd[2]:
+            raise RuntimeError("invoker exploded")
+        return InvokerResult("ok", CRED, 0, False)
+
+    bundle = run_experiment(_one_arm_exp("sequential"), ["GET /e0"], db,
+                            str(tmp_path / "sut"), str(tmp_path / "work"), invoker=inv,
+                            reps=2, linker=_FakeLinker, sut=_FakeSut)
+
+    assert len(bundle["rows"]) == 1                     # 첫 셀 rows는 살아남는다
+    assert len(bundle["failures"]) == 1
+    assert bundle["failures"][0]["run_id"] == run_id_fail
+    assert "cell_error:RuntimeError" in bundle["failures"][0]["reason"]
+
+
+def test_run_experiment_isolates_cell_exception_parallel(tmp_path):
+    # 병렬 모드에서도 한 셀의 예외가 다른 완료된 셀들의 결과를 지우면 안 된다.
+    run_id_fail = "flat-1-r1"
+    db = _db_with_conversation(tmp_path, str((tmp_path / "sut").resolve()),
+                               "cid-flat-0-r0", "SELECT 1")
+
+    def inv(cmd, cwd, timeout_s):
+        if run_id_fail in cmd[2]:
+            raise RuntimeError("invoker exploded")
+        time.sleep(0.02)
+        return InvokerResult("ok", CRED, 0, False)
+
+    bundle = run_experiment(_one_arm_exp("parallel", max_parallel=2), ["GET /e0"], db,
+                            str(tmp_path / "sut"), str(tmp_path / "work"), invoker=inv,
+                            reps=2, linker=_FakeLinker, sut=_FakeSut)
+
+    assert len(bundle["rows"]) == 1                     # 완료된 셀 rows는 살아남는다
+    assert len(bundle["failures"]) == 1
+    assert bundle["failures"][0]["run_id"] == run_id_fail
+    assert "cell_error:RuntimeError" in bundle["failures"][0]["reason"]
+
+
+def test_run_experiment_retries_on_sqlite_locked(tmp_path):
+    # linker.link_conversation이 sqlite3.OperationalError("database is locked")를
+    # N-1회 던진 뒤 성공하면, 재시도 끝에 셀은 성공해야 한다(design §206) —
+    # 원장 행이 생성되고 failures[]에는 기록되지 않는다.
+    run_id = "flat-0-r0"
+    db = _db_with_conversation(tmp_path, str((tmp_path / "sut").resolve()),
+                               f"cid-{run_id}", "SELECT 1")
+
+    class _FlakyLockedLinker:
+        calls = {"n": 0}
+        @staticmethod
+        def link_conversation(db, key, run_id):
+            from tokenstats.runner.linker import LinkResult
+            _FlakyLockedLinker.calls["n"] += 1
+            if _FlakyLockedLinker.calls["n"] < 3:          # 첫 2회는 락 경합
+                raise sqlite3.OperationalError("database is locked")
+            return LinkResult(f"cid-{run_id}", False, None)
+
+    def inv(cmd, cwd, timeout_s):
+        return InvokerResult("ok", CRED, 0, False)
+
+    bundle = run_experiment(_one_arm_exp("sequential"), ["GET /e0"], db,
+                            str(tmp_path / "sut"), str(tmp_path / "work"), invoker=inv,
+                            reps=1, linker=_FlakyLockedLinker, sut=_FakeSut)
+
+    assert _FlakyLockedLinker.calls["n"] == 3
+    assert len(bundle["rows"]) == 1
+    assert bundle["failures"] == []
+
+
+def test_run_experiment_records_failure_when_lock_persists(tmp_path):
+    # linker.link_conversation이 항상 "database is locked"를 던지면, 재시도를
+    # 소진한 뒤 예외를 전파하지 않고 failures[]에 기록해야 한다(bundle 유지).
+    run_id = "flat-0-r0"
+    db = _db_with_conversation(tmp_path, str((tmp_path / "sut").resolve()),
+                               f"cid-{run_id}", "SELECT 1")
+
+    class _AlwaysLockedLinker:
+        calls = {"n": 0}
+        @staticmethod
+        def link_conversation(db, key, run_id):
+            _AlwaysLockedLinker.calls["n"] += 1
+            raise sqlite3.OperationalError("database is locked")
+
+    def inv(cmd, cwd, timeout_s):
+        return InvokerResult("ok", CRED, 0, False)
+
+    bundle = run_experiment(_one_arm_exp("sequential"), ["GET /e0"], db,
+                            str(tmp_path / "sut"), str(tmp_path / "work"), invoker=inv,
+                            reps=1, linker=_AlwaysLockedLinker, sut=_FakeSut)
+
+    assert _AlwaysLockedLinker.calls["n"] == 3        # 기본 retries=3 모두 소진
+    assert bundle["rows"] == []
+    assert len(bundle["failures"]) == 1
+    assert bundle["failures"][0]["run_id"] == run_id
+    assert "cell_error:OperationalError" in bundle["failures"][0]["reason"]
+    assert "locked" in bundle["failures"][0]["reason"]
+
+
 def test_run_id_format_arm_n_rep(tmp_path):
     # reps>1에서 run_id는 f"{arm}-{n}-r{rep}" 형태이며 셀마다 유일해야 한다
     # (cell_index가 arm/rep 조합과 별개로 매겨지는지 확인, 리뷰 I4).
