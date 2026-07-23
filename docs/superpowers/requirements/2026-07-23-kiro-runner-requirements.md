@@ -22,11 +22,14 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: `load_experiment(path)`가 arms(name/topology/model/agent/effort)·model·sut_hint·
-  est_credits_per_run·timeout_s를 Experiment로 로드한다.
+  est_credits_per_run·timeout_s·execution·max_parallel을 Experiment로 로드한다.
 - 수용기준:
-  - Given 유효한 experiment.toml, When 로드하면, Then arms·기본값이 정확히 파싱된다.
+  - Given 유효한 experiment.toml, When 로드하면, Then arms·기본값(execution=sequential,
+    max_parallel=2 등)이 정확히 파싱된다.
   - Given 알 수 없는 topology / 빈 arms / 중복 arm name, When 로드하면,
     Then `ExperimentError`(정직한 진단, 트레이스백 아님).
+  - **(실행 모드 검증)** Given 알 수 없는 `execution` 값(예: "prallel") 또는 `max_parallel<=0`,
+    When 로드하면, Then `ExperimentError`(조용한 폴백 금지).
 - 검증 레벨: unit
 
 #### REQ-002 — 프롬프트에 계측 마커 프로토콜을 심는다
@@ -260,17 +263,14 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: `execution` 설정으로 `sequential`(기본, 한 번에 하나) 또는 `parallel`(최대 max_parallel
-  동시)로 셀을 구동한다. 크레딧 per-prompt·stderr 프로세스별·run_id 링크는 동시라도 안전(실측);
-  유일한 병렬 위험(공유 SUT fs_write 충돌)은 REQ-026 격리로 제거.
+  동시)로 셀을 구동한다. 크레딧 per-prompt·stderr 프로세스별·run_id 링크는 동시라도 안전(실측).
+  병렬 위험은 두 가지 — (1) 공유 SUT fs_write 충돌(REQ-026 격리로 제거), (2) 전역 SQLite 동시
+  write 경합(낮은 max_parallel + 재시도로 완화, design §7).
 - 수용기준:
   - Given execution=sequential, When 오케스트레이션하면, Then 동시 실행 수가 항상 1(직전 런 종료
     후 다음 런 시작)이다.
   - Given execution=parallel, max_parallel=K, When 오케스트레이션하면, Then 여러 런이 동시에
     dispatch되고 동시 실행 수가 K를 넘지 않는다.
-- 검증 레벨: unit + E2E
-- 수용기준:
-  - Given 여러 셀 매트릭스, When 오케스트레이션하면, Then invoker 호출이 겹치지 않고 순차로
-    일어난다(직전 런 종료 후 다음 런 시작).
 - 검증 레벨: unit + E2E
 
 #### REQ-023 — (🔵 deferred) 첫 실런 후 est_credits_per_run 보정·재게이트
@@ -318,13 +318,29 @@
     산출물에 오염되지 않는다(각자 사본에서 집계).
 - 검증 레벨: unit + E2E
 
+#### REQ-027 — 격리 SUT 사본을 모든 종료 경로에서 정리한다
+- 유형: Functional
+- 우선순위: Must
+- 설명: parallel 모드의 런별 격리 사본(git worktree/디렉터리)은 성공·실패·타임아웃 등 **모든 종료
+  경로에서 teardown**한다(worktree remove / 사본 삭제). 또한 오케스트레이터 시작 시 이전 세션이
+  남긴 고아 사본을 정리한다(`git worktree prune` / 알려진 접두어 스윕) — 고아 worktree가 있으면
+  같은 경로 재사용 런의 `worktree add`가 실패하기 때문. (제 dev-workflow "테스트 자원 정리" 규율과
+  일관.)
+- 수용기준:
+  - Given parallel 런이 성공 종료, When 정리하면, Then 그 격리 cwd 경로가 더 이상 존재하지 않는다.
+  - **(실패 경로)** Given parallel 런이 실패/타임아웃, When 정리하면, Then 그래도 격리 사본이
+    teardown되어 경로가 남지 않는다.
+  - **(고아 prune)** Given 이전 세션의 고아 사본이 존재, When 오케스트레이터가 시작하면,
+    Then 그 고아가 정리돼 같은 경로 재사용이 실패하지 않는다.
+- 검증 레벨: unit + E2E
+
 ---
 
 ## 2. 추적 매트릭스
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |---|---|---|---|---|
-| REQ-001 | 실험 설정 로드·검증 | `test_load_experiment_ok`, `test_load_experiment_invalid_raises` | unit | 🔴 planned |
+| REQ-001 | 실험 설정 로드·검증 | `test_load_experiment_ok`, `test_load_experiment_invalid_raises`, `test_load_experiment_invalid_execution_raises` | unit | 🔴 planned |
 | REQ-002 | 프롬프트 마커 프로토콜 | `test_build_prompt_has_run_id_and_stage_markers` | unit | 🔴 planned |
 | REQ-003 | 토폴로지 분기 | `test_build_prompt_flat_no_delegation`, `test_build_prompt_subagent_delegates` | unit | 🔴 planned |
 | REQ-004 | kiro 헤드리스 구동 수집 | `test_run_once_collects_result` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
@@ -350,11 +366,12 @@
 | REQ-024 | 클린·격리 SUT+준비 실패 | `test_sut_reset_before_each_run_sequential`, `test_parallel_run_isolated_cwd`, `test_sut_prep_failure_recorded` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
 | REQ-025 | 엔드포인트 슬라이스 선택 | `test_endpoint_slice_default_n1_top3`, `test_endpoint_slice_n8` + `test_e2e_pipeline_flat` | unit+E2E | 🔴 planned |
 | REQ-026 | 병렬 격리(cwd/project_key) | `test_parallel_runs_distinct_cwd`, `test_parallel_output_chars_not_cross_contaminated` + `test_e2e_parallel_isolation` | unit+E2E | 🔴 planned |
+| REQ-027 | 격리 사본 teardown+prune | `test_isolated_copy_torn_down_on_success`, `test_isolated_copy_torn_down_on_failure`, `test_orphan_prune_on_startup` + `test_e2e_parallel_isolation` | unit+E2E | 🔴 planned |
 
-**Coverage: 0/25 green (0%) — target 100%**
+**Coverage: 0/26 green (0%) — target 100%**
 
-커버리지 대상(분모) = Must + 미연기 Should = **25건**.
-- Must (23): REQ-001~015, 017~020, 022, 024, 025, 026
+커버리지 대상(분모) = Must + 미연기 Should = **26건**.
+- Must (24): REQ-001~015, 017~020, 022, 024, 025, 026, 027
 - Should 미연기 (2): REQ-016, 021
 - 연기(🔵, 분모 제외): REQ-023(실 크레딧 소비 — §9 수동 검증)
 - Could/Won't: 없음
@@ -370,7 +387,7 @@
 | design E2E | REQ-IDs |
 |---|---|
 | E2E-1 파이프라인 관통 | REQ-004, 008, 013, 014, 017, 022, 024, 025 |
-| E2E-11 병렬 격리 | REQ-022(parallel), 024(사본), 026 |
+| E2E-11 병렬 격리 | REQ-022(parallel), 024(사본), 026, 027 |
 | E2E-2 크레딧 캡처 | REQ-005 |
 | E2E-3 크레딧 부재·손상 정직 | REQ-006 |
 | E2E-4 subagent 원장 형태·값 | REQ-015 |

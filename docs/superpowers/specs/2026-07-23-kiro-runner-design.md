@@ -131,7 +131,7 @@ model = "auto"
 est_credits_per_run = 0.05          # 비용 게이트 추정 기준(첫 실런 후 보정 — §9)
 timeout_s = 1800                    # kiro-cli 런 기본 타임아웃
 execution = "sequential"            # "sequential"(기본) | "parallel"
-max_parallel = 3                    # execution="parallel"일 때 동시 실행 상한(무시됨 if sequential)
+max_parallel = 2                    # execution="parallel" 동시 실행 상한(기본 2=실측값; 3+는 프로브 후)
 
 [[arms]]
 name = "flat"
@@ -147,7 +147,8 @@ topology = "subagent_per_endpoint"  # 엔드포인트당 use_subagent 위임 지
   기본 슬라이스: 지정 키의 **상위 3 엔드포인트**(비용 절감).
 - **`variant`는 닫힌 enum이 아니라 자유 라벨**(서브프로젝트 1 `ledger_view`가 그룹키로만 사용).
   이 실험은 `flat`/`subagent_per_endpoint` 2종을 새로 명명(설계 §4의 예시 enum과 무관).
-- **검증:** 알 수 없는 topology, 빈 arms, 중복 name → `ExperimentError`(exit 2, 정직한 진단).
+- **검증:** 알 수 없는 topology, 빈 arms, 중복 name, **알 수 없는 `execution` 값, `max_parallel<=0`**
+  → `ExperimentError`(exit 2, 정직한 진단 — 조용한 폴백 금지).
 
 ### 5.1 프롬프트 토폴로지 지시 템플릿 (인라인 — 리뷰 I11)
 
@@ -193,17 +194,20 @@ conversation_id, credits`.
 
 - **실행 모드 (순차 기본 · 병렬 옵션):** orchestrator는 `execution` 설정에 따라 셀을 구동한다.
   귀속 안전성의 실측 근거: 크레딧은 per-prompt(§0 — 동시라도 값 오염 없음), stderr는 프로세스별
-  분리, 링크는 run_id 내용매칭. **유일한 병렬 위험은 공유 SUT의 `fs_write` 충돌**(두 에이전트가
-  같은 코드베이스 동시 편집 → `output_chars`·산출물 오염). 이건 **런별 격리 SUT**로 제거한다.
+  분리, 링크는 run_id 내용매칭. **식별된 병렬 위험은 세 가지**(추가 위험도 계속 검토): (1) 공유 SUT
+  `fs_write` 충돌, (2) 전역 SQLite 동시 write 경합, (3) 격리 사본 lifecycle(고아 worktree 누적).
   - **`sequential`(기본):** 셀을 한 번에 하나씩. 각 런 전 공유 `--sut`를 클린 리셋(git repo면
     `git -C <sut> checkout -- . && git -C <sut> clean -fd`; 아니면 스냅샷 복원). 가장 단순·안전.
   - **`parallel`:** 최대 `max_parallel`개를 동시 구동. **각 런은 격리된 SUT 작업 사본(별도 cwd)**
     에서 돈다 — git repo면 `git worktree add`(싸다, .git 공유), 아니면 디렉터리 복사. 격리 cwd라
-    fs_write 충돌이 없고, SQLite에서 **런별 project_key가 달라** 링크가 더 깨끗하다(크레딧·chars
-    귀속은 이미 per-run). 완료 후 worktree/사본 정리.
-- **SQLite 경합(병렬):** 여러 kiro-cli가 전역 DB에 동시 write하나, 실측상 2-way 동시 실행이
-  둘 다 성공(대화 저장, exit 0) — 낮은 병렬도는 안전. `max_parallel`은 보수적으로(기본 3) 두고,
-  SQLITE_BUSY 등 관측 시 그 런을 재시도/failures로 처리.
+    (1) fs_write 충돌이 없고, SQLite에서 **런별 project_key가 달라** 링크가 더 깨끗하다.
+- **(위험 2) SQLite 경합:** 여러 kiro-cli가 전역 DB에 동시 write하나, 실측상 2-way 동시 실행이
+  둘 다 성공(대화 저장, exit 0). `max_parallel` **기본 2**(실측된 값 — 3+는 3-way 프로브로 확인
+  후 상향, "측정한 것만 주장" 규율), SQLITE_BUSY 등 관측 시 그 런을 재시도/failures로 처리.
+- **(위험 3) 격리 사본 정리(REQ-027):** 런별 사본/worktree는 성공·실패·타임아웃 등 **모든 종료
+  경로에서 teardown**(worktree remove / 사본 삭제)하고, 오케스트레이터 시작 시 이전 세션의 고아
+  사본을 prune(`git worktree prune` / 접두어 스윕)한다 — 고아 worktree가 같은 경로 재사용 런의
+  `worktree add`를 실패시키기 때문(dev-workflow "테스트 자원 정리" 규율).
 - **SUT 준비 실패:** 순차 리셋 또는 병렬 사본 생성이 실패하면 그 런을 시도하지 않고 `failures[]`에
   사유 기록(다음 런 계속).
 - **비용 확인 게이트(비가역·자금 — 리뷰 I8/I10):** 실 invoker 실런은 CLI가 **예상 크레딧 =
@@ -244,12 +248,13 @@ conversation_id, credits`.
 - **E2E-10 (실패·타임아웃·입력 검증):** invoker 비0 종료/타임아웃 런이 failures[]+원장(측정 불가
   지표 null+notes)에 기록되고 후속 런 계속; --sut/--db/--endpoints/experiment.toml 부재·손상 →
   종료코드 2 + 진단(트레이스백 아님).
-- **E2E-11 (병렬 격리):** execution=parallel에서 동시 실행되는 런들이 서로 다른 격리 cwd(사본)를
-  받아 동시 실행 수가 max_parallel을 넘지 않고, 각 런 output_chars가 다른 런 산출물에 오염되지
-  않으며(각자 사본 집계), 링크가 런별 project_key로 정확히 귀속된다. (가짜 invoker + fixture SQLite.)
+- **E2E-11 (병렬 격리 + 정리):** execution=parallel에서 동시 실행되는 런들이 서로 다른 격리
+  cwd(사본)를 받아 동시 실행 수가 max_parallel을 넘지 않고, 각 런 output_chars가 다른 런 산출물에
+  오염되지 않으며(각자 사본 집계), 링크가 런별 project_key로 정확히 귀속되고, **각 격리 사본이
+  성공·실패 종료 후 teardown되며 시작 시 고아가 prune된다**. (가짜 invoker + fixture SQLite.)
 
 **완료 정의:** E2E-1~11 전부 green(크레딧 0) + 요구사항 매트릭스 100%(requirements-spec이 REQ-001~
-026 매트릭스 생성, REQ-023은 🔵 deferred). 실런(§9)은 그 다음.
+027 매트릭스 생성, REQ-023은 🔵 deferred → 분모 26). 실런(§9)은 그 다음.
 
 ## 9. 실런 계획 (완료 정의 이후 · 비용 게이트 뒤)
 
