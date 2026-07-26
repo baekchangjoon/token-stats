@@ -33,8 +33,9 @@ README "설치" 절대로: `uv venv .venv --python 3.12 && uv pip install --pyth
 준다 — run당 한 줄, 필수 키는 `schema_version`(1), `run_id`, `variant`,
 `role`("orchestrator"), `conversation_id`:
 
-    {"schema_version": 1, "run_id": "myrun-01", "variant": "myarm",
-     "role": "orchestrator", "conversation_id": "<대화 id>"}
+    {"schema_version": 1, "run_id": "myrun-01", "variant": "myarm", "role": "orchestrator", "conversation_id": "<대화 id>"}
+
+이 JSON은 반드시 **한 줄**로 이어 쓴다(줄바꿈 금지 — JSONL).
 
 `conversation_id` 후보는 DB에서 조회해 보여준다:
 `sqlite3 <db> "SELECT conversation_id, key FROM conversations_v2 ORDER BY updated_at DESC LIMIT 10"`.
