@@ -1,0 +1,307 @@
+# token-stats 사용성 개선 요구사항명세
+
+> 출처(design spec): docs/superpowers/specs/2026-07-26-usability-improvements-design.md
+> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트를 가짐 (대상 매트릭스 전부 green)
+
+## 요구사항 목록
+
+### REQ-001 — kiro-stats MD에 단계 구조 표 렌더
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `kiro-stats` MD 리포트의 "마커 분석" 절에 `views.marker.stages`의 단계 이름을
+  행으로 갖는 표를 렌더한다. 비-bedrock 모드에서는 단일 열 표(`| 단계 |`)로,
+  유효한 마크다운이어야 한다. JSON 스키마·분석 로직은 무변경.
+- 수용기준:
+  - Given bedrock 또는 plan fixture DB와 원장, When `kiro-stats`를 실행하면,
+    Then MD 리포트에 단계 이름(`prestep`/`step3`/…)이 행으로 있는 표가 존재한다.
+- 검증 레벨: E2E black-box
+
+### REQ-002 — bedrock 모드에서 단계별 cost_usd·out_tokens 열
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `billing.mode == "bedrock_token"`일 때만 단계 표에 `cost_usd`·`out_tokens`
+  열을 추가한다. 열 헤더는 JSON 키 명칭 그대로, 값은 `views.marker.stages`와 동일.
+- 수용기준:
+  - Given bedrock fixture, When 실행하면, Then MD 단계 표에 `cost_usd`·`out_tokens`
+    열이 있고 각 셀 값이 같은 실행의 stats.json 값과 일치한다.
+- 검증 레벨: E2E black-box
+
+### REQ-003 — 비-bedrock 모드 수치 열 부재(정직 게이트 유지)
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `plan_credit`/`mixed`/`unknown` 모드에서는 단계 표에 수치 열(헤더 포함)이
+  아예 생성되지 않는다. 기존 음성통제(`"$" not in md`, `"cost_usd" not in md`)가
+  변경 후에도 성립한다.
+- 수용기준:
+  - Given plan fixture(토큰 전부 null), When 실행하면, Then MD에 단계 표는 있으나
+    `$`·`cost_usd`·토큰 열이 없다.
+  - Given plan+bedrock 혼합 원장, When 실행하면, Then 위와 동일한 억제 +
+    `mixed_billing_modes` 경고가 유지된다.
+- 검증 레벨: E2E black-box
+
+### REQ-004 — stages 빈 경우 표 생략과 사유 명시
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: 조인된 대화가 전부 마커<3이라 `stages`가 비면 단계 표를 생략하고 사유 한
+  줄을 리포트에 남긴다. exit 0. 이를 트리거하는 fixture 생성기
+  (`sparse_marker_conv()`)를 `tests/fixtures/kiro/build.py`에 추가한다.
+- 수용기준:
+  - Given 마커 2개 이하 대화만 있는 DB, When 실행하면, Then exit 0이고 MD에 단계
+    표가 없으며 생략 사유 한 줄이 있다.
+- 검증 레벨: E2E black-box
+
+### REQ-005 — Kiro CLI 호환 kiro-stats 스킬 신설
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `.claude/skills/kiro-stats/SKILL.md`를 에이전트 무관 산문 지시서로 신설한다.
+  흐름: DB 위치 확인(macOS 기본 경로 명시, 타 OS는 바로 질문) → 원장 확인/최소 원장
+  생성 → CLI 실행(엔진 준비 포함) → 과금모드·limits 요약 전달(수치 창작 금지).
+- 수용기준:
+  - Given 프로젝트 컨텍스트가 없는 신선한 에이전트와 픽스처 DB, When SKILL.md만
+    보고 절차를 따르면, Then 분석 리포트 산출까지 완주한다(워크스루 1회).
+  - Given SKILL.md, When 프론트매터·구조를 검사하면, Then name/description이 있고
+    Claude 전용 도구명이 본문에 없다.
+- 검증 레벨: agent walkthrough + lint (산문 지시서 — 자동 E2E 불가, plan에 명시)
+
+### REQ-006 — guide.md 타 에이전트 사용 절 + §7 모순 문구 정정
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `docs/guide.md`에 "다른 에이전트(Kiro 등)에서 스킬 쓰기" 절을 추가하고,
+  §7의 "트랜스크립트는 Claude Code 세션 JSONL 전용 — 다른 에이전트 로그는 못
+  읽는다" 문구를 kiro-stats(SQLite)를 예외로 명시하도록 정정한다.
+- 수용기준:
+  - Given 갱신된 guide.md, When 검사하면, Then 타 에이전트 절이 존재하고 §7이
+    kiro-stats SQLite 경로를 예외로 명시한다.
+- 검증 레벨: docs check (grep 수준)
+
+### REQ-007 — README 첫 실행 명령 복붙 가능화
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: README "첫 실행"의 기본 명령에서 `--sut`를 제거해 저장소 클론 직후 그대로
+  복붙하면 exit 0이 나오게 하고, `--sut` 포함 변형을 바로 아래 부기한다.
+- 수용기준:
+  - Given 갱신된 README의 기본 명령 블록, When 그대로 실행하면, Then exit 0이고
+    리포트가 생성된다.
+- 검증 레벨: E2E black-box (README 명령 재현)
+
+### REQ-008 — guide.md ledger 계약 범위·동시 실행 주의 명시
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `docs/guide.md`에 ① `tokenstats-ledger` parity 정본은 세션1 트랜스크립트형
+  run이며 하네스 세그먼트형 원장은 재생성 계약 밖임을, ② read-modify-write가 동시
+  실행에 안전하지 않음을 명시한다.
+- 수용기준:
+  - Given 갱신된 guide.md, When 검사하면, Then 두 사실이 명시돼 있다.
+- 검증 레벨: docs check
+
+### REQ-009 — Profile.paths 필드와 [paths] 파싱(단일 메커니즘)
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `Profile` 데이터클래스에 `paths: dict = field(default_factory=dict)`를
+  추가하고 `load_profile()`이 `raw.get("paths", {})`를 담는다. 세 CLI가 같은
+  `load_profile()`을 공유한다(별도 경량 리더 금지).
+- 수용기준:
+  - Given `[paths]` 섹션이 있는 TOML, When `load_profile()`로 로드하면, Then
+    `profile.paths`에 해당 dict가 담기고 기존 필드는 영향이 없다.
+- 검증 레벨: integration (unit)
+
+### REQ-010 — 프로파일 name 옵셔널화
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: TOML에 `name`이 없으면 파일명 stem을 기본값으로 쓴다. `[paths]`만 있는
+  TOML도 `load_profile()`을 통과한다. 내장 프로파일·기존 TOML 동작은 불변.
+- 수용기준:
+  - Given `[paths]`만 있는 TOML, When 로드하면, Then 에러 없이 name=파일 stem인
+    Profile이 반환된다.
+- 검증 레벨: integration (unit)
+
+### REQ-011 — [paths]만으로 token-stats 단독 실행
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `[paths]`에 필요한 경로가 모두 선언된 프로파일 TOML로
+  `token-stats --profile p.toml`만 실행하면 리포트가 생성된다. 상대경로는 TOML
+  파일 위치 기준으로 해석하고 `~`를 확장한다.
+- 수용기준:
+  - Given 상대경로를 포함한 `[paths]` 프로파일, When `--profile`만으로 실행하면,
+    Then exit 0이고 out/json이 TOML 위치 기준 경로에 생성된다.
+- 검증 레벨: E2E black-box
+
+### REQ-012 — CLI 인자가 [paths]에 우선
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: 같은 키가 CLI 인자와 `[paths]` 양쪽에 있으면 CLI 인자가 이긴다.
+- 수용기준:
+  - Given `[paths].out`과 다른 `--out`을 동시 지정, When 실행하면, Then `--out`
+    경로에 산출물이 생긴다.
+- 검증 레벨: E2E black-box
+
+### REQ-013 — 경로 누락 시 병합 후 진단(exit 2)
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: argparse `required=True` 제거 후, `[paths]` 병합 직후(자동탐지 분기 진입
+  이전)에 필수 경로 누락을 검증한다. 누락 시 어떤 키가 CLI에도 `[paths]`에도
+  없는지 stderr에 나열하고 exit 2.
+- 수용기준:
+  - Given 필수 키가 어느 쪽에도 없는 호출, When 실행하면, Then stderr에 누락 키가
+    나열되고 exit 2다.
+  - Given `--profile` 생략 + 필수 인자 직접 지정, When 실행하면, Then 기존 자동탐지
+    동작이 그대로다(회귀 없음).
+- 검증 레벨: E2E black-box
+
+### REQ-014 — stage-stats·kiro-stats의 [paths] 적용
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `stage-stats`·`kiro-stats`도 같은 메커니즘으로 `[paths]`를 쓰며, 각 CLI는
+  자기가 아는 키만 사용하고 모르는 키는 무시한다.
+- 수용기준:
+  - Given 세 CLI 키가 섞인 `[paths]`, When `stage-stats`/`kiro-stats`를 `--profile`
+    만으로 실행하면, Then 각자 자기 키로 exit 0 산출하고 모르는 키에 에러가 없다.
+- 검증 레벨: E2E black-box
+
+### REQ-015 — kiro-stats --profile 플래그 추가
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `kiro-stats`에 `--profile`을 추가하되 이 단계에서는 `[paths]` 해석 용도로만
+  쓴다(도메인 섹션의 kiro 적용은 범위 밖).
+- 수용기준:
+  - Given `[paths]` 프로파일, When `kiro-stats --profile p.toml`만으로 실행하면,
+    Then db/ledger/out을 `[paths]`에서 읽어 exit 0.
+- 검증 레벨: E2E black-box
+
+### REQ-016 — 5개 CLI --version
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: 5개 CLI 전부 `--version` 지원 — `importlib.metadata` 기반, 출력 후 exit 0.
+  `PackageNotFoundError` 시 `"unknown"` 폴백(크래시 금지).
+- 수용기준:
+  - Given 설치된 5개 콘솔 스크립트 각각, When `--version`을 주면, Then exit 0과
+    버전 문자열을 출력한다.
+- 검증 레벨: E2E black-box
+
+### REQ-017 — ledger 세그먼트형 입력 stderr 안내
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `tokenstats-ledger`가 run 디렉터리에서 `*_seg*.json` 흔적을 감지하면 stderr
+  1줄 안내를 낸다(하네스 원장 방식 run — 재생성 원장은 main/total 구조). 산출
+  원장·종료코드는 기존과 동일.
+- 수용기준:
+  - Given 세그먼트형 흔적이 있는 run, When 원장을 생성하면, Then stderr에 안내
+    1줄이 있고 산출 파일·exit 코드는 기존과 동일하다.
+- 검증 레벨: E2E black-box
+
+### REQ-018 — 트랜스크립트형 run은 안내 없음(parity 불변)
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: 세션1 트랜스크립트형 run에는 REQ-017의 안내가 나오지 않으며, 기존 REQ-037
+  parity 테스트가 불변 통과한다.
+- 수용기준:
+  - Given 세션1 트랜스크립트형 run, When 원장을 생성하면, Then stderr에 해당 안내가
+    없고 parity 테스트가 green이다.
+- 검증 레벨: E2E black-box
+
+### REQ-019 — /token-stats 스킬 갱신
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `.claude/skills/token-stats/SKILL.md`를 갱신한다 — "CLI 4종"→5종, 분석
+  대상이 Kiro SQLite면 kiro-stats 스킬 절차로 라우팅하는 분기, `[paths]` 프로파일
+  활용 권장 한 줄.
+- 수용기준:
+  - Given 갱신된 SKILL.md, When 검사하면, Then "4종" 문구가 없고 kiro 라우팅 분기와
+    `[paths]` 언급이 있다.
+- 검증 레벨: docs check
+
+### REQ-020 — 문서 동기화(README·profile-schema·stats-json-contract)
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: ① README — kiro 단계 표 렌더 규칙(bedrock에서만 비용 열), 첫 실행 절 개편,
+  `[paths]`·`--version` 소개, 스킬 2종 안내. ② `docs/profile-schema.md` — `[paths]`
+  절 + 이식성 주의(`*.local.toml` 권고). ③ `docs/stats-json-contract.md` —
+  kiro-stats stats.json 스키마 절(현행 기록, 스키마 무변경).
+- 수용기준:
+  - Given 갱신된 세 문서, When 검사하면, Then 위 각 항목이 실제 구현 행위와
+    일치하게 기술돼 있다.
+- 검증 레벨: docs check
+
+### REQ-021 — 기존 안전그물 불변(회귀 없음)
+
+- 유형: Non-functional
+- 우선순위: Must
+- 설명: 기존 테스트 스위트(197 passed 기준)와 골든 테스트가 전부 green을 유지한다.
+  token-stats/stage-stats 리포트 출력(헤더의 `tools/token_stats.py` 문구 포함)은
+  byte 불변. kiro-stats JSON 스키마 무변경.
+- 수용기준:
+  - Given 구현 완료 브랜치, When 전체 스위트를 돌리면, Then 실패 0건이고 골든
+    테스트가 통과한다.
+- 검증 레벨: 전체 회귀 스위트
+
+### REQ-022 — 스킬 워크스루 검증
+
+- 유형: Non-functional
+- 우선순위: Should
+- 설명: 신설 kiro-stats 스킬(REQ-005)에 대해 프로젝트 컨텍스트 없는 신선한
+  서브에이전트가 SKILL.md만으로 픽스처 DB 분석을 완주하는 워크스루를 1회 수행하고
+  결과를 기록한다.
+- 수용기준:
+  - Given 신선한 서브에이전트, When SKILL.md만 제공하면, Then 리포트 산출까지
+    완주하거나, 막힌 지점이 SKILL.md 수정으로 해소된다.
+- 검증 레벨: agent walkthrough
+
+## 추적 매트릭스
+
+| REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
+|--------|----------|-------------|-------|--------|
+| REQ-001 | 단계 구조 표 렌더 | tests/e2e/test_usability.py::test_req001_stage_table_rendered | E2E | 🔴 planned |
+| REQ-002 | bedrock 단계별 비용 열 | tests/e2e/test_usability.py::test_req002_bedrock_stage_cost_columns | E2E | 🔴 planned |
+| REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_non_bedrock_no_cost_columns | E2E | 🔴 planned |
+| REQ-004 | 빈 stages 표 생략+사유 | tests/e2e/test_usability.py::test_req004_empty_stages_omitted_with_reason | E2E | 🔴 planned |
+| REQ-005 | Kiro 호환 스킬 신설 | REQ-022 워크스루 + skill lint | walkthrough | 🔴 planned |
+| REQ-006 | guide 타 에이전트 절+§7 정정 | tests/e2e/test_usability.py::test_req006_guide_other_agents_section | docs | 🔴 planned |
+| REQ-007 | README 복붙 명령 | tests/e2e/test_usability.py::test_req007_readme_first_run_no_sut | E2E | 🔴 planned |
+| REQ-008 | guide ledger 계약·동시성 | tests/e2e/test_usability.py::test_req008_guide_ledger_contract_note | docs | 🔴 planned |
+| REQ-009 | Profile.paths 파싱 | tests/unit/test_profile_paths.py::test_req009_paths_parsed | unit | 🔴 planned |
+| REQ-010 | name 옵셔널화 | tests/unit/test_profile_paths.py::test_req010_name_optional_stem_default | unit | 🔴 planned |
+| REQ-011 | [paths] 단독 실행 | tests/e2e/test_usability.py::test_req011_paths_only_profile_runs | E2E | 🔴 planned |
+| REQ-012 | CLI 인자 우선 | tests/e2e/test_usability.py::test_req012_cli_args_override_paths | E2E | 🔴 planned |
+| REQ-013 | 누락 진단 exit 2 | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2 | E2E | 🔴 planned |
+| REQ-014 | 3개 CLI [paths] | tests/e2e/test_usability.py::test_req014_stage_and_kiro_use_paths | E2E | 🔴 planned |
+| REQ-015 | kiro --profile | tests/e2e/test_usability.py::test_req015_kiro_profile_flag | E2E | 🔴 planned |
+| REQ-016 | 5 CLI --version | tests/e2e/test_usability.py::test_req016_version_flag_all_clis | E2E | 🔴 planned |
+| REQ-017 | 세그먼트형 stderr 안내 | tests/e2e/test_usability.py::test_req017_segmented_run_notice | E2E | 🔴 planned |
+| REQ-018 | 트랜스크립트형 무안내 | tests/e2e/test_usability.py::test_req018_transcript_run_no_notice | E2E | 🔴 planned |
+| REQ-019 | /token-stats 스킬 갱신 | tests/e2e/test_usability.py::test_req019_token_stats_skill_updated | docs | 🔴 planned |
+| REQ-020 | 문서 동기화 3종 | tests/e2e/test_usability.py::test_req020_docs_synced | docs | 🔴 planned |
+| REQ-021 | 안전그물 불변 | 기존 전체 스위트 + tests/golden (실패 0) | regression | 🔴 planned |
+| REQ-022 | 스킬 워크스루 | 신선한 서브에이전트 워크스루 기록 | walkthrough | 🔴 planned |
+
+Coverage: 0/22 green (0%) — target 100% (대상: Must 21 + 미연기 Should 1(REQ-022))
+
+## 커버리지 규칙
+
+- 분모 = Must 21건 + 미연기 Should 1건(REQ-022) = 22건.
+- Could/Won't 없음. 연기 시 해당 REQ를 🔵로 표시하고 분모에서 제외하며 사유를
+  이 문서에 남긴다.
+- docs check 레벨 REQ(006/008/019/020)는 grep 수준 자동 검사를 E2E 파일에 포함해
+  "문서가 실제로 그렇게 말하는지"를 기계로 잠근다. 문서 내용의 의미적 정확성은
+  PR 문서동기화 게이트에서 사람이 본다.
+- 스킬 REQ(005/022)는 산문 지시서라 자동 E2E가 불가 — 워크스루+lint로 대체하며,
+  이 대체 사실을 plan에 명시한다(design spec E2E 절과 동일).
