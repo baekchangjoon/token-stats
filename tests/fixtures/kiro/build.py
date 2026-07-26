@@ -159,6 +159,11 @@ def sparse_marker_conv():
 
     _STAGE_PLAN 4단계 중 앞 2단계 history 항목만 남긴다 → LEGACY 마커 2개.
     marker_view 는 마커<3 대화를 파이프라인 run 으로 세지 않으므로 stages 가 빈다.
+
+    ⚠️  마커 필터링 필수: parse_sequence는 각 마커를 (a) 명령 텍스트 리터럴과
+    (b) 다음 턴의 echo stdout에서 이중 카운트하므로, history[:2]만으로는
+    n_markers가 3이 되어 stages가 비지 않는다. 따라서 두 번째 단계의
+    execute_bash를 제거해 n_markers=2로 낮춰 REQ-004를 성립시킨다.
     """
     conv = _conv("bedrock_token", "anthropic.claude-sonnet-4-20250514", "USD")
     conv["history"] = conv["history"][:2]
