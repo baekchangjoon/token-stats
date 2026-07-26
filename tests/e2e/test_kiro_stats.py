@@ -177,6 +177,7 @@ def test_e2e_mixed_billing_suppresses_usd_and_discloses(tmp_path):
         # 거짓 $0 누출 금지: md·json 어디에도 USD/토큰 수치가 없어야.
         assert "cost_usd" not in md and "cost_usd" not in jsraw, order
         assert "$" not in md, order
+        assert "| 단계 |" in md, order   # usability REQ-003(b): 혼합 모드도 구조는 렌더
         assert '"input_tokens"' not in jsraw, order
         # 정직한 공시: mixed 한계 + 경고.
         codes = [x["code"] for x in stats["limits"]]

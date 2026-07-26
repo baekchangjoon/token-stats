@@ -154,6 +154,23 @@ def unknown_conv():
     return _conv("bedrock_token", "mystery", "Foo")
 
 
+def sparse_marker_conv():
+    """마커 2개(<3) 대화 — usability REQ-004(빈 stages → 단계 표 생략) 트리거용.
+
+    _STAGE_PLAN 4단계 중 앞 2단계 history 항목만 남긴다 → LEGACY 마커 2개.
+    marker_view 는 마커<3 대화를 파이프라인 run 으로 세지 않으므로 stages 가 빈다.
+    """
+    conv = _conv("bedrock_token", "anthropic.claude-sonnet-4-20250514", "USD")
+    conv["history"] = conv["history"][:2]
+    # 마커 카운트 제한: 두 번째 단계의 마커 명령을 제거해 n_markers < 3이 되도록
+    if conv["history"][1]["assistant"].get("ToolUse"):
+        conv["history"][1]["assistant"]["ToolUse"]["tool_uses"] = [
+            t for t in conv["history"][1]["assistant"]["ToolUse"]["tool_uses"]
+            if t.get("name") != "execute_bash"
+        ]
+    return conv
+
+
 def subagent_convs(nested: bool):
     """REQ-010 조인 카디널리티 두 케이스(§1.8 미확정 — 두 경우 모두 fixture로 지원).
 

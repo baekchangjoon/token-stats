@@ -296,10 +296,10 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 단계 구조 표 렌더 | tests/e2e/test_usability.py::test_req001_stage_table_rendered + tests/unit/test_kiro_report.py::test_req001_out_of_schema_stage_order | E2E+unit | 🔴 planned |
-| REQ-002 | bedrock 단계별 비용 열 | tests/e2e/test_usability.py::test_req002_bedrock_stage_cost_columns | E2E | 🔴 planned |
-| REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_plan_no_cost_columns + 기존 test_e2e_mixed_billing_suppresses_usd_and_discloses 확장 | E2E | 🔴 planned |
-| REQ-004 | 빈 stages 표 생략+사유 | tests/e2e/test_usability.py::test_req004_empty_stages_omitted_with_reason | E2E | 🔴 planned |
+| REQ-001 | 단계 구조 표 렌더 | tests/e2e/test_usability.py::test_req001_stage_table_rendered + tests/unit/test_kiro_report.py::test_req001_out_of_schema_stage_order | E2E+unit | 🟢 green |
+| REQ-002 | bedrock 단계별 비용 열 | tests/e2e/test_usability.py::test_req002_bedrock_stage_cost_columns | E2E | 🟢 green |
+| REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_plan_no_cost_columns + 기존 test_e2e_mixed_billing_suppresses_usd_and_discloses 확장 | E2E | 🟢 green |
+| REQ-004 | 빈 stages 표 생략+사유 | tests/e2e/test_usability.py::test_req004_empty_stages_omitted_with_reason | E2E | 🟢 green |
 | REQ-005 | Kiro 호환 스킬 신설 | REQ-022 워크스루 + skill lint | walkthrough | 🔴 planned |
 | REQ-006 | guide 타 에이전트 절+§7 정정 | tests/e2e/test_usability.py::test_req006_guide_other_agents_section | docs | 🔴 planned |
 | REQ-007 | README 복붙 명령 | tests/e2e/test_usability.py::test_req007_readme_first_run_no_sut | E2E | 🔴 planned |

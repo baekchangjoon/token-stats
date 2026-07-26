@@ -36,3 +36,10 @@ def test_collect_limits_plan_and_unknown():
     assert any(x["code"] for x in lp)
     lu = report.collect_limits({"mode": "unknown"})
     assert any("unknown" in x["code"] or "판정" in x["message"] for x in lu)
+
+
+def test_req001_out_of_schema_stage_order():
+    """usability REQ-001: 스키마 선언 순서 우선, 체계 밖 단계는 뒤에."""
+    from tokenstats.kiro.report import _stage_table
+    lines = _stage_table({"weird_stage": {}, "step3": {}}, "plan_credit")
+    assert lines.index("| step3 |") < lines.index("| weird_stage |")
