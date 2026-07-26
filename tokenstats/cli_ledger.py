@@ -76,6 +76,13 @@ def main(argv=None) -> int:
         all_rows, new_ids = [], []
         for d in run_dirs:
             run_id = d.name
+            # usability REQ-017: transcript 와 스테이지 결과가 공존하면 transcript 를
+            # 우선해 세그먼트 분해가 사라진다 — 조용히 넘기지 않고 알린다(동작 불변).
+            if (d / "transcript.jsonl").exists() and list(d.glob(f"{run_id}_*.json")):
+                print(f"주의: {run_id}: transcript.jsonl 과 스테이지 결과 json 이 "
+                      "공존합니다 — 트랜스크립트를 우선하므로 재생성 원장은 "
+                      "main/total 구조가 되고 스테이지 파일의 세그먼트 분해는 "
+                      "반영되지 않습니다.", file=sys.stderr)
             if args.run and args.arm is not None:
                 if args.n is None or args.rep is None:
                     raise LedgerGenError("--arm 을 직접 지정하면 --n/--rep 도 함께 지정해야 합니다.")

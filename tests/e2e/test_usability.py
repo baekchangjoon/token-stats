@@ -179,3 +179,46 @@ def test_req016_version_flag_all_clis(tmp_path, script):
     assert p.returncode == 0, f"{script} --version exit non-zero: {p.stderr}"
     expected = f"{script} {version('tokenstats')}"
     assert p.stdout.strip() == expected, f"Expected '{expected}', got '{p.stdout.strip()}'"
+
+
+def _minimal_transcript_run(tmp_path, run_id):
+    """transcript.jsonl 하나만 있는 최소 run 디렉터리 생성."""
+    d = tmp_path / run_id
+    d.mkdir()
+    line = json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+                       "message": {"id": "m1", "model": "claude-opus-4-8",
+                                   "usage": {"output_tokens": 5}}})
+    (d / "transcript.jsonl").write_text(line + "\n")
+    return d
+
+
+def test_req017_coexistence_notice(tmp_path):
+    """usability REQ-017: transcript+스테이지 json 공존 → stderr 안내, 동작 불변."""
+    d = _minimal_transcript_run(tmp_path, "arm-n1-r1")
+    (d / "arm-n1-r1_seg00_x.json").write_text("{}")
+    led = tmp_path / "l.jsonl"
+    p = _run("tokenstats.cli_ledger",
+             ["--run", str(d), "--out", str(led)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "main/total" in p.stderr
+    assert led.exists()
+
+
+def test_req018_transcript_only_no_notice(tmp_path):
+    """usability REQ-018: 트랜스크립트형(공존 없음)은 안내 없음."""
+    d = _minimal_transcript_run(tmp_path, "arm-n1-r2")
+    led = tmp_path / "l.jsonl"
+    p = _run("tokenstats.cli_ledger",
+             ["--run", str(d), "--out", str(led)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "main/total" not in p.stderr
+
+
+def test_req018_session1_parity_no_notice(tmp_path):
+    """usability REQ-018: 세션1 계약 안 run 도 안내 없음 (parity 불변은 기존 REQ-037 테스트가 잠금)."""
+    led = tmp_path / "l.jsonl"
+    p = _run("tokenstats.cli_ledger",
+             ["--run", str(SESSION1 / "runs" / "batched-n1-r1"),
+              "--out", str(led)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "main/total" not in p.stderr
