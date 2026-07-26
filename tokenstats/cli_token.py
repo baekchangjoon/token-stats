@@ -12,6 +12,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
 from tokenstats.core.dataset import SelectionEmpty, autodetect, check_selection
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.ledger import load_ledger
@@ -31,6 +32,11 @@ _AUTODETECT_NOTE = (
     "> 정확한 판정이 필요하면 `--profile`로 내장 프로파일"
     f"({', '.join(builtin_names())}) 또는 TOML 경로를 지정하십시오.\n\n"
 )
+
+_EMPTY_CELLS_NOTE = (
+    "> **프로파일에 [[cells]] 선언이 없습니다** — 셀 기반 뷰는 빈 표가 됩니다. "
+    "[paths] 전용 프로파일이라면 의도된 상태이지만, 실 분석에는 [[cells]] 선언이 "
+    "필요합니다.\n\n")
 
 
 def _autodetect_profile(runs: Path, ledger: Path) -> Profile:
@@ -76,13 +82,13 @@ def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="token-stats",
         description="실험 산출물에서 다중 뷰 토큰 사용량 통계를 추출한다")
-    ap.add_argument("--ledger", required=True, type=Path, help="run_ledger.jsonl")
-    ap.add_argument("--runs", required=True, type=Path, help="run 디렉터리들의 부모")
+    ap.add_argument("--ledger", type=Path, default=None, help="run_ledger.jsonl")
+    ap.add_argument("--runs", type=Path, default=None, help="run 디렉터리들의 부모")
     ap.add_argument("--endpoints", type=Path, default=None,
                     help="endpoints.json — 생략 시 EP 귀속 뷰(C·D 일부)가 사유와 함께 생략")
     ap.add_argument("--sut", type=Path, default=None,
                     help="SUT 소스 루트 (정적 슬라이스용) — 생략 시 뷰 C가 사유와 함께 생략")
-    ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
+    ap.add_argument("--out", type=Path, default=None, help="리포트 md 출력 경로")
     ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--profile", default=None,
                     help=f"프로파일 이름({', '.join(builtin_names())}) 또는 TOML 경로")
@@ -123,6 +129,21 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
 
 def main(argv=None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
+
+    # usability REQ-013: [paths] 병합·필수 검증은 경로 존재 검사·autodetect 이전.
+    autodetect_mode = args.profile is None
+    profile = None
+    if not autodetect_mode:
+        try:
+            profile = load_profile(args.profile)
+        except ProfileError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        apply_profile_paths(args, profile,
+                            ["ledger", "runs", "endpoints", "sut", "out", "json"])
+    if exit2_if_missing(args, ["ledger", "runs", "out"], "token-stats"):
+        return 2
+
     # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--ledger", args.ledger), ("--runs", args.runs),
                      ("--endpoints", args.endpoints), ("--sut", args.sut)):
@@ -144,15 +165,9 @@ def main(argv=None) -> int:
         print(f"--ledger JSONL 파싱 실패: {args.ledger} ({e})", file=sys.stderr)
         return 2
 
-    autodetect_mode = args.profile is None
     if autodetect_mode:
         profile = _autodetect_profile(args.runs, args.ledger)
     else:
-        try:
-            profile = load_profile(args.profile)
-        except ProfileError as e:
-            print(str(e), file=sys.stderr)
-            return 2
         try:
             check_selection(profile, args.runs, profile.default_reps)
         except SelectionEmpty as e:
@@ -168,6 +183,11 @@ def main(argv=None) -> int:
     skip_lines = [line.strip() for line in report.splitlines() if "생략" in line]
     if autodetect_mode:
         report = _AUTODETECT_NOTE + report
+    elif not profile.cells:
+        # usability REQ-011: 명시 프로파일인데 셀 0건 — 조용한 빈 리포트 금지.
+        report = _EMPTY_CELLS_NOTE + report
+        print("프로파일에 [[cells]] 선언이 없습니다 — 셀 기반 뷰는 빈 표입니다.",
+              file=sys.stderr)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report)
     print(f"written: {args.out}")

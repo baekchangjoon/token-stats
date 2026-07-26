@@ -306,9 +306,9 @@
 | REQ-008 | guide ledger 계약·동시성 | tests/e2e/test_usability.py::test_req008_guide_ledger_contract_note | docs | 🔴 planned |
 | REQ-009 | Profile.paths 파싱 | tests/unit/test_profile_paths.py::test_req009_paths_parsed | unit | 🟢 green |
 | REQ-010 | name 옵셔널화 | tests/unit/test_profile_paths.py::test_req010_name_optional_stem_default | unit | 🟢 green |
-| REQ-011 | [paths] 단독 실행 | tests/e2e/test_usability.py::test_req011_paths_only_profile_runs | E2E | 🔴 planned |
-| REQ-012 | CLI 인자 우선 | tests/e2e/test_usability.py::test_req012_cli_args_override_paths | E2E | 🔴 planned |
-| REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + tests/unit/test_profile_paths.py::test_req013_non_string_paths_value_profileerror | E2E+unit | 🔴 planned |
+| REQ-011 | [paths] 단독 실행 | tests/e2e/test_usability.py::test_req011_paths_only_profile_runs | E2E | 🟢 green |
+| REQ-012 | CLI 인자 우선 | tests/e2e/test_usability.py::test_req012_cli_args_override_paths | E2E | 🟢 green |
+| REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + tests/unit/test_profile_paths.py::test_req013_non_string_paths_value_profileerror | E2E+unit | 🟡 partial (cli_token 완료·cli_stage/cli_kiro는 Task 4) |
 | REQ-014 | stage/kiro 2개 CLI [paths] 적용(token-stats는 REQ-009~013) | tests/e2e/test_usability.py::test_req014_stage_and_kiro_use_paths | E2E | 🔴 planned |
 | REQ-015 | kiro --profile | tests/e2e/test_usability.py::test_req015_kiro_profile_flag | E2E | 🔴 planned |
 | REQ-016 | 5 CLI --version | tests/e2e/test_usability.py::test_req016_version_flag_all_clis | E2E | 🔴 planned |

@@ -71,3 +71,58 @@ def test_req004_empty_stages_omitted_with_reason(tmp_path):
     md = out.read_text()
     assert "| 단계 |" not in md
     assert "단계 표 생략" in md
+
+
+def _paths_profile(tmp_path, extra="", name="p.toml"):
+    body = (f'[paths]\nledger = "{SESSION1}/run_ledger.jsonl"\n'
+            f'runs = "{SESSION1}/runs"\n'
+            'out = "out/r.md"\njson = "out/r.json"\n' + extra)
+    f = tmp_path / name
+    f.write_text(body)
+    return f
+
+
+def test_req011_paths_only_profile_runs(tmp_path):
+    """usability REQ-011: [paths]만으로 실행 — 상대 out 은 TOML 위치 기준."""
+    f = _paths_profile(tmp_path)
+    p = _run("tokenstats.cli_token", ["--profile", str(f)], cwd=REPO)
+    assert p.returncode == 0, p.stderr
+    md = (tmp_path / "out" / "r.md").read_text()
+    assert (tmp_path / "out" / "r.json").exists()
+    # 빈 cells 프로파일 명시 — 조용한 생략 금지 (REQ-011 AC2)
+    assert "[[cells]] 선언이 없습니다" in md
+    assert "[[cells]]" in p.stderr
+
+
+def test_req012_cli_args_override_paths(tmp_path):
+    f = _paths_profile(tmp_path)
+    cli_out = tmp_path / "cli.md"
+    p = _run("tokenstats.cli_token",
+             ["--profile", str(f), "--out", str(cli_out)], cwd=REPO)
+    assert p.returncode == 0, p.stderr
+    assert cli_out.exists()
+    assert not (tmp_path / "out" / "r.md").exists()
+
+
+@pytest.mark.parametrize("mod,missing", [
+    ("tokenstats.cli_token", "--ledger"),
+    ("tokenstats.cli_stage", "--runs"),
+    ("tokenstats.cli_kiro", "--db"),
+])
+def test_req013_missing_paths_diagnostic_exit2(tmp_path, mod, missing):
+    """usability REQ-013: 3-CLI 공통 — 누락 키 나열 + exit 2."""
+    f = tmp_path / "empty.toml"
+    f.write_text("[paths]\n")
+    p = _run(mod, ["--profile", str(f)], cwd=tmp_path)
+    assert p.returncode == 2
+    assert missing in p.stderr
+
+
+def test_req013_autodetect_regression(tmp_path):
+    """usability REQ-013 AC2: --profile 생략 + 직접 인자 = 기존 자동탐지 그대로."""
+    out = tmp_path / "r.md"
+    p = _run("tokenstats.cli_token",
+             ["--ledger", str(SESSION1 / "run_ledger.jsonl"),
+              "--runs", str(SESSION1 / "runs"), "--out", str(out)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "자동탐지 모드" in out.read_text()
