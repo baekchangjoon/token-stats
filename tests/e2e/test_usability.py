@@ -3,6 +3,7 @@ docs/superpowers/requirements/2026-07-26-usability-improvements-requirements.md.
 블랙박스: 설치된 모듈을 서브프로세스로 구동 (tests/e2e/test_kiro_stats.py 관례)."""
 import json
 import subprocess
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -171,9 +172,10 @@ def test_req015_kiro_profile_flag(tmp_path):
     "token-stats", "stage-stats", "kiro-stats", "tokenstats-ledger",
     "tokenstats-narrate"])
 def test_req016_version_flag_all_clis(tmp_path, script):
-    """usability REQ-016: --version → exit 0 + 프로그램명과 버전 문자열."""
+    """usability REQ-016: --version → exit 0 + 정확한 버전 문자열 (설치 환경)."""
     binp = REPO / ".venv" / "bin" / script
     p = subprocess.run([str(binp), "--version"], cwd=tmp_path,
                        capture_output=True, text=True)
-    assert p.returncode == 0
-    assert script in p.stdout and len(p.stdout.split()) >= 2
+    assert p.returncode == 0, f"{script} --version exit non-zero: {p.stderr}"
+    expected = f"{script} {version('tokenstats')}"
+    assert p.stdout.strip() == expected, f"Expected '{expected}', got '{p.stdout.strip()}'"
