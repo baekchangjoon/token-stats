@@ -9,7 +9,7 @@ description: >
 
 # token-stats 분석 스킬
 
-너는 token-stats 엔진(CLI 4종)의 대화형 프런트엔드다. 원칙:
+너는 token-stats 엔진(CLI 5종 — token-stats/stage-stats/tokenstats-ledger/tokenstats-narrate/kiro-stats)의 대화형 프런트엔드다. 원칙:
 - **케이스를 사용자에게 분류시키지 않는다.** 목적·대상만 묻고, 구조(마커·서브에이전트·
   반복)는 데이터를 프로브해서 판별한다.
 - **가능한 것만 약속한다.** 프로브 결과로 "이 데이터에서 뽑을 수 있는 통계 메뉴"를
@@ -30,6 +30,9 @@ AskUserQuestion으로 분석 대상을 묻는다:
   최신 `*.jsonl`)
 - **특정 세션들** — 위 디렉터리의 목록(mtime·크기)을 보여주고 고르게 한다
 - **실험 디렉터리** — 사용자가 이미 `runs/` 류 구조를 가진 경우 경로를 받는다
+- **Kiro CLI 대화** — 분석 대상이 Claude Code 트랜스크립트가 아니라 AWS Kiro
+  CLI의 SQLite 대화라면, 이 스킬 대신 `.claude/skills/kiro-stats/SKILL.md`
+  절차를 따른다(kiro-stats CLI 사용).
 
 비교 목적인지 단일 스탯인지도 이때 함께 묻는다 (비교라면 무엇끼리인지 — 그 라벨이
 arm 이름이 된다).
@@ -68,6 +71,8 @@ arm 이름이 된다).
   말고 이유를 설명한다.
 - exit 2가 나오면 stderr 진단(기대 run_id vs 실재 run_id 교집합 등)을 그대로 보여주고
   프로파일/경로를 수정한다.
+- 같은 데이터셋을 반복 분석하면 프로파일 TOML `[paths]` 섹션에 경로를 넣어
+  `--profile`만으로 실행하게 해준다 (`docs/profile-schema.md` 참고).
 
 ## 5. 결과 전달
 

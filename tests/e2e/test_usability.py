@@ -224,6 +224,23 @@ def test_req018_session1_parity_no_notice(tmp_path):
     assert "main/total" not in p.stderr
 
 
+def test_req005_kiro_skill_exists_agent_agnostic():
+    """usability REQ-005: 스킬 존재 + 프론트매터 + Claude 전용 도구명 부재."""
+    text = (REPO / ".claude" / "skills" / "kiro-stats" / "SKILL.md").read_text()
+    assert text.startswith("---") and "name: kiro-stats" in text
+    assert "description:" in text
+    for claude_only in ("AskUserQuestion", "TodoWrite", "Task tool"):
+        assert claude_only not in text
+    assert "macOS" in text          # DB 기본 경로의 플랫폼 한정 명시
+
+
+def test_req019_token_stats_skill_updated():
+    """usability REQ-019: 5종 반영 + kiro 라우팅 + [paths] 언급."""
+    text = (REPO / ".claude" / "skills" / "token-stats" / "SKILL.md").read_text()
+    assert "4종" not in text
+    assert "kiro-stats" in text and "[paths]" in text
+
+
 def test_req017_req018_multi_run_mode_per_run_notice(tmp_path):
     """usability REQ-017/018: --runs 다중 run 모드에서 run별 안내 분리."""
     runs_dir = tmp_path / "runs"
