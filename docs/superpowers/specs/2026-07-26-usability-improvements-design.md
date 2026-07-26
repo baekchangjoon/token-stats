@@ -35,19 +35,26 @@ Kiro CLI 스킬 사용자" 다섯 관점 전부의 사용성 개선(전면 개�
 `tokenstats/kiro/report.py`의 "마커 분석" 절에 단계 표를 추가한다. 데이터 원천은
 `stats["views"]["marker"]["stages"]` — **분석 로직·JSON 스키마는 무변경**, 렌더만 추가.
 
-- 모든 과금모드: 단계 이름 행을 가진 표를 렌더한다(구조).
-- `billing.mode == "bedrock_token"`일 때만 `cost_usd`·`out_tokens` 열을 추가한다.
+- 모든 과금모드: 단계 이름 행을 가진 표를 렌더한다(구조). 비-bedrock 모드에서는
+  단일 열 표로 렌더한다 — `| 단계 |` / `|---|` / `| step3 |` … (유효한 마크다운).
+- `billing.mode == "bedrock_token"`일 때만 열을 추가한다:
+  `| 단계 | cost_usd | out_tokens |` — 열 헤더는 JSON 키 명칭 그대로, 값은
+  `views.marker.stages`의 값과 동일해야 한다.
 - `plan_credit`/`mixed`/`unknown`: 수치 열(헤더 포함)이 아예 생성되지 않는다.
   기존 음성통제(`"$" not in md`, `"cost_usd" not in md`)는 계속 성립해야 한다.
 - stages가 비면(마커<3 대화만 있던 경우) 표를 생략하고 사유 한 줄을 남긴다.
+  이 분기는 E2E-U11로 검증한다 — 기존 fixture는 전부 마커≥3이므로 마커 2개 이하
+  대화 생성기(`sparse_marker_conv()`)를 `tests/fixtures/kiro/build.py`에 추가한다.
 
 ### 2. Kiro CLI 호환 kiro-stats 스킬 신설
 
 `.claude/skills/kiro-stats/SKILL.md` — tia 스킬 선례를 따르는 **에이전트 무관 thin
 wrapper**. Claude 전용 도구명·문법을 쓰지 않는 산문 지시서로 작성한다.
 
-스킬 흐름: ① Kiro DB 기본 위치(`~/Library/Application Support/kiro-cli/data.sqlite3`)
-존재 확인, 없으면 사용자에게 경로 질문 → ② 원장(run_ledger.jsonl) 유무 확인 — 없으면
+스킬 흐름: ① Kiro DB 기본 위치(`~/Library/Application Support/kiro-cli/data.sqlite3`
+— **macOS 기준**; 다른 OS에서는 기본 경로를 추측하지 말고 바로 사용자에게 경로를
+질문한다. SKILL.md와 guide.md 양쪽에 이 플랫폼 한정을 명시) 존재 확인, 없으면
+사용자에게 경로 질문 → ② 원장(run_ledger.jsonl) 유무 확인 — 없으면
 분석 대상 conversation_id를 사용자와 정해 최소 원장(1행/run)을 만들어 준다(스킬이
 대신 작성) → ③ `kiro-stats` CLI 실행(엔진 준비 절차 포함 — venv 없으면 README 설치
 절차 안내) → ④ 리포트의 과금모드·limits를 요약해 그대로 전달(수치 창작 금지, 생략
@@ -65,7 +72,9 @@ wrapper**. Claude 전용 도구명·문법을 쓰지 않는 산문 지시서로 
   아래에 부기하고, 현재의 "생략하면 뷰만 빠진다" 설명은 유지한다.
 - `docs/guide.md`에 `tokenstats-ledger` 계약 범위를 명시한다: parity 정본은 세션1
   트랜스크립트형 run이며, 하네스가 세그먼트 단위로 쓴 원장(rv3 스타일)은 재생성
-  계약 밖(재생성 시 main/total 2행 구조가 된다)이라는 사실.
+  계약 밖(재생성 시 main/total 2행 구조가 된다)이라는 사실. 같은 절에
+  `tokenstats-ledger`의 read-modify-write가 **동시 실행에 안전하지 않다**(같은 원장
+  파일에 병렬로 쓰지 말 것)는 한 줄도 추가한다 — 원자적 쓰기 구현은 이번 범위 밖.
 
 ### 4. CLI 인체공학
 
@@ -85,20 +94,36 @@ db        = "~/Library/Application Support/kiro-cli/data.sqlite3"  # kiro-stats 
 
 - 적용 대상: `token-stats`, `stage-stats`, `kiro-stats` (각 CLI는 자기가 아는 키만
   사용하고 나머지는 무시한다).
+- **구현 메커니즘(세 CLI 공통 — 단일 경로):** `Profile` 데이터클래스에
+  `paths: dict = field(default_factory=dict)` 필드를 추가하고, `load_profile()`이
+  `raw.get("paths", {})`를 그대로 담는다. 도메인 섹션이 전부 옵셔널·기본값 폴백이므로
+  kiro-stats가 같은 `load_profile()`을 호출해도 안전하다 — 별도 경량 리더를 만들지
+  않는다.
+- **`name` 옵셔널화(리뷰 3자 만장일치 critical의 해소):** 현재 `load_profile()`은
+  `raw["name"]`을 필수로 요구해 `[paths]`만 있는 TOML이 `ProfileError`(exit 2)가 된다
+  (재현 확인됨). `name`이 없으면 **TOML 파일명 stem을 기본값**으로 쓴다. 이 완화가
+  cells/도메인 파싱과 상호작용하지 않음(모두 이미 옵셔널 또는 빈 기본값)은 plan
+  단계에서 테스트로 잠근다.
 - `kiro-stats`에는 `--profile` 플래그가 없으므로 추가한다 — **이 단계에서는 `[paths]`
   해석 용도로만** 쓴다(`[pricing]` 등 도메인 섹션의 kiro 적용은 이번 범위 밖).
-- 구현 방식: 현재 argparse `required=True`인 경로 인자들을 옵션화하고, `[paths]`
-  병합 후 누락을 검증한다. argparse의 required 에러도 종료코드 2였으므로 "누락 시
-  종료코드 2 + 어떤 인자가 없는지 진단"이라는 외부 계약은 그대로다.
+- **에러 경로(단일화):** 경로 인자들의 argparse `required=True`를 제거하면 기존
+  argparse required 에러 메시지는 사라지고, `[paths]` 병합 직후 CLI가 직접 찍는 새
+  진단으로 대체된다 — "어떤 키가 CLI 인자에도 `[paths]`에도 없는지"를 stderr에 나열
+  하고 **종료코드 2**. 기존 테스트 중 argparse의 required 메시지 문자열을 검증하는
+  것은 없음을 확인했다(회귀 없음 근거). 병합·누락 검증은 **자동탐지(`--profile` 생략)
+  분기 진입 이전**에 수행한다 — `None` 경로가 autodetect로 흘러들지 않게.
 - 우선순위: **CLI 인자 > `[paths]`**. 상대경로는 TOML 파일 위치 기준으로 해석,
   `~` 확장 지원.
 - 내장 프로파일(rv3/session1)에는 `[paths]`를 넣지 않는다(저장소 밖 실행을 가정할 수
   없으므로) — 문서 예시로만 안내.
-- 필수 인자가 CLI에도 `[paths]`에도 없으면 기존과 동일한 에러(argparse required 또는
-  종료코드 2 진단).
+- **이식성 주의 문서화:** `[paths]`는 로컬 경로를 담으므로, 이를 가진 프로파일은
+  커밋하지 말고 개인용으로 두라는 안내(`*.local.toml` 관례 또는 .gitignore)를
+  `docs/profile-schema.md` `[paths]` 절에 한 줄 추가.
 - `docs/profile-schema.md`에 섹션 추가.
 
 **4b. `--version`.** 5개 CLI 전부 `--version` 플래그 추가 — `importlib.metadata.version("tokenstats")` 기반, argparse 표준 동작(출력 후 exit 0).
+미설치 소스 실행(`python -m tokenstats.cli_*`)에서 `PackageNotFoundError`가 나면
+크래시 대신 `"unknown"`으로 폴백한다.
 
 **4c. ledger 계약 밖 입력 안내.** `tokenstats-ledger`가 run 디렉터리에서 세그먼트형
 흔적(글롭 `*_seg*.json`)을 감지하면 stderr 1줄 경고를 낸다: 이 run은 하네스 원장
@@ -118,7 +143,15 @@ db        = "~/Library/Application Support/kiro-cli/data.sqlite3"  # kiro-stats 
 - README: kiro-stats 절에 "단계 표는 MD에도 렌더되며 bedrock 모드에서만 비용 열이
   붙는다" 명시(1번과 동기), 첫 실행 절 개편(3번), `[paths]`·`--version` 소개(4번),
   스킬 2종 안내(2·5번).
-- `docs/profile-schema.md`: `[paths]` 섹션.
+- `docs/guide.md`: ① §7 "한계"의 "트랜스크립트는 Claude Code 세션 JSONL 전용 —
+  다른 에이전트 로그는 못 읽는다" 문구 정정(kiro-stats는 Kiro SQLite를 읽는다 —
+  현재도 사실과 어긋나는 문장이며, 신설 Kiro 스킬 절과 정면 충돌) ② "다른
+  에이전트(Kiro 등)에서 스킬 쓰기" 절 신설(2번) ③ ledger 계약 범위·동시 실행
+  주의(3번) ④ §4에 `[paths]` 활용, 도입부에 `--version`(4번).
+- `docs/profile-schema.md`: `[paths]` 섹션 + 이식성 주의(`*.local.toml` 권고).
+- `docs/stats-json-contract.md`: kiro-stats stats.json 스키마 절 추가 — 계약 문서가
+  `--json` 산출물의 정본인데 kiro-stats 산출물이 기재돼 있지 않다(현행 스키마를
+  기록하는 것으로, 스키마 자체는 무변경).
 - `CLAUDE.md`: 변경 없음(안전그물·산문 금지 원칙 그대로).
 
 ## 비목표
@@ -147,6 +180,10 @@ CLI/모듈을 서브프로세스로 구동하는 블랙박스 수준(이 저장�
 | E2E-U8 | 세그먼트형 흔적이 있는 run으로 `tokenstats-ledger` | stderr에 안내 1줄, 산출 원장·종료코드는 기존과 동일 |
 | E2E-U9 | 트랜스크립트형 run(세션1) | 안내 없음 — parity 테스트(REQ-037) 불변 통과 |
 | E2E-U10 | `stage-stats`/`kiro-stats`에서도 `[paths]` 적용 | 각 CLI가 자기 키만 사용, 모르는 키 무시 |
+| E2E-U11 | 마커<3 대화만 있는 fixture(`sparse_marker_conv()`)로 `kiro-stats` 실행 | 단계 표 생략 + 사유 한 줄, exit 0 |
+
+각 E2E-Ux는 다음 단계의 요구사항명세(`docs/superpowers/requirements/`)에서 REQ-ID로
+승격되어 추적 매트릭스에 매핑된다 — 커버리지 100%의 분모는 그 매트릭스가 정의한다.
 
 스킬 2종(신설 kiro-stats 스킬, /token-stats 갱신)은 산문 지시서라 자동 E2E가
 불가하다 — 다음으로 대체하고 이 사실을 plan에 명시한다: ① 프론트매터/구조 lint,
