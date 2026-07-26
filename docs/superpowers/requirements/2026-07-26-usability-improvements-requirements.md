@@ -304,8 +304,8 @@
 | REQ-006 | guide 타 에이전트 절+§7 정정 | tests/e2e/test_usability.py::test_req006_guide_other_agents_section | docs | 🔴 planned |
 | REQ-007 | README 복붙 명령 | tests/e2e/test_usability.py::test_req007_readme_first_run_no_sut | E2E | 🔴 planned |
 | REQ-008 | guide ledger 계약·동시성 | tests/e2e/test_usability.py::test_req008_guide_ledger_contract_note | docs | 🔴 planned |
-| REQ-009 | Profile.paths 파싱 | tests/unit/test_profile_paths.py::test_req009_paths_parsed | unit | 🔴 planned |
-| REQ-010 | name 옵셔널화 | tests/unit/test_profile_paths.py::test_req010_name_optional_stem_default | unit | 🔴 planned |
+| REQ-009 | Profile.paths 파싱 | tests/unit/test_profile_paths.py::test_req009_paths_parsed | unit | 🟢 green |
+| REQ-010 | name 옵셔널화 | tests/unit/test_profile_paths.py::test_req010_name_optional_stem_default | unit | 🟢 green |
 | REQ-011 | [paths] 단독 실행 | tests/e2e/test_usability.py::test_req011_paths_only_profile_runs | E2E | 🔴 planned |
 | REQ-012 | CLI 인자 우선 | tests/e2e/test_usability.py::test_req012_cli_args_override_paths | E2E | 🔴 planned |
 | REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + tests/unit/test_profile_paths.py::test_req013_non_string_paths_value_profileerror | E2E+unit | 🔴 planned |

@@ -47,6 +47,7 @@ class Profile:
     n: int
     run_id_template: str
     view_groups: dict = field(default_factory=dict)
+    paths: dict = field(default_factory=dict)   # usability REQ-009 — [paths] 절대경로
     # ---- 도메인 설정 (범용화 ①·②) — 생략 시 기본값 = 현행 legacy-exp 상수 (행위 보존) ----
     pricing: domain.Pricing = domain.DEFAULT_PRICING
     marker_re: re.Pattern = domain.DEFAULT_MARKER_RE
@@ -62,6 +63,24 @@ class Profile:
 
 def builtin_names() -> list[str]:
     return sorted(p.stem for p in _BUILTIN_DIR.glob("*.toml"))
+
+
+def _paths_from_toml(raw_paths, base_dir: Path) -> dict:
+    """[paths] → {key: 절대 Path}. 상대경로는 TOML 위치 기준, `~` 확장.
+
+    usability REQ-013: 비문자열 값은 raw traceback 대신 ProfileError(exit 2 규약).
+    """
+    if raw_paths is None:
+        return {}
+    if not isinstance(raw_paths, dict):
+        raise ProfileError(f"[paths] 는 테이블이어야 합니다: {raw_paths!r}")
+    out = {}
+    for key, value in raw_paths.items():
+        if not isinstance(value, str):
+            raise ProfileError(f"[paths].{key} 값이 문자열이 아닙니다: {value!r}")
+        p = Path(value).expanduser()
+        out[key] = p if p.is_absolute() else (base_dir / p).resolve()
+    return out
 
 
 def load_profile(name_or_path: str) -> Profile:
@@ -88,11 +107,12 @@ def load_profile(name_or_path: str) -> Profile:
         marker_re, marker_name = domain.marker_from_toml(raw.get("markers"))
         classify = raw.get("classify") or {}
         return Profile(
-            name=raw["name"], cells=cells,
+            name=raw.get("name", path.stem), cells=cells,
             default_reps=raw.get("default_reps", []),
             n=raw.get("n", 8),
             run_id_template=raw.get("run_id_template", "{arm}-n{n}-r{rep}"),
             view_groups=raw.get("view_groups", {}),
+            paths=_paths_from_toml(raw.get("paths"), path.parent),
             pricing=domain.pricing_from_toml(raw.get("pricing")),
             marker_re=marker_re, marker_name=marker_name,
             classify_token=domain.classifier_from_toml(
