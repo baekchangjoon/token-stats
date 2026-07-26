@@ -251,7 +251,7 @@ def test_req017_req018_multi_run_mode_per_run_notice(tmp_path):
     (d1 / "coexista-n1-r1_seg00_x.json").write_text("{}")
 
     # run 2: transcript 단독 → 안내 없음
-    d2 = _minimal_transcript_run(runs_dir, "soloonly-n1-r1")
+    _minimal_transcript_run(runs_dir, "soloonly-n1-r1")
 
     led = tmp_path / "l.jsonl"
     p = _run("tokenstats.cli_ledger",
@@ -272,21 +272,37 @@ def _bash_blocks(text, section):
 def test_req007_readme_first_run_copy_pastable():
     """usability REQ-007: 첫 실행 기본 명령 2개(--sut 없음)가 그대로 exit 0.
 
-    실 저장소 루트의 out/ 에 산출하므로 테스트가 스스로 정리한다(try/finally —
-    수동 rm 에 의존하지 않는 자동 teardown).
+    실 저장소 루트의 out/ 에 산출하므로 테스트가 스스로 정리한다. out/ 이 실행
+    전부터 사용자 산출물을 담고 있었을 수 있으므로 무차별 rmtree 대신 스코프
+    격리로 정리한다 — 실행 전 out/ 존재 여부와 기존 엔트리 집합을 기록해두고,
+    finally 에서 (a) 사전에 존재했다면 새로 생긴 엔트리만 제거, (b) 사전에
+    부재했다면 out/ 전체를 제거한다.
     """
     import shutil
     blocks = _bash_blocks((REPO / "README.md").read_text(), "첫 실행")
     base = [b for b in blocks if "--sut" not in b]
     assert len(base) >= 2, "SUT 없는 기본 명령이 stage/token 각 1개 있어야 한다"
+
+    out_dir = REPO / "out"
+    pre_existed = out_dir.exists()
+    pre_entries = set(out_dir.iterdir()) if pre_existed else set()
     try:
         for cmd in base[:2]:
             p = subprocess.run(["bash", "-c", cmd], cwd=REPO,
                                capture_output=True, text=True)
             assert p.returncode == 0, f"{cmd}\n{p.stderr}"
-        assert (REPO / "out").exists(), "기본 명령은 미커밋 out/ 아래에 산출해야 한다"
+        assert out_dir.exists(), "기본 명령은 미커밋 out/ 아래에 산출해야 한다"
     finally:
-        shutil.rmtree(REPO / "out", ignore_errors=True)
+        if pre_existed:
+            for entry in out_dir.iterdir():
+                if entry in pre_entries:
+                    continue
+                if entry.is_dir():
+                    shutil.rmtree(entry, ignore_errors=True)
+                else:
+                    entry.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(out_dir, ignore_errors=True)
 
 
 def test_req006_guide_other_agents_and_sqlite_fix():

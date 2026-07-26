@@ -267,9 +267,9 @@ design spec의 의도(§4.2)는 코드에 그대로 구현돼 있다.
 ## kiro-stats stats.json (tool="kiro-stats")
 
 `kiro-stats --json`의 산출물. 최상위: `schema_version`(1), `tool`,
-`dataset{db, ledger}`, `billing{mode, model_id?, rate_unit?, rate_multiplier?,
-inferred, cost_basis}`, `views{ledger, marker}`, `warnings[]`,
-`limits[{code, message}]`.
+`dataset{db, ledger}`, `billing{mode, model_id(null 가능), rate_unit(null 가능),
+rate_multiplier(null 가능), inferred, cost_basis}`, `views{ledger, marker}`,
+`warnings[]`, `limits[{code, message}]`.
 
 - `views.ledger.by_arm.<arm>`: `credit_median`(null 가능), `roles{}`,
   `stages{}`, `endpoints[]`, `shared_chars`, `variable_chars`, `output_chars`.
