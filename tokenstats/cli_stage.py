@@ -5,6 +5,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
@@ -47,12 +48,12 @@ def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="stage-stats",
         description="명시적 단계 구분자(LEGACY_STAGE_BEGIN) 기반 단계별 토큰 통계 + 마커-증거 대사")
-    ap.add_argument("--runs", required=True, type=Path, help="run 디렉터리들의 부모")
+    ap.add_argument("--runs", type=Path, default=None, help="run 디렉터리들의 부모")
     ap.add_argument("--endpoints", type=Path, default=None,
                     help="endpoints.json — 생략 시 EP 교차보정·C′ 뷰가 사유와 함께 생략")
     ap.add_argument("--sut", type=Path, default=None,
                     help="SUT 소스 루트 (method_sizes용) — 생략 시 C′ 뷰가 사유와 함께 생략")
-    ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
+    ap.add_argument("--out", type=Path, default=None, help="리포트 md 출력 경로")
     ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--profile", default=None,
                     help=f"프로파일 이름({', '.join(builtin_names())}) 또는 TOML 경로")
@@ -63,6 +64,19 @@ def _parse_args(argv):
 
 def main(argv=None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
+    # usability REQ-013: [paths] 병합·필수 검증은 경로 존재 검사·autodetect 이전.
+    autodetect_mode = args.profile is None
+    profile = None
+    if not autodetect_mode:
+        try:
+            profile = load_profile(args.profile)
+        except ProfileError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        apply_profile_paths(args, profile,
+                            ["runs", "endpoints", "sut", "out", "json"])
+    if exit2_if_missing(args, ["runs", "out"], "stage-stats"):
+        return 2
     # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--runs", args.runs), ("--endpoints", args.endpoints),
                      ("--sut", args.sut)):
@@ -79,7 +93,6 @@ def main(argv=None) -> int:
             print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
             return 2
 
-    autodetect_mode = args.profile is None
     if autodetect_mode:
         # REQ-008: --profile 없이도 동작해야 하지만, stage-stats는 어느 rep을 볼지
         # 알려줄 근거(프로파일의 default_reps)가 없다 — --reps로 명시받는다.
@@ -90,11 +103,6 @@ def main(argv=None) -> int:
         profile = _autodetect_profile(args.runs, args.reps)
         reps = args.reps
     else:
-        try:
-            profile = load_profile(args.profile)
-        except ProfileError as e:
-            print(str(e), file=sys.stderr)
-            return 2
         reps = args.reps or profile.default_reps
         try:
             check_selection(profile, args.runs, reps)

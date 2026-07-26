@@ -126,3 +126,42 @@ def test_req013_autodetect_regression(tmp_path):
               "--runs", str(SESSION1 / "runs"), "--out", str(out)], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     assert "자동탐지 모드" in out.read_text()
+
+
+def test_req014_stage_and_kiro_use_paths(tmp_path):
+    """usability REQ-014: stage/kiro 가 자기 키만 쓰고 모르는 키는 무시."""
+    conv = build.bedrock_conv()
+    db, led = tmp_path / "k.sqlite3", tmp_path / "kl.jsonl"
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(
+        conversation_id=conv["conversation_id"])])
+    f = tmp_path / "mixed.toml"
+    f.write_text(f'''[paths]
+runs = "{REPO}/results/runs"
+db = "{db}"
+ledger = "{led}"
+out = "out/r.md"
+unknown_key = "ignored/anywhere"
+''')
+    p1 = _run("tokenstats.cli_stage",
+              ["--profile", str(f), "--reps", "41", "42", "43"], cwd=tmp_path)
+    assert p1.returncode == 0, p1.stderr
+    assert (tmp_path / "out" / "r.md").exists()
+    (tmp_path / "out" / "r.md").unlink()
+    p2 = _run("tokenstats.cli_kiro", ["--profile", str(f)], cwd=tmp_path)
+    assert p2.returncode == 0, p2.stderr
+    assert (tmp_path / "out" / "r.md").exists()
+
+
+def test_req015_kiro_profile_flag(tmp_path):
+    """usability REQ-015: kiro-stats --profile 은 [paths] 해석 용도."""
+    conv = build.plan_conv()
+    db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(
+        conversation_id=conv["conversation_id"])])
+    f = tmp_path / "p.toml"
+    f.write_text(f'[paths]\ndb = "{db}"\nledger = "{led}"\nout = "r.md"\n')
+    p = _run("tokenstats.cli_kiro", ["--profile", str(f)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert (tmp_path / "r.md").exists()

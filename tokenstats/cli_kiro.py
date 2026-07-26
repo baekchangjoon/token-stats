@@ -13,7 +13,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
 from tokenstats.core.ledger import load_ledger
+from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.core import kiro
 from tokenstats.kiro import ledger_join, ledger_view, marker_view, report, stats_json
 
@@ -21,17 +23,30 @@ from tokenstats.kiro import ledger_join, ledger_view, marker_view, report, stats
 def _parse(argv):
     ap = argparse.ArgumentParser(prog="kiro-stats",
                                  description="Kiro CLI 대화+원장 단계/과금/산출물 분석")
-    ap.add_argument("--db", required=True, type=Path, help="Kiro SQLite (conversations_v2)")
-    ap.add_argument("--ledger", required=True, type=Path, help="run_ledger.jsonl")
-    ap.add_argument("--out", required=True, type=Path, help="리포트 md 출력 경로")
+    ap.add_argument("--db", type=Path, default=None, help="Kiro SQLite (conversations_v2)")
+    ap.add_argument("--ledger", type=Path, default=None, help="run_ledger.jsonl")
+    ap.add_argument("--out", type=Path, default=None, help="리포트 md 출력 경로")
     ap.add_argument("--json", type=Path, default=None, help="stats.json 출력 경로")
     ap.add_argument("--endpoints", type=Path, default=None,
                     help="endpoints.json (생략 시 EP 교차보정 비활성 — limits에 표기)")
+    ap.add_argument("--profile", default=None,
+                    help="프로파일 TOML — 이 CLI 에서는 [paths] 해석 용도만 (usability REQ-015)")
     return ap.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = _parse(argv if argv is not None else sys.argv[1:])
+    # usability REQ-015: --profile 은 [paths] 해석 용도만 — 도메인 섹션 미적용.
+    if args.profile is not None:
+        try:
+            profile = load_profile(args.profile)
+        except ProfileError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        apply_profile_paths(args, profile,
+                            ["db", "ledger", "endpoints", "out", "json"])
+    if exit2_if_missing(args, ["db", "ledger", "out"], "kiro-stats"):
+        return 2
     # REQ-015: 입력 경로 부재 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--db", args.db), ("--ledger", args.ledger)):
         if not p.exists():
