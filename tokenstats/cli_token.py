@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
+from tokenstats.core.version import tokenstats_version
 from tokenstats.core.dataset import SelectionEmpty, autodetect, check_selection
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.ledger import load_ledger
@@ -82,6 +83,8 @@ def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="token-stats",
         description="실험 산출물에서 다중 뷰 토큰 사용량 통계를 추출한다")
+    ap.add_argument("--version", action="version",
+                    version=f"%(prog)s {tokenstats_version()}")
     ap.add_argument("--ledger", type=Path, default=None, help="run_ledger.jsonl")
     ap.add_argument("--runs", type=Path, default=None, help="run 디렉터리들의 부모")
     ap.add_argument("--endpoints", type=Path, default=None,

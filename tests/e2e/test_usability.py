@@ -165,3 +165,15 @@ def test_req015_kiro_profile_flag(tmp_path):
     p = _run("tokenstats.cli_kiro", ["--profile", str(f)], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     assert (tmp_path / "r.md").exists()
+
+
+@pytest.mark.parametrize("script", [
+    "token-stats", "stage-stats", "kiro-stats", "tokenstats-ledger",
+    "tokenstats-narrate"])
+def test_req016_version_flag_all_clis(tmp_path, script):
+    """usability REQ-016: --version → exit 0 + 프로그램명과 버전 문자열."""
+    binp = REPO / ".venv" / "bin" / script
+    p = subprocess.run([str(binp), "--version"], cwd=tmp_path,
+                       capture_output=True, text=True)
+    assert p.returncode == 0
+    assert script in p.stdout and len(p.stdout.split()) >= 2

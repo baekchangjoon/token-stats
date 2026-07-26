@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
+from tokenstats.core.version import tokenstats_version
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.core import kiro
@@ -23,6 +24,8 @@ from tokenstats.kiro import ledger_join, ledger_view, marker_view, report, stats
 def _parse(argv):
     ap = argparse.ArgumentParser(prog="kiro-stats",
                                  description="Kiro CLI 대화+원장 단계/과금/산출물 분석")
+    ap.add_argument("--version", action="version",
+                    version=f"%(prog)s {tokenstats_version()}")
     ap.add_argument("--db", type=Path, default=None, help="Kiro SQLite (conversations_v2)")
     ap.add_argument("--ledger", type=Path, default=None, help="run_ledger.jsonl")
     ap.add_argument("--out", type=Path, default=None, help="리포트 md 출력 경로")

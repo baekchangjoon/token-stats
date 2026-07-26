@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
+from tokenstats.core.version import tokenstats_version
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
@@ -48,6 +49,8 @@ def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="stage-stats",
         description="명시적 단계 구분자(LEGACY_STAGE_BEGIN) 기반 단계별 토큰 통계 + 마커-증거 대사")
+    ap.add_argument("--version", action="version",
+                    version=f"%(prog)s {tokenstats_version()}")
     ap.add_argument("--runs", type=Path, default=None, help="run 디렉터리들의 부모")
     ap.add_argument("--endpoints", type=Path, default=None,
                     help="endpoints.json — 생략 시 EP 교차보정·C′ 뷰가 사유와 함께 생략")

@@ -15,6 +15,7 @@ import json
 import sys
 from pathlib import Path
 
+from tokenstats.core.version import tokenstats_version
 from tokenstats.narrate.runner import RUNNERS, RunnerFailed, run_runner
 from tokenstats.narrate.verify import verify
 
@@ -46,6 +47,8 @@ def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="tokenstats-narrate",
         description="stats.json을 읽어 LLM 해설 산문을 쓴다 (옵셔널, 환각 가드 포함)")
+    ap.add_argument("--version", action="version",
+                    version=f"%(prog)s {tokenstats_version()}")
     ap.add_argument("--json", required=True, type=Path, help="도구가 낸 stats.json")
     ap.add_argument("--out", required=True, type=Path, help="해설 산문 출력 경로")
     ap.add_argument("--runner", default="claude", choices=sorted(RUNNERS),

@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from tokenstats.core.ledger_gen import LedgerGenError, generate_rows, parse_run_id
+from tokenstats.core.version import tokenstats_version
 from tokenstats.core.profile import ProfileError, builtin_names, load_profile
 
 
@@ -19,6 +20,8 @@ def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="tokenstats-ledger",
         description="Claude Code 세션 트랜스크립트에서 run_ledger.jsonl을 생성한다")
+    ap.add_argument("--version", action="version",
+                    version=f"%(prog)s {tokenstats_version()}")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--runs", type=Path,
                      help="run 디렉터리들의 부모 — transcript.jsonl이 있는 모든 run을 처리")

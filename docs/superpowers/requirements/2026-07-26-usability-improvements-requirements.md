@@ -311,7 +311,7 @@
 | REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + tests/unit/test_profile_paths.py::test_req013_non_string_paths_value_profileerror | E2E+unit | 🟢 green |
 | REQ-014 | stage/kiro 2개 CLI [paths] 적용(token-stats는 REQ-009~013) | tests/e2e/test_usability.py::test_req014_stage_and_kiro_use_paths | E2E | 🟢 green |
 | REQ-015 | kiro --profile | tests/e2e/test_usability.py::test_req015_kiro_profile_flag | E2E | 🟢 green |
-| REQ-016 | 5 CLI --version | tests/e2e/test_usability.py::test_req016_version_flag_all_clis | E2E | 🔴 planned |
+| REQ-016 | 5 CLI --version | tests/e2e/test_usability.py::test_req016_version_flag_all_clis | E2E | 🟢 green |
 | REQ-017 | 세그먼트형 stderr 안내 | tests/e2e/test_usability.py::test_req017_segmented_run_notice | E2E | 🔴 planned |
 | REQ-018 | 트랜스크립트형 무안내 | tests/e2e/test_usability.py::test_req018_transcript_run_no_notice | E2E | 🔴 planned |
 | REQ-019 | /token-stats 스킬 갱신 | tests/e2e/test_usability.py::test_req019_token_stats_skill_updated | docs | 🔴 planned |
@@ -319,7 +319,7 @@
 | REQ-021 | 안전그물 불변 | 기존 전체 스위트 + tests/golden (실패 0) | regression | 🔴 planned |
 | REQ-022 | 스킬 워크스루 | 신선한 서브에이전트 워크스루 기록 | walkthrough | 🔴 planned |
 
-Coverage: 11/22 green (50%) — target 100% (대상: Must 21 + 미연기 Should 1(REQ-022))
+Coverage: 12/22 green (54.5%) — target 100% (대상: Must 21 + 미연기 Should 1(REQ-022))
 
 ## 커버리지 규칙
 
