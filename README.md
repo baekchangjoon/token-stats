@@ -3,7 +3,9 @@
 실험 run 원장·트랜스크립트에서 **단계별·산출물종류별 토큰 사용량**을 추출하는 통계 도구.
 
 **처음 쓴다면**: Claude Code 안이면 `/token-stats` 스킬(대화형 — 질문에 답하면
-끝까지 알아서), CLI를 직접 쓰려면 `docs/guide.md`(사용자 가이드). 돌릴 실험을
+끝까지 알아서) (Kiro CLI 데이터는 `.claude/skills/kiro-stats/SKILL.md` — Kiro 등
+다른 스킬 호환 에이전트에서도 쓸 수 있는 산문 지시서), CLI를 직접 쓰려면
+`docs/guide.md`(사용자 가이드). 돌릴 실험을
 미리 계측하려면 `/token-stats-instrument`. 이 README는 이 저장소의 실험
 데이터셋(rv3/세션1) 기준 레퍼런스다.
 
@@ -48,11 +50,42 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate`,
 `tokenstats-ledger`, `kiro-stats` 다섯 콘솔 스크립트가 생긴다.
 
+설치 확인은 아무 CLI나 `--version`을 지원한다 — 예: `.venv/bin/token-stats --version`.
+
 ## 첫 실행
 
-이 저장소에는 두 데이터셋의 샘플이 이미 들어 있다 — `results/`(rv3 실험, 5개 arm ×
-rep 41~43)와 `results/prior-e44fa24/`(세션1 실험, 12개 arm × rep 1~3). `--sut`만
-실제 SUT 클론 경로로 바꾸면 아래 명령이 그대로 돈다.
+이 저장소에는 두 데이터셋의 샘플이 이미 들어 있다 — `results/`(rv3 실험)와
+`results/prior-e44fa24/`(세션1 실험). 아래 두 명령은 클론 직후 그대로 복붙해
+돌아간다(산출물은 미커밋 `out/` 아래):
+
+```bash
+.venv/bin/stage-stats \
+  --runs results/runs \
+  --endpoints results/endpoints.json \
+  --profile rv3 --reps 41 42 43 \
+  --out out/stage-stats.md
+```
+
+```bash
+.venv/bin/token-stats \
+  --ledger results/prior-e44fa24/run_ledger.jsonl \
+  --runs results/prior-e44fa24/runs \
+  --endpoints results/prior-e44fa24/endpoints.json \
+  --profile session1 \
+  --out out/token-stats.md --json out/token-stats.json
+```
+
+표준에러의 `WARNING missing: [...]`(stage-stats)은 정상이다 — 측정하지 않은
+셀을 조용히 넘기지 않고 보고하는 것이다. `--sut`가 없으므로 코드크기 대비
+뷰(C/C′)는 사유와 함께 생략된다(REQ-038) — 나머지는 전부 나온다.
+
+`token-stats`에는 `--reps`가 없다 — `stage-stats`와 달리 어느 rep을 볼지는 항상
+프로파일의 `default_reps`를 그대로 따른다(이유: `docs/profile-schema.md` 참고).
+
+### SUT까지 재현 (선택)
+
+코드크기 대비 뷰까지 원문 리포트(`results/*.md`)와 동일하게 재현하려면
+legacy-sut 클론(HANDOFF §2)을 준비해 아래를 실행한다:
 
 ```bash
 .venv/bin/stage-stats \
@@ -61,13 +94,6 @@ rep 41~43)와 `results/prior-e44fa24/`(세션1 실험, 12개 arm × rep 1~3). `-
   --sut /path/to/legacy-sut \
   --profile rv3 --reps 41 42 43 \
   --out results/stage-stats.md
-```
-
-→ `results/stage-stats.md`가 생성된다. 표준에러에 찍히는 `WARNING missing: [...]`은
-정상이다 — rv3 실험에서 sonnet 셀 다섯 개를 애초에 측정하지 않았다는 사실을, 도구가
-조용히 넘기지 않고 그대로 보고하는 것이다.
-
-```bash
 .venv/bin/token-stats \
   --ledger results/prior-e44fa24/run_ledger.jsonl \
   --runs results/prior-e44fa24/runs \
@@ -76,12 +102,6 @@ rep 41~43)와 `results/prior-e44fa24/`(세션1 실험, 12개 arm × rep 1~3). `-
   --profile session1 \
   --out results/token-stats.md --json results/token-stats.json
 ```
-
-→ `results/token-stats.md`(사람이 읽는 리포트)와 `results/token-stats.json`(기계가 읽는
-계약 — 스키마는 `docs/stats-json-contract.md` 참고)이 생성된다.
-
-`token-stats`에는 `--reps`가 없다 — `stage-stats`와 달리 어느 rep을 볼지는 항상
-프로파일의 `default_reps`를 그대로 따른다(이유: `docs/profile-schema.md` 참고).
 
 ## 새 데이터셋 쓰기
 
@@ -108,6 +128,11 @@ legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pric
 번들링) 수행인지, 어느 셀을 측정하려다 실패했는지처럼 데이터만으로는 알 수 없는
 판정은 보류하고, 그 사실을 리포트 상단에 명시한다.
 
+반복 실행이 잦으면 프로파일 TOML에 `[paths]` 섹션으로 경로 기본값을 선언해
+`--profile`만으로 실행할 수 있다(CLI 인자가 우선, 상대경로는 TOML 위치 기준
+— `docs/profile-schema.md` 참고). 로컬 경로가 담기므로 그런 프로파일은
+`*.local.toml`로 두고 커밋하지 않는 것을 권장한다.
+
 ## Kiro CLI 데이터 분석 (kiro-stats)
 
 `stage-stats`/`token-stats`가 Claude Code의 JSONL 트랜스크립트를 읽는 데 반해,
@@ -122,6 +147,9 @@ legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pric
   --out results/kiro-stats.md --json results/kiro-stats.json \
   --endpoints /path/to/endpoints.json
 ```
+
+단계 구조 표는 MD 리포트에도 렌더되며, 비용(cost_usd)·출력토큰 열은 bedrock_token
+모드에서만 붙는다.
 
 **과금모드 자동 인지 (핵심).** Kiro는 두 방식으로 과금될 수 있고, `kiro-stats`는 이를
 대화의 `model_info`에서 자동 판정한다:

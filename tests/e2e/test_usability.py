@@ -261,3 +261,52 @@ def test_req017_req018_multi_run_mode_per_run_notice(tmp_path):
     assert "coexista-n1-r1" in p.stderr
     assert "soloonly-n1-r1" not in p.stderr
     assert led.exists()
+
+
+def _bash_blocks(text, section):
+    """마크다운 text 에서 `## section` 절 안의 ```bash 블록들을 반환."""
+    seg = text.split(f"## {section}")[1].split("\n## ")[0]
+    return [b.split("```")[0] for b in seg.split("```bash")[1:]]
+
+
+def test_req007_readme_first_run_copy_pastable():
+    """usability REQ-007: 첫 실행 기본 명령 2개(--sut 없음)가 그대로 exit 0.
+
+    실 저장소 루트의 out/ 에 산출하므로 테스트가 스스로 정리한다(try/finally —
+    수동 rm 에 의존하지 않는 자동 teardown).
+    """
+    import shutil
+    blocks = _bash_blocks((REPO / "README.md").read_text(), "첫 실행")
+    base = [b for b in blocks if "--sut" not in b]
+    assert len(base) >= 2, "SUT 없는 기본 명령이 stage/token 각 1개 있어야 한다"
+    try:
+        for cmd in base[:2]:
+            p = subprocess.run(["bash", "-c", cmd], cwd=REPO,
+                               capture_output=True, text=True)
+            assert p.returncode == 0, f"{cmd}\n{p.stderr}"
+        assert (REPO / "out").exists(), "기본 명령은 미커밋 out/ 아래에 산출해야 한다"
+    finally:
+        shutil.rmtree(REPO / "out", ignore_errors=True)
+
+
+def test_req006_guide_other_agents_and_sqlite_fix():
+    text = (REPO / "docs" / "guide.md").read_text()
+    assert "다른 에이전트 로그는 못 읽는다" not in text
+    assert "kiro-stats" in text and "SQLite" in text
+    assert "다른 에이전트" in text          # 타 에이전트에서 스킬 쓰기 절
+
+
+def test_req008_guide_ledger_contract_notes():
+    text = (REPO / "docs" / "guide.md").read_text()
+    assert "main/total" in text             # 재생성 계약 밖(세그먼트형) 설명
+    assert "동시" in text                    # 동시 실행 비안전 주의
+
+
+def test_req020_docs_synced():
+    assert "[paths]" in (REPO / "docs" / "profile-schema.md").read_text()
+    assert ".local.toml" in (REPO / "docs" / "profile-schema.md").read_text()
+    assert "kiro-stats" in (REPO / "docs" / "stats-json-contract.md").read_text()
+    readme = (REPO / "README.md").read_text()
+    assert "--version" in readme and "[paths]" in readme
+    guide = (REPO / "docs" / "guide.md").read_text()
+    assert "[paths]" in guide and "--version" in guide

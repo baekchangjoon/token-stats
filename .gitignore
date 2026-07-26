@@ -1,4 +1,5 @@
 legacy-sut/
+out/
 __pycache__/
 .codegraph/
 .kn/

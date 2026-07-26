@@ -263,3 +263,19 @@ design spec의 의도(§4.2)는 코드에 그대로 구현돼 있다.
 
 이 JSON은 exit 0(전체 또는 부분 산출)일 때만 쓰인다. exit 2(선택 run 0건, 입력 경로
 문제)면 `--json` 경로에 파일이 아예 생기지 않는다 — 리포트 md도 마찬가지다.
+
+## kiro-stats stats.json (tool="kiro-stats")
+
+`kiro-stats --json`의 산출물. 최상위: `schema_version`(1), `tool`,
+`dataset{db, ledger}`, `billing{mode, model_id?, rate_unit?, rate_multiplier?,
+inferred, cost_basis}`, `views{ledger, marker}`, `warnings[]`,
+`limits[{code, message}]`.
+
+- `views.ledger.by_arm.<arm>`: `credit_median`(null 가능), `roles{}`,
+  `stages{}`, `endpoints[]`, `shared_chars`, `variable_chars`, `output_chars`.
+- `views.marker`: `n_runs`, `stages{<stage>: {}}` — **bedrock_token 모드에서만**
+  각 단계에 `cost_usd`/`out_tokens`가 채워진다(plan_credit 은 빈 객체 — 토큰
+  미저장을 0으로 뭉개지 않는 정직 게이트). `artifact_types{<kind>: {count,
+  chars}}`.
+- MD 리포트의 단계 표는 이 `views.marker.stages`의 렌더다(bedrock 모드에서만
+  수치 열).

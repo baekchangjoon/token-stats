@@ -9,6 +9,8 @@ Claude Code로 실험(또는 반복 작업)을 돌리고 있고, **"토큰과 �
 > 계측 준비)를 호출하면, 아래 전 과정을 스킬이 질문해가며 대신한다. 이 가이드는
 > CLI를 직접 다루는 사람용이다.
 
+설치 확인: 다섯 CLI 모두 `--version`을 지원한다.
+
 ## 0. 무엇을 얻게 되나
 
 - **비용이 어느 단계에 몰리는가** — 파이프라인 단계별 토큰·비용 표
@@ -52,6 +54,13 @@ tokenstats-ledger --run runs/내맘대로이름 --out run_ledger.jsonl --arm mya
 ```
 
 > `stage-stats`만 쓸 거라면 이 단계는 건너뛰어도 된다 — 원장이 필요 없다.
+
+> **계약 범위**: 재생성 parity 의 정본은 트랜스크립트형 run(세션1 스타일)이다.
+> 하네스가 세그먼트 단위로 직접 쓴 원장(rv3 스타일 — transcript.jsonl 과
+> `{run_id}_*.json` 스테이지 파일이 공존)은 재생성 계약 밖이다: 도구는
+> 트랜스크립트를 우선해 main/total 구조로 낸다(실행 시 stderr 로 알려준다).
+> 또한 이 도구의 원장 쓰기는 read-modify-write 라 **동시 실행에 안전하지
+> 않다** — 같은 원장 파일에 병렬로 쓰지 말 것.
 
 ## 3. 첫 리포트 — 프로파일 없이 바로
 
@@ -119,6 +128,9 @@ rules = [ {kind = "Terraform", pattern = '\.tf$'} ]
 opus = [5, 25]                 # [input $/M, output $/M]
 ```
 
+반복 분석이면 프로파일에 `[paths]` 섹션으로 경로 기본값을 선언해 `--profile`
+하나로 실행할 수 있다(CLI 인자가 우선) — `docs/profile-schema.md` 참고.
+
 ## 5. 리포트 읽는 법
 
 - **뷰 A (단계별)**: 비용이 어느 단계에 몰리는지. `비중` = 그 run 총비용 대비 몫.
@@ -144,7 +156,17 @@ opus = [5, 25]                 # [input $/M, output $/M]
 
 ## 7. 한계 (알고 쓰기)
 
-- 트랜스크립트는 **Claude Code 세션 JSONL** 전용이다 — 다른 에이전트 로그는 못 읽는다.
+- `token-stats`/`stage-stats`의 트랜스크립트 입력은 **Claude Code 세션 JSONL**
+  전용이다. 예외: `kiro-stats`는 AWS Kiro CLI의 **SQLite** 대화를 읽는다 —
+  그 외 에이전트 로그는 못 읽는다.
 - 엔드포인트별 코드크기 대비 뷰(C/C′)는 Java/Spring SUT 전용이다 — `--sut`/`--endpoints`를
   주지 않으면 그 뷰만 빠진 리포트가 나온다.
 - 뷰 B의 귀속은 Write/Edit 도구 호출 기준 근사다 — Bash heredoc으로 쓴 파일은 "기타"로 샌다.
+
+## 8. 다른 에이전트(Kiro 등)에서 스킬 쓰기
+
+`.claude/skills/kiro-stats/SKILL.md`는 특정 에이전트 전용 문법이 없는 산문
+지시서다. Claude Code 는 자동 발견하고, Kiro CLI 등 다른 스킬 호환
+에이전트에서는 그 파일을 컨텍스트로 로드해(파일 첨부/컨텍스트 추가 등 그
+제품의 방식) 같은 절차를 따르면 된다 — 구체적 로드 명령은 각 제품 문서를
+따른다.

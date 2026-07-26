@@ -32,7 +32,7 @@ run_id_template = "{arm}-n{n}-r{rep}"
 | 필드 | 타입 | 뜻 |
 |---|---|---|
 | `schema_version` | int | 프로파일 스키마 버전. 현재 `1`. `load_profile`은 이 값을 검사하지 않는다 — 있으면 읽히지만 강제되지 않는다 |
-| `name` | str | 프로파일 이름. `stats.json`의 `dataset.name`/`dataset.profile`에 그대로 들어간다 |
+| `name` | str | 프로파일 이름(옵셔널 — 없으면 TOML 파일명 stem). `stats.json`의 `dataset.name`/`dataset.profile`에 그대로 들어간다 |
 | `default_reps` | int 배열 | `--reps`(`stage-stats`) 미지정 시 쓰는 rep 목록. `token-stats`엔 `--reps` 인자가 없어(REQ-027 범위 밖) 이 값이 항상 그대로 쓰인다 |
 | `n` | int | run_id 템플릿의 `{n}` — 실험의 표본 크기(엔드포인트 수 등) |
 | `run_id_template` | str | run 디렉터리 이름 패턴. `{arm}`/`{n}`/`{rep}`를 채워 `Profile.run_id(cell, rep)`가 실제 run_id를 만든다 |
@@ -149,6 +149,25 @@ markers = "flat"
    내장 이름이 아니면 임의 경로를 그대로 TOML로 읽는다.
 
 ---
+
+## `[paths]` — 경로 기본값 (usability, 2026-07-26)
+
+CLI 경로 인자의 기본값. **CLI 인자가 항상 우선**하고, 상대경로는 TOML 파일
+위치 기준으로 해석하며 `~`를 확장한다. 각 CLI는 자기가 아는 키만 쓴다 —
+token-stats: `ledger`/`runs`/`endpoints`/`sut`/`out`/`json`, stage-stats:
+`runs`/`endpoints`/`sut`/`out`/`json`, kiro-stats: `db`/`ledger`/`endpoints`/
+`out`/`json`. 값은 문자열이어야 하며 아니면 로드가 exit 2로 실패한다.
+
+```toml
+[paths]
+ledger = "results/prior-e44fa24/run_ledger.jsonl"
+runs   = "results/prior-e44fa24/runs"
+out    = "out/token-stats.md"
+```
+
+로컬 경로가 담기므로 이 섹션이 있는 프로파일은 `*.local.toml` 이름으로 두고
+커밋하지 않는 것을 권장한다. `name`은 이제 옵셔널이다 — 없으면 파일명
+stem 을 쓴다. 내장 프로파일(rv3/session1)에는 `[paths]`를 넣지 않는다.
 
 ## 도메인 설정 섹션 (범용화 ①·②, 2026-07-17)
 
