@@ -134,10 +134,22 @@ def test_req004_empty_stages_omitted_with_reason(tmp_path):
     assert "단계 표 생략" in md
 ```
 
+- [ ] **Step 2b: 체계 밖 단계 정렬 unit 테스트 추가 (red)**
+
+`tests/unit/test_kiro_report.py` 끝에 추가 (REQ-001 "체계 밖 단계는 뒤에 등장순" 검증):
+
+```python
+def test_req001_out_of_schema_stage_order():
+    """usability REQ-001: 스키마 선언 순서 우선, 체계 밖 단계는 뒤에."""
+    from tokenstats.kiro.report import _stage_table
+    lines = _stage_table({"weird_stage": {}, "step3": {}}, "plan_credit")
+    assert lines.index("| step3 |") < lines.index("| weird_stage |")
+```
+
 - [ ] **Step 3: 실패 확인**
 
-Run: `.venv/bin/python -m pytest tests/e2e/test_usability.py -v`
-Expected: 4건 모두 FAIL (`"| 단계 |" in md` 불성립 — 아직 렌더 안 함)
+Run: `.venv/bin/python -m pytest tests/e2e/test_usability.py tests/unit/test_kiro_report.py -v`
+Expected: 신규 5건 모두 FAIL (`"| 단계 |" in md` 불성립 / `_stage_table` 부재)
 
 - [ ] **Step 4: mixed 음성통제 테스트에 단계 표 단언 추가 (red)**
 
@@ -210,7 +222,7 @@ Expected: 전부 PASS (기존 음성통제 포함)
 requirements 문서에서 REQ-001~004 행을 `🟢 green`으로 갱신 후:
 
 ```bash
-git add tokenstats/kiro/report.py tests/fixtures/kiro/build.py tests/e2e/test_usability.py tests/e2e/test_kiro_stats.py docs/superpowers/requirements/2026-07-26-usability-improvements-requirements.md
+git add tokenstats/kiro/report.py tests/fixtures/kiro/build.py tests/e2e/test_usability.py tests/e2e/test_kiro_stats.py tests/unit/test_kiro_report.py docs/superpowers/requirements/2026-07-26-usability-improvements-requirements.md
 git commit -m "feat(kiro): MD 리포트에 단계 표 렌더 (usability REQ-001~004)"
 ```
 
@@ -589,9 +601,10 @@ Run: `.venv/bin/python -m pytest tests/e2e/test_usability.py -k "req014 or req01
 
 - [ ] **Step 2: cli_stage.py 통합**
 
-① `--runs`/`--out` `required=True` 삭제. ② import: `from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing`. ③ `main()` 시작부(경로 검사 for-루프 앞)에 삽입, 기존 `else:` 분기의 `load_profile` 호출은 이 선로드 결과를 재사용:
+① `--runs`/`--out` `required=True` 삭제. ② import: `from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing`. ③ `main()` 첫 줄(`args = _parse_args(...)`) 직후에 삽입:
 
 ```python
+    # usability REQ-013: [paths] 병합·필수 검증은 경로 존재 검사·autodetect 이전.
     autodetect_mode = args.profile is None
     profile = None
     if not autodetect_mode:
@@ -606,7 +619,26 @@ Run: `.venv/bin/python -m pytest tests/e2e/test_usability.py -k "req014 or req01
         return 2
 ```
 
-기존 `autodetect_mode = args.profile is None` 이하 분기(라인 82~103)는 위에서 로드한 `profile`을 쓰도록 `else:` 쪽 `load_profile` try/except를 삭제하고 `reps = args.reps or profile.default_reps`부터 시작하게 정리한다.
+④ 기존 경로 존재 검사 for-루프 ~ endpoints 파싱 검사는 무변경. ⑤ 그 뒤의 기존 블록(현재 라인 82~103, `autodetect_mode = args.profile is None`부터 `check_selection` except까지)을 **다음으로 통째로 교체** — `autodetect_mode`/`profile`은 ③에서 이미 계산했으므로 재선언·재로드하지 않는다:
+
+```python
+    if autodetect_mode:
+        # REQ-008: --profile 없이도 동작해야 하지만, stage-stats는 어느 rep을 볼지
+        # 알려줄 근거(프로파일의 default_reps)가 없다 — --reps로 명시받는다.
+        if not args.reps:
+            print("--profile 없이는 --reps가 필요합니다 "
+                  "(자동탐지는 어느 rep을 볼지 판단할 근거가 없습니다).", file=sys.stderr)
+            return 2
+        profile = _autodetect_profile(args.runs, args.reps)
+        reps = args.reps
+    else:
+        reps = args.reps or profile.default_reps
+        try:
+            check_selection(profile, args.runs, reps)
+        except SelectionEmpty as e:
+            print(e.diagnostic(), file=sys.stderr)
+            return 2
+```
 
 - [ ] **Step 3: cli_kiro.py 통합**
 
@@ -961,16 +993,23 @@ def _bash_blocks(text, section):
 
 
 def test_req007_readme_first_run_copy_pastable():
-    """usability REQ-007: 첫 실행 기본 명령 2개(--sut 없음)가 그대로 exit 0."""
+    """usability REQ-007: 첫 실행 기본 명령 2개(--sut 없음)가 그대로 exit 0.
+
+    실 저장소 루트의 out/ 에 산출하므로 테스트가 스스로 정리한다(try/finally —
+    수동 rm 에 의존하지 않는 자동 teardown).
+    """
+    import shutil
     blocks = _bash_blocks((REPO / "README.md").read_text(), "첫 실행")
     base = [b for b in blocks if "--sut" not in b]
     assert len(base) >= 2, "SUT 없는 기본 명령이 stage/token 각 1개 있어야 한다"
-    for cmd in base[:2]:
-        p = subprocess.run(["bash", "-c", cmd], cwd=REPO,
-                           capture_output=True, text=True)
-        assert p.returncode == 0, f"{cmd}\n{p.stderr}"
-    out_dir = REPO / "out"
-    assert out_dir.exists(), "기본 명령은 미커밋 out/ 아래에 산출해야 한다"
+    try:
+        for cmd in base[:2]:
+            p = subprocess.run(["bash", "-c", cmd], cwd=REPO,
+                               capture_output=True, text=True)
+            assert p.returncode == 0, f"{cmd}\n{p.stderr}"
+        assert (REPO / "out").exists(), "기본 명령은 미커밋 out/ 아래에 산출해야 한다"
+    finally:
+        shutil.rmtree(REPO / "out", ignore_errors=True)
 
 
 def test_req006_guide_other_agents_and_sqlite_fix():
@@ -1033,9 +1072,23 @@ Run: `-k "req006 or req007 or req008 or req020"` → FAIL 확인.
 ### SUT까지 재현 (선택)
 
 코드크기 대비 뷰까지 원문 리포트(`results/*.md`)와 동일하게 재현하려면
-legacy-sut 클론(HANDOFF §2)을 준비해 위 명령에 `--sut /path/to/legacy-sut`를
-추가하고 `--out`을 `results/stage-stats.md` / `results/token-stats.md`로
-바꾼다.
+legacy-sut 클론(HANDOFF §2)을 준비해 아래를 실행한다:
+
+```bash
+.venv/bin/stage-stats \
+  --runs results/runs \
+  --endpoints results/endpoints.json \
+  --sut /path/to/legacy-sut \
+  --profile rv3 --reps 41 42 43 \
+  --out results/stage-stats.md
+.venv/bin/token-stats \
+  --ledger results/prior-e44fa24/run_ledger.jsonl \
+  --runs results/prior-e44fa24/runs \
+  --endpoints results/prior-e44fa24/endpoints.json \
+  --sut /path/to/legacy-sut \
+  --profile session1 \
+  --out results/token-stats.md --json results/token-stats.json
+```
 ````
 
 (기존 "전제조건"의 SUT 설명·종료코드 절 등 다른 절은 무변경. "첫 실행" 절의 산문 중 유지할 문장은 위 재작성에 이미 흡수돼 있다.)
@@ -1121,6 +1174,10 @@ out    = "out/token-stats.md"
 stem 을 쓴다. 내장 프로파일(rv3/session1)에는 `[paths]`를 넣지 않는다.
 ```
 
+또한 profile-schema.md의 "## 최상위 필드" 표에서 `name` 행의 "뜻" 설명에
+`(옵셔널 — 없으면 TOML 파일명 stem)` 을 덧붙인다 — `[paths]` 절만 읽지 않는
+독자도 옵셔널화를 알 수 있게.
+
 stats-json-contract.md — 문서 끝에 새 절(현행 스키마 기록 — 값 예시는 Task 1 이후의 실제 산출로 검증):
 
 ```markdown
@@ -1143,8 +1200,8 @@ inferred, cost_basis}`, `views{ledger, marker}`, `warnings[]`,
 
 - [ ] **Step 6: 통과 확인 + out/ 정리 + 전체 회귀**
 
-Run: `.venv/bin/python -m pytest tests/e2e/test_usability.py -v && rm -rf out && .venv/bin/python -m pytest tests -q`
-Expected: 전부 PASS
+Run: `.venv/bin/python -m pytest tests/e2e/test_usability.py -v && .venv/bin/python -m pytest tests -q`
+Expected: 전부 PASS (out/ 은 req007 테스트의 finally 가 스스로 정리한다)
 
 - [ ] **Step 7: 매트릭스 갱신(REQ-006/007/008/020 🟢) + 커밋**
 
@@ -1169,7 +1226,13 @@ git commit -m "docs: 사용성 개선 문서 동기화 (usability REQ-006~008/02
 
 프로젝트 컨텍스트를 주지 않은 새 general-purpose 서브에이전트에 다음 프롬프트로 위임하고, REQ-005의 4항목 체크리스트(① DB 경로 확인 ② 원장 확인/생성 ③ CLI 실행 exit 0 ④ 과금모드·limits 요약)로 결과를 판정한다:
 
-> 작업 디렉터리: <worktree 경로>. 너는 이 저장소를 모른다. 먼저 `SCRATCH=$(mktemp -d)`로 임시 디렉터리를 만들고, 픽스처 DB를 생성하라: `.venv/bin/python -c "import sys; sys.path.insert(0,'tests/fixtures/kiro'); import build as B; import pathlib, os; S=pathlib.Path(os.environ['SCRATCH']); c=B.bedrock_conv(); B.build_sqlite(S/'k.sqlite3',[('/p',c)]); B.build_ledger(S/'l.jsonl',[B.ledger_row(conversation_id=c['conversation_id'])])"`. 그다음은 `.claude/skills/kiro-stats/SKILL.md`만 읽고 그 절차대로 그 DB(`$SCRATCH/k.sqlite3`)와 원장(`$SCRATCH/l.jsonl`)을 분석해 리포트를 산출하고, 과금모드와 limits를 요약해 보고하라.
+> 작업 디렉터리: <worktree 경로>. 너는 이 저장소를 모른다. 먼저 아래 **한 번의** 셸 호출로 픽스처를 만들어라(셸 환경변수는 호출 사이에 유지되지 않으므로 반드시 한 호출 안에서 — 출력된 경로를 기억해 둘 것):
+>
+> ```bash
+> bash -c 'SCRATCH=$(mktemp -d); .venv/bin/python -c "import sys; sys.path.insert(0,\"tests/fixtures/kiro\"); import build as B; import pathlib, os; S=pathlib.Path(os.environ[\"SCRATCH\"]); c=B.bedrock_conv(); B.build_sqlite(S/\"k.sqlite3\",[(\"/p\",c)]); B.build_ledger(S/\"l.jsonl\",[B.ledger_row(conversation_id=c[\"conversation_id\"])])"; echo "DB=$SCRATCH/k.sqlite3 LEDGER=$SCRATCH/l.jsonl"'
+> ```
+>
+> 그다음은 `.claude/skills/kiro-stats/SKILL.md`만 읽고 그 절차대로, 방금 출력된 DB와 원장 경로를 분석해 리포트를 산출하고, 과금모드와 limits를 요약해 보고하라.
 
 막히면 SKILL.md를 고치고 재시도 1회 — 수정 내용은 커밋에 포함한다.
 

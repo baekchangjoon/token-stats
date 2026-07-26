@@ -269,7 +269,9 @@
 
 - 유형: Non-functional
 - 우선순위: Must
-- 설명: 기존 테스트 스위트(197 passed 기준)와 골든 테스트가 전부 green을 유지한다.
+- 설명: 기존 테스트 스위트와 골든 테스트가 전부 green(실패 0 — 스킵 사유는 SUT
+  부재·LLM E2E 뿐)을 유지한다. 구체적 테스트 개수는 게이트 조건이 아니다(수치
+  드리프트 방지).
   token-stats/stage-stats 리포트 출력(헤더의 `tools/token_stats.py` 문구 포함)은
   byte 불변. kiro-stats JSON 스키마 무변경.
 - 수용기준:
@@ -294,7 +296,7 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 단계 구조 표 렌더 | tests/e2e/test_usability.py::test_req001_stage_table_rendered | E2E | 🔴 planned |
+| REQ-001 | 단계 구조 표 렌더 | tests/e2e/test_usability.py::test_req001_stage_table_rendered + tests/unit/test_kiro_report.py::test_req001_out_of_schema_stage_order | E2E+unit | 🔴 planned |
 | REQ-002 | bedrock 단계별 비용 열 | tests/e2e/test_usability.py::test_req002_bedrock_stage_cost_columns | E2E | 🔴 planned |
 | REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_plan_no_cost_columns + 기존 test_e2e_mixed_billing_suppresses_usd_and_discloses 확장 | E2E | 🔴 planned |
 | REQ-004 | 빈 stages 표 생략+사유 | tests/e2e/test_usability.py::test_req004_empty_stages_omitted_with_reason | E2E | 🔴 planned |
@@ -306,7 +308,7 @@
 | REQ-010 | name 옵셔널화 | tests/unit/test_profile_paths.py::test_req010_name_optional_stem_default | unit | 🔴 planned |
 | REQ-011 | [paths] 단독 실행 | tests/e2e/test_usability.py::test_req011_paths_only_profile_runs | E2E | 🔴 planned |
 | REQ-012 | CLI 인자 우선 | tests/e2e/test_usability.py::test_req012_cli_args_override_paths | E2E | 🔴 planned |
-| REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + test_req013_non_string_paths_value | E2E | 🔴 planned |
+| REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + tests/unit/test_profile_paths.py::test_req013_non_string_paths_value_profileerror | E2E+unit | 🔴 planned |
 | REQ-014 | stage/kiro 2개 CLI [paths] 적용(token-stats는 REQ-009~013) | tests/e2e/test_usability.py::test_req014_stage_and_kiro_use_paths | E2E | 🔴 planned |
 | REQ-015 | kiro --profile | tests/e2e/test_usability.py::test_req015_kiro_profile_flag | E2E | 🔴 planned |
 | REQ-016 | 5 CLI --version | tests/e2e/test_usability.py::test_req016_version_flag_all_clis | E2E | 🔴 planned |
