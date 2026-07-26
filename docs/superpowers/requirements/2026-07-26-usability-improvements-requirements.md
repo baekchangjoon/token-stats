@@ -300,7 +300,7 @@
 | REQ-002 | bedrock 단계별 비용 열 | tests/e2e/test_usability.py::test_req002_bedrock_stage_cost_columns | E2E | 🟢 green |
 | REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_plan_no_cost_columns + 기존 test_e2e_mixed_billing_suppresses_usd_and_discloses 확장 | E2E | 🟢 green |
 | REQ-004 | 빈 stages 표 생략+사유 | tests/e2e/test_usability.py::test_req004_empty_stages_omitted_with_reason | E2E | 🟢 green |
-| REQ-005 | Kiro 호환 스킬 신설 | REQ-022 워크스루 + skill lint | walkthrough | 🟡 구현됨(워크스루 대기, Task 9) |
+| REQ-005 | Kiro 호환 스킬 신설 | REQ-022 워크스루 + skill lint | walkthrough | 🟢 green |
 | REQ-006 | guide 타 에이전트 절+§7 정정 | tests/e2e/test_usability.py::test_req006_guide_other_agents_and_sqlite_fix | docs | 🟢 green |
 | REQ-007 | README 복붙 명령 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable | E2E | 🟢 green |
 | REQ-008 | guide ledger 계약·동시성 | tests/e2e/test_usability.py::test_req008_guide_ledger_contract_notes | docs | 🟢 green |
@@ -316,10 +316,10 @@
 | REQ-018 | 트랜스크립트형 무안내 | tests/e2e/test_usability.py::test_req018_transcript_only_no_notice + test_req018_session1_parity_no_notice | E2E | 🟢 green |
 | REQ-019 | /token-stats 스킬 갱신 | tests/e2e/test_usability.py::test_req019_token_stats_skill_updated | docs | 🟢 green |
 | REQ-020 | 문서 동기화 3종 | tests/e2e/test_usability.py::test_req020_docs_synced | docs | 🟢 green |
-| REQ-021 | 안전그물 불변 | 기존 전체 스위트 + tests/golden (실패 0) | regression | 🔴 planned |
-| REQ-022 | 스킬 워크스루 | 신선한 서브에이전트 워크스루 기록 | walkthrough | 🔴 planned |
+| REQ-021 | 안전그물 불변 | 기존 전체 스위트 + tests/golden (실패 0) | regression | 🟢 green |
+| REQ-022 | 스킬 워크스루 | 신선한 서브에이전트 워크스루 기록 | walkthrough | 🟢 green |
 
-Coverage: 19/22 green (86.4%) — target 100% (대상: Must 21 + 미연기 Should 1(REQ-022))
+Coverage: 22/22 green (100%) — target 100% (대상: Must 21 + 미연기 Should 1(REQ-022))
 
 ## 커버리지 규칙
 
@@ -337,3 +337,15 @@ Coverage: 19/22 green (86.4%) — target 100% (대상: Must 21 + 미연기 Shoul
   요구사항명세(예: kiro-analyzer의 REQ-012/015)와의 충돌을 피하기 위해 슬러그를
   병기한다 — 예: `usability REQ-013`. 특히 `cli_kiro.py`에는 kiro-analyzer 문서의
   REQ 주석이 이미 있으므로 이번 작업 주석은 반드시 슬러그를 붙인다.
+
+### REQ-022 워크스루 기록 (Task 9)
+
+- **수행일**: 2026-07-27
+- **수행 대상**: `kiro-stats` 스킬 (REQ-005) — 신선한 Sonnet 서브에이전트
+- **환경**: bedrock fixture DB 및 원장
+- **결과**: 4항목 체크리스트 전부 충족 ✓
+  - ① DB 경로 확인(macOS 기본 경로 명시)
+  - ② 원장 유무 확인/최소 원장 생성
+  - ③ `kiro-stats` CLI 실행 성공 (exit 0)
+  - ④ 과금모드·limits 수치 창작 없이 요약 전달
+- **SKILL.md 개선 필요**: 없음 (마찰 0건)
