@@ -222,3 +222,25 @@ def test_req018_session1_parity_no_notice(tmp_path):
               "--out", str(led)], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     assert "main/total" not in p.stderr
+
+
+def test_req017_req018_multi_run_mode_per_run_notice(tmp_path):
+    """usability REQ-017/018: --runs 다중 run 모드에서 run별 안내 분리."""
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+
+    # run 1: transcript + 스테이지 공존 → 안내 예상
+    d1 = _minimal_transcript_run(runs_dir, "coexista-n1-r1")
+    (d1 / "coexista-n1-r1_seg00_x.json").write_text("{}")
+
+    # run 2: transcript 단독 → 안내 없음
+    d2 = _minimal_transcript_run(runs_dir, "soloonly-n1-r1")
+
+    led = tmp_path / "l.jsonl"
+    p = _run("tokenstats.cli_ledger",
+             ["--runs", str(runs_dir), "--out", str(led)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "main/total" in p.stderr
+    assert "coexista-n1-r1" in p.stderr
+    assert "soloonly-n1-r1" not in p.stderr
+    assert led.exists()
