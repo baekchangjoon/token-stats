@@ -125,9 +125,12 @@ db        = "~/Library/Application Support/kiro-cli/data.sqlite3"  # kiro-stats 
 미설치 소스 실행(`python -m tokenstats.cli_*`)에서 `PackageNotFoundError`가 나면
 크래시 대신 `"unknown"`으로 폴백한다.
 
-**4c. ledger 계약 밖 입력 안내.** `tokenstats-ledger`가 run 디렉터리에서 세그먼트형
-흔적(글롭 `*_seg*.json`)을 감지하면 stderr 1줄 경고를 낸다: 이 run은 하네스 원장
-방식으로 보이며, 재생성 원장은 트랜스크립트 기준 main/total 구조가 된다는 안내.
+**4c. ledger 계약 밖 입력 안내.** `tokenstats-ledger`가 run 디렉터리에서 **정보손실
+조건** — `transcript.jsonl`이 존재하면서 스테이지 결과 파일(`{run_id}_*.json` 글롭
+매치)이 1개 이상 공존 — 을 감지하면 stderr 1줄 경고를 낸다: 트랜스크립트를 우선
+하므로 재생성 원장은 main/total 구조가 되고 스테이지 파일의 세그먼트 분해는
+반영되지 않는다는 안내. (파일명 `seg` 부분 문자열 휴리스틱이 아니라 이 공존 조건이
+정의 — 리뷰 반영. script mode처럼 transcript.jsonl이 없는 run은 해당 없음.)
 **동작·산출물은 불변** — 안내만 추가. 종료코드도 불변.
 
 ### 5. /token-stats 스킬 갱신

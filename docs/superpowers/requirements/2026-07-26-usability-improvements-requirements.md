@@ -11,7 +11,9 @@
 - 우선순위: Must
 - 설명: `kiro-stats` MD 리포트의 "마커 분석" 절에 `views.marker.stages`의 단계 이름을
   행으로 갖는 표를 렌더한다. 비-bedrock 모드에서는 단일 열 표(`| 단계 |`)로,
-  유효한 마크다운이어야 한다. JSON 스키마·분석 로직은 무변경.
+  유효한 마크다운이어야 한다. 행 순서는 기본 단계 체계(`domain.py`의 stage_schema
+  선언 순서)를 따르고, 체계 밖 단계는 그 뒤에 등장순으로 둔다(dict 삽입순 의존
+  금지). JSON 스키마·분석 로직은 무변경.
 - 수용기준:
   - Given bedrock 또는 plan fixture DB와 원장, When `kiro-stats`를 실행하면,
     Then MD 리포트에 단계 이름(`prestep`/`step3`/…)이 행으로 있는 표가 존재한다.
@@ -33,8 +35,10 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: `plan_credit`/`mixed`/`unknown` 모드에서는 단계 표에 수치 열(헤더 포함)이
-  아예 생성되지 않는다. 기존 음성통제(`"$" not in md`, `"cost_usd" not in md`)가
-  변경 후에도 성립한다.
+  아예 생성되지 않는다. 기존 음성통제(negative control — `"$" not in md`,
+  `"cost_usd" not in md`)가 변경 후에도 성립한다. 두 수용기준은 매트릭스에서 각각
+  별도 테스트로 추적한다(혼합 케이스는 기존
+  `test_e2e_mixed_billing_suppresses_usd_and_discloses`를 확장 재사용).
 - 수용기준:
   - Given plan fixture(토큰 전부 null), When 실행하면, Then MD에 단계 표는 있으나
     `$`·`cost_usd`·토큰 열이 없다.
@@ -47,8 +51,10 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: 조인된 대화가 전부 마커<3이라 `stages`가 비면 단계 표를 생략하고 사유 한
-  줄을 리포트에 남긴다. exit 0. 이를 트리거하는 fixture 생성기
-  (`sparse_marker_conv()`)를 `tests/fixtures/kiro/build.py`에 추가한다.
+  줄을 리포트에 남긴다. 사유 문구는 `단계 표 생략`을 부분 문자열로 포함해야 한다
+  (E2E 단언 앵커 — 정확한 전체 문장은 구현이 정하되 이 앵커는 고정). exit 0.
+  이를 트리거하는 fixture 생성기(`sparse_marker_conv()`)를
+  `tests/fixtures/kiro/build.py`에 추가한다.
 - 수용기준:
   - Given 마커 2개 이하 대화만 있는 DB, When 실행하면, Then exit 0이고 MD에 단계
     표가 없으며 생략 사유 한 줄이 있다.
@@ -63,7 +69,10 @@
   생성 → CLI 실행(엔진 준비 포함) → 과금모드·limits 요약 전달(수치 창작 금지).
 - 수용기준:
   - Given 프로젝트 컨텍스트가 없는 신선한 에이전트와 픽스처 DB, When SKILL.md만
-    보고 절차를 따르면, Then 분석 리포트 산출까지 완주한다(워크스루 1회).
+    보고 절차를 따르면, Then 다음 4항목을 모두 수행해 완주한다(이진 판정
+    체크리스트): ① DB 경로 확인(기본 경로 또는 질문) ② 원장 유무 확인/최소 원장
+    생성 ③ `kiro-stats` CLI 실행 성공(exit 0) ④ 과금모드·limits를 수치 창작 없이
+    요약 전달.
   - Given SKILL.md, When 프론트매터·구조를 검사하면, Then name/description이 있고
     Claude 전용 도구명이 본문에 없다.
 - 검증 레벨: agent walkthrough + lint (산문 지시서 — 자동 E2E 불가, plan에 명시)
@@ -135,6 +144,9 @@
 - 수용기준:
   - Given 상대경로를 포함한 `[paths]` 프로파일, When `--profile`만으로 실행하면,
     Then exit 0이고 out/json이 TOML 위치 기준 경로에 생성된다.
+  - Given `[[cells]]` 없이 `[paths]`만 있는 프로파일을 `--profile`로 명시 지정,
+    When 실행하면, Then 셀 선언이 비어 있다는 사실이 리포트 상단(또는 stderr)에
+    명시된다 — 빈 리포트를 조용히 exit 0으로 내지 않는다(조용한 생략 금지 원칙).
 - 검증 레벨: E2E black-box
 
 ### REQ-012 — CLI 인자가 [paths]에 우선
@@ -153,12 +165,17 @@
 - 우선순위: Must
 - 설명: argparse `required=True` 제거 후, `[paths]` 병합 직후(자동탐지 분기 진입
   이전)에 필수 경로 누락을 검증한다. 누락 시 어떤 키가 CLI에도 `[paths]`에도
-  없는지 stderr에 나열하고 exit 2.
+  없는지 stderr에 나열하고 exit 2. **세 CLI 모두에 적용**되며 필수 키는 CLI별로
+  다음과 같다 — `token-stats`: ledger/runs/out, `stage-stats`: runs/out,
+  `kiro-stats`: db/ledger/out. `[paths]` 값이 문자열이 아니면(예: `out = 123`)
+  raw 트레이스백 대신 `ProfileError` 계열 진단 + exit 2.
 - 수용기준:
-  - Given 필수 키가 어느 쪽에도 없는 호출, When 실행하면, Then stderr에 누락 키가
-    나열되고 exit 2다.
+  - Given 필수 키가 어느 쪽에도 없는 호출(세 CLI 파라미터화), When 실행하면,
+    Then stderr에 누락 키가 나열되고 exit 2다.
   - Given `--profile` 생략 + 필수 인자 직접 지정, When 실행하면, Then 기존 자동탐지
-    동작이 그대로다(회귀 없음).
+    동작이 그대로다(회귀 없음 — 별도 테스트로 추적).
+  - Given `[paths]`에 비문자열 값, When 로드하면, Then 트레이스백 없이 진단 +
+    exit 2.
 - 검증 레벨: E2E black-box
 
 ### REQ-014 — stage-stats·kiro-stats의 [paths] 적용
@@ -198,12 +215,16 @@
 
 - 유형: Functional
 - 우선순위: Must
-- 설명: `tokenstats-ledger`가 run 디렉터리에서 `*_seg*.json` 흔적을 감지하면 stderr
-  1줄 안내를 낸다(하네스 원장 방식 run — 재생성 원장은 main/total 구조). 산출
-  원장·종료코드는 기존과 동일.
+- 설명: `tokenstats-ledger`가 run 디렉터리에서 **정보손실 조건** — `transcript.jsonl`이
+  존재하면서 동시에 스테이지 결과 파일(`{run_id}_*.json` 글롭 매치)이 1개 이상
+  공존 — 을 감지하면 stderr 1줄 안내를 낸다(트랜스크립트를 우선하므로 재생성
+  원장은 main/total 구조가 되며 스테이지 파일의 세그먼트 분해는 반영되지 않는다는
+  안내). 파일명 부분 문자열(`seg`) 휴리스틱이 아니라 이 공존 조건이 정의다. 안내
+  문구는 `main/total`을 부분 문자열로 포함한다(E2E 앵커). 산출 원장·종료코드는
+  기존과 동일.
 - 수용기준:
-  - Given 세그먼트형 흔적이 있는 run, When 원장을 생성하면, Then stderr에 안내
-    1줄이 있고 산출 파일·exit 코드는 기존과 동일하다.
+  - Given transcript.jsonl과 스테이지 결과 json이 공존하는 run, When 원장을
+    생성하면, Then stderr에 안내 1줄이 있고 산출 파일·exit 코드는 기존과 동일하다.
 - 검증 레벨: E2E black-box
 
 ### REQ-018 — 트랜스크립트형 run은 안내 없음(parity 불변)
@@ -236,7 +257,9 @@
 - 설명: ① README — kiro 단계 표 렌더 규칙(bedrock에서만 비용 열), 첫 실행 절 개편,
   `[paths]`·`--version` 소개, 스킬 2종 안내. ② `docs/profile-schema.md` — `[paths]`
   절 + 이식성 주의(`*.local.toml` 권고). ③ `docs/stats-json-contract.md` —
-  kiro-stats stats.json 스키마 절(현행 기록, 스키마 무변경).
+  kiro-stats stats.json 스키마 절(현행 기록, 스키마 무변경). ④ `docs/guide.md` —
+  §4에 `[paths]` 활용 안내, 도입부에 `--version` 언급(design §6④ — REQ-006/008이
+  다루지 않는 guide 항목).
 - 수용기준:
   - Given 갱신된 세 문서, When 검사하면, Then 위 각 항목이 실제 구현 행위와
     일치하게 기술돼 있다.
@@ -262,8 +285,9 @@
   서브에이전트가 SKILL.md만으로 픽스처 DB 분석을 완주하는 워크스루를 1회 수행하고
   결과를 기록한다.
 - 수용기준:
-  - Given 신선한 서브에이전트, When SKILL.md만 제공하면, Then 리포트 산출까지
-    완주하거나, 막힌 지점이 SKILL.md 수정으로 해소된다.
+  - Given 신선한 서브에이전트, When SKILL.md만 제공하면, Then REQ-005의 4항목
+    체크리스트를 모두 통과해 완주하거나, 막힌 지점이 SKILL.md 수정으로 해소된 뒤
+    재시도에서 통과한다.
 - 검증 레벨: agent walkthrough
 
 ## 추적 매트릭스
@@ -272,7 +296,7 @@
 |--------|----------|-------------|-------|--------|
 | REQ-001 | 단계 구조 표 렌더 | tests/e2e/test_usability.py::test_req001_stage_table_rendered | E2E | 🔴 planned |
 | REQ-002 | bedrock 단계별 비용 열 | tests/e2e/test_usability.py::test_req002_bedrock_stage_cost_columns | E2E | 🔴 planned |
-| REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_non_bedrock_no_cost_columns | E2E | 🔴 planned |
+| REQ-003 | 비-bedrock 수치 열 부재 | tests/e2e/test_usability.py::test_req003_plan_no_cost_columns + 기존 test_e2e_mixed_billing_suppresses_usd_and_discloses 확장 | E2E | 🔴 planned |
 | REQ-004 | 빈 stages 표 생략+사유 | tests/e2e/test_usability.py::test_req004_empty_stages_omitted_with_reason | E2E | 🔴 planned |
 | REQ-005 | Kiro 호환 스킬 신설 | REQ-022 워크스루 + skill lint | walkthrough | 🔴 planned |
 | REQ-006 | guide 타 에이전트 절+§7 정정 | tests/e2e/test_usability.py::test_req006_guide_other_agents_section | docs | 🔴 planned |
@@ -282,8 +306,8 @@
 | REQ-010 | name 옵셔널화 | tests/unit/test_profile_paths.py::test_req010_name_optional_stem_default | unit | 🔴 planned |
 | REQ-011 | [paths] 단독 실행 | tests/e2e/test_usability.py::test_req011_paths_only_profile_runs | E2E | 🔴 planned |
 | REQ-012 | CLI 인자 우선 | tests/e2e/test_usability.py::test_req012_cli_args_override_paths | E2E | 🔴 planned |
-| REQ-013 | 누락 진단 exit 2 | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2 | E2E | 🔴 planned |
-| REQ-014 | 3개 CLI [paths] | tests/e2e/test_usability.py::test_req014_stage_and_kiro_use_paths | E2E | 🔴 planned |
+| REQ-013 | 누락 진단 exit 2 (3-CLI) | tests/e2e/test_usability.py::test_req013_missing_paths_diagnostic_exit2[3-CLI 파라미터화] + test_req013_autodetect_regression + test_req013_non_string_paths_value | E2E | 🔴 planned |
+| REQ-014 | stage/kiro 2개 CLI [paths] 적용(token-stats는 REQ-009~013) | tests/e2e/test_usability.py::test_req014_stage_and_kiro_use_paths | E2E | 🔴 planned |
 | REQ-015 | kiro --profile | tests/e2e/test_usability.py::test_req015_kiro_profile_flag | E2E | 🔴 planned |
 | REQ-016 | 5 CLI --version | tests/e2e/test_usability.py::test_req016_version_flag_all_clis | E2E | 🔴 planned |
 | REQ-017 | 세그먼트형 stderr 안내 | tests/e2e/test_usability.py::test_req017_segmented_run_notice | E2E | 🔴 planned |
@@ -305,3 +329,9 @@ Coverage: 0/22 green (0%) — target 100% (대상: Must 21 + 미연기 Should 1(
   PR 문서동기화 게이트에서 사람이 본다.
 - 스킬 REQ(005/022)는 산문 지시서라 자동 E2E가 불가 — 워크스루+lint로 대체하며,
   이 대체 사실을 plan에 명시한다(design spec E2E 절과 동일).
+- **`[paths]` 적용 범위 한정 사유**: `tokenstats-ledger`/`tokenstats-narrate`는
+  반복 실행 빈도가 낮은 셋업/옵션 도구라 이번 범위 밖이다(요구 시 후속).
+- **REQ-ID 표기 규약**: 이 문서의 REQ-ID를 코드/테스트 주석에 남길 때는 다른
+  요구사항명세(예: kiro-analyzer의 REQ-012/015)와의 충돌을 피하기 위해 슬러그를
+  병기한다 — 예: `usability REQ-013`. 특히 `cli_kiro.py`에는 kiro-analyzer 문서의
+  REQ 주석이 이미 있으므로 이번 작업 주석은 반드시 슬러그를 붙인다.
