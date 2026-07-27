@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from tokenstats.core.ledger_gen import LedgerGenError, generate_rows, parse_run_id
+from tokenstats.core.cli_paths import exit2_if_outdir
 from tokenstats.core.version import tokenstats_version
 from tokenstats.core.profile import ProfileError, builtin_names, load_profile
 
@@ -60,6 +61,8 @@ def _collect_run_dirs(args) -> list[Path]:
 
 def main(argv=None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
+    if exit2_if_outdir("tokenstats-ledger", ("--out", args.out)):
+        return 2
     pricing = None
     if args.profile:
         try:

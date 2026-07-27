@@ -15,6 +15,7 @@ import json
 import sys
 from pathlib import Path
 
+from tokenstats.core.cli_paths import exit2_if_outdir
 from tokenstats.core.version import tokenstats_version
 from tokenstats.narrate.runner import RUNNERS, RunnerFailed, run_runner
 from tokenstats.narrate.verify import verify
@@ -61,6 +62,8 @@ def _parse_args(argv):
 def main(argv=None) -> int:
     args = _parse_args(argv)
 
+    if exit2_if_outdir("tokenstats-narrate", ("--out", args.out)):
+        return 2
     if not args.json.exists():
         print(f"--json 경로가 없습니다: {args.json}", file=sys.stderr)
         return 2

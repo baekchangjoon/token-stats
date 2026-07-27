@@ -349,3 +349,65 @@ Coverage: 22/22 green (100%) — target 100% (대상: Must 21 + 미연기 Should
   - ③ `kiro-stats` CLI 실행 성공 (exit 0)
   - ④ 과금모드·limits 수치 창작 없이 요약 전달
 - **SKILL.md 개선 필요**: 없음 (마찰 0건)
+
+## 독푸딩 후속 (2026-07-27 — 역전파)
+
+2026-07-27 신선한 서브에이전트 독푸딩·탐색 테스트에서 발견된 결함 6건을 REQ로
+역전파한다. 전부 오류 계약("손상 입력 → 진단 + exit 2", "조용한 생략 금지")의
+**구현 결함 수정**이라 design spec의 구조 변경은 없다(설계 문서 무변경 사유 명시).
+발견 시 사용한 재현 방법을 그대로 E2E 테스트로 편입한다
+(`tests/e2e/test_dogfood_fixes.py`).
+
+### REQ-023 — endpoints.json 스키마 검증 (Must)
+
+- 유효 JSON이지만 기대 스키마(`{"n8": [{"method","path",...}]}`)가 아니면
+  token-stats/stage-stats/kiro-stats 셋 다 raw 트레이스백 대신 진단 + exit 2.
+- Given `[1,2,3]`·`{}`·`{"n8":[1]}` 형태의 endpoints, When 실행하면, Then stderr에
+  스키마 진단이 있고 exit 2, "Traceback" 부재.
+
+### REQ-024 — 불완전 SUT는 크래시 대신 뷰 생략 (Must)
+
+- `--sut`가 존재하지만 기대 파일이 없으면 FileNotFoundError 크래시 대신 해당
+  뷰(C/C′)만 "SUT 불완전" 사유와 함께 생략하고 exit 0 (기존 "사유와 함께 생략"
+  설계와 정합).
+- Given 빈 디렉터리 `--sut`, When token-stats/stage-stats 실행하면, Then exit 0 +
+  뷰 생략 사유에 SUT 불완전 명시, 트레이스백 부재.
+
+### REQ-025 — 출력 경로가 디렉터리면 진단 + exit 2 (Must)
+
+- `--out`(및 `--json`)이 기존 디렉터리를 가리키면 IsADirectoryError 크래시 대신
+  진단 + exit 2. 대상: token-stats/stage-stats/kiro-stats/tokenstats-ledger/
+  tokenstats-narrate/kiro-run (동일 결함 클래스 일괄).
+- Given `--out <기존 디렉터리>`, When 실행하면, Then stderr에 디렉터리 진단 + exit 2.
+
+### REQ-026 — 빈 원장은 exit 2 (Must)
+
+- 행이 0건인 `--ledger`는 "정상처럼 보이는" 부분 리포트를 exit 0으로 내는 대신
+  진단("원장 행 0건") + exit 2 (token-stats. kiro-stats는 기존 "조인 0건" 게이트가
+  이미 잡는다).
+- Given 0바이트/공백뿐인 ledger, When token-stats 실행하면, Then exit 2 + 진단.
+
+### REQ-027 — kiro-run --version + 문서 정합 (Must)
+
+- `kiro-run`도 `--version` 지원(6종 전부). guide.md "다섯 CLI" 서술을 정정.
+- Given `kiro-run --version`, When 실행하면, Then exit 0 + 버전 문자열.
+
+### REQ-028 — default_reps 타입 검증 (Should)
+
+- `default_reps`가 정수 배열이 아니면(예: 문자열) 글자 단위 순회로 무의미한 run_id
+  진단을 내는 대신 ProfileError("정수 배열이어야") + exit 2.
+- Given `default_reps = "not-a-list"` 프로파일, When 로드하면, Then exit 2 +
+  default_reps 진단.
+
+### 추적 매트릭스 (독푸딩 후속)
+
+| REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
+|--------|----------|-------------|-------|--------|
+| REQ-023 | endpoints 스키마 진단 | tests/e2e/test_dogfood_fixes.py::test_req023_* | E2E | 🟢 green |
+| REQ-024 | 불완전 SUT 뷰 생략 | tests/e2e/test_dogfood_fixes.py::test_req024_* | E2E | 🟢 green |
+| REQ-025 | 출력 디렉터리 진단 | tests/e2e/test_dogfood_fixes.py::test_req025_* | E2E | 🟢 green |
+| REQ-026 | 빈 원장 exit 2 | tests/e2e/test_dogfood_fixes.py::test_req026_* | E2E | 🟢 green |
+| REQ-027 | kiro-run --version | tests/e2e/test_dogfood_fixes.py::test_req027_* | E2E | 🟢 green |
+| REQ-028 | default_reps 타입 진단 | tests/e2e/test_dogfood_fixes.py::test_req028_* | E2E | 🟢 green |
+
+Coverage(독푸딩 후속): 6/6 green (100%) — Must 5 + Should 1

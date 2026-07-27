@@ -68,7 +68,8 @@ def aggregate(runs: Path, profile: Profile, reps, ep_keys):
     return data
 
 
-def render(data, reps, version_note, profile: Profile, ms):
+def render(data, reps, version_note, profile: Profile, ms,
+           ms_reason=None):
     cells = profile.cells
     schema = profile.stage_schema
     stage_role = schema.role_map
@@ -163,7 +164,7 @@ def render(data, reps, version_note, profile: Profile, ms):
     keys = list(ms)
     L += ["## C′. 엔드포인트별 비용 vs 메소드 크기", ""]
     if not ms:
-        L += [f"> **생략** — {_C_PRIME_NO_INPUT}", ""]
+        L += [f"> **생략** — {ms_reason or _C_PRIME_NO_INPUT}", ""]
         L += _LIMITS
         return "\n".join(L) + "\n"
     L += ["w_m = 핸들러 메소드 + 호출되는 서비스 메소드 본문 크기(bytes/4) — 파일 단위",
@@ -204,7 +205,7 @@ _C_PRIME_NO_INPUT = ("--sut/--endpoints 미지정 — 메소드 크기 w_m 을 �
                      "A′/대사/B′에는 필요하지 않은 입력입니다")
 
 
-def _stats_views(data, reps, cells, ms, schema) -> dict:
+def _stats_views(data, reps, cells, ms, schema, ms_reason=None) -> dict:
     """A′/B′/대사/C′를 stats.json용 dict로 낸다 (REQ-016).
 
     render()와 같은 `data`/`ms`를 입력받아 같은 값을 계산하지만, 문자열 서식이
@@ -281,7 +282,8 @@ def _stats_views(data, reps, cells, ms, schema) -> dict:
             "A_prime": {"rendered": True, "cells": a_cells},
             "reconciliation": {"rendered": True, "cells": recon_cells},
             "B_prime": {"rendered": True, "cells": b_cells},
-            "C_prime": {"rendered": False, "skipped_reason": _C_PRIME_NO_INPUT},
+            "C_prime": {"rendered": False,
+                        "skipped_reason": ms_reason or _C_PRIME_NO_INPUT},
         }
     wm_min = min(v["w_m_tokens"] for v in ms.values()) or 1
     c_cells = []
@@ -337,6 +339,12 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
             if reps == [4] else f"v2 — rep {reps} 중앙값.")
     if missing:
         note += f" (구분자 파싱 실패/미실행: {missing})"
-    ms = method_sizes(sut, endpoints) if (sut and endpoints) else {}
-    views = _stats_views(data, reps, profile.cells, ms, profile.stage_schema)
-    return render(data, reps, note, profile, ms), missing, views
+    ms_reason = None
+    try:
+        ms = method_sizes(sut, endpoints) if (sut and endpoints) else {}
+    except (FileNotFoundError, NotADirectoryError, KeyError) as e:
+        # usability REQ-024: 불완전 SUT — 크래시 대신 C′만 사유와 함께 생략.
+        ms = {}
+        ms_reason = f"SUT 불완전 — 메소드 크기 스캔 실패: {type(e).__name__}: {e}"
+    views = _stats_views(data, reps, profile.cells, ms, profile.stage_schema, ms_reason)
+    return render(data, reps, note, profile, ms, ms_reason), missing, views

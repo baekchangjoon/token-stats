@@ -90,7 +90,14 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
     if build_slices is None:
         return ([_TITLE, "", f"> **생략** — {reason}", ""],
                 {"rendered": False, "skipped_reason": reason, "ext_flag": None})
-    w, ext = _slices(build_slices, sut, eps)
+    try:
+        w, ext = _slices(build_slices, sut, eps)
+    except (FileNotFoundError, NotADirectoryError, KeyError) as e:
+        # usability REQ-024: --sut가 존재해도 기대 소스가 없으면(불완전 클론)
+        # raw 트레이스백 대신 기존 '사유와 함께 생략' 계약으로 격하한다.
+        reason = f"SUT 불완전 — 코드 스캔 실패: {type(e).__name__}: {e}"
+        return ([_TITLE, "", f"> **생략** — {reason}", ""],
+                {"rendered": False, "skipped_reason": reason, "ext_flag": None})
     pairs = []
     rows_c = []
     for key in keys:

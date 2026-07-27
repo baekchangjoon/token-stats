@@ -13,7 +13,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
+from tokenstats.core.cli_paths import (apply_profile_paths, exit2_if_missing,
+                                       exit2_if_outdir)
+from tokenstats.core.endpoints import EndpointsFormatError, load_endpoints
 from tokenstats.core.version import tokenstats_version
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
@@ -49,6 +51,8 @@ def main(argv=None) -> int:
         apply_profile_paths(args, profile,
                             ["db", "ledger", "endpoints", "out", "json"])
     if exit2_if_missing(args, ["db", "ledger", "out"], "kiro-stats"):
+        return 2
+    if exit2_if_outdir("kiro-stats", ("--out", args.out), ("--json", args.json)):
         return 2
     # REQ-015: 입력 경로 부재 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--db", args.db), ("--ledger", args.ledger)):
@@ -113,11 +117,14 @@ def main(argv=None) -> int:
     ep_keys = []
     if args.endpoints is not None:
         try:
-            ep_data = json.loads(args.endpoints.read_text())
+            ep_keys, _ = load_endpoints(args.endpoints)
         except json.JSONDecodeError as e:
             print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
             return 2
-        ep_keys = [f"{e['method']} {e['path']}" for e in ep_data.get("n8", [])]
+        except EndpointsFormatError as e:
+            # usability REQ-023: 유효 JSON이지만 스키마가 다름 — 진단 + exit 2.
+            print(str(e), file=sys.stderr)
+            return 2
 
     lv = ledger_view.build(units, billing)
     mv = marker_view.build(convs, billing, ep_keys)

@@ -12,10 +12,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
+from tokenstats.core.cli_paths import (apply_profile_paths, exit2_if_missing,
+                                       exit2_if_outdir)
 from tokenstats.core.version import tokenstats_version
 from tokenstats.core.dataset import SelectionEmpty, autodetect, check_selection
-from tokenstats.core.endpoints import load_endpoints
+from tokenstats.core.endpoints import EndpointsFormatError, load_endpoints
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
 from tokenstats.views import (_ep_attribution, a_stage, b_artifacts, c_endpoint,
@@ -146,6 +147,8 @@ def main(argv=None) -> int:
                             ["ledger", "runs", "endpoints", "sut", "out", "json"])
     if exit2_if_missing(args, ["ledger", "runs", "out"], "token-stats"):
         return 2
+    if exit2_if_outdir("token-stats", ("--out", args.out), ("--json", args.json)):
+        return 2
 
     # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--ledger", args.ledger), ("--runs", args.runs),
@@ -162,10 +165,19 @@ def main(argv=None) -> int:
         except json.JSONDecodeError as e:
             print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
             return 2
+        except EndpointsFormatError as e:
+            # usability REQ-023: 유효 JSON이지만 스키마가 다름 — 진단 + exit 2.
+            print(str(e), file=sys.stderr)
+            return 2
     try:
-        load_ledger(args.ledger)
+        rows = load_ledger(args.ledger)
     except json.JSONDecodeError as e:
         print(f"--ledger JSONL 파싱 실패: {args.ledger} ({e})", file=sys.stderr)
+        return 2
+    if not rows:
+        # usability REQ-026: 빈 원장은 '정상처럼 보이는' 부분 리포트 대신 정직한 실패.
+        print(f"--ledger 원장 행이 0건입니다: {args.ledger} — tokenstats-ledger 로 "
+              "원장을 생성했는지 확인하십시오.", file=sys.stderr)
         return 2
 
     if autodetect_mode:

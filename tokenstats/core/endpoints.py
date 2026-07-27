@@ -142,7 +142,26 @@ if __name__ == "__main__":
 
 
 # ── 이하 tokenstats 이관 시 추가 (기존 API는 불변 — vendored kn_estimator가 의존) ──
+class EndpointsFormatError(ValueError):
+    """endpoints.json이 JSON으로는 유효하지만 기대 스키마가 아니다.
+
+    usability REQ-023 — CLI는 raw 트레이스백 대신 이 사유를 stderr에 내고 exit 2.
+    """
+
+
 def load_endpoints(path):
-    """endpoints.json → (keys, eps). keys는 "GET /path" 형태."""
-    eps = json.loads(Path(path).read_text())["n8"]
+    """endpoints.json → (keys, eps). keys는 "GET /path" 형태.
+
+    스키마 검증(usability REQ-023): 최상위는 "n8" 키를 가진 객체, "n8"은
+    method/path를 가진 객체 배열이어야 한다 — 아니면 EndpointsFormatError.
+    """
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict) or "n8" not in data:
+        raise EndpointsFormatError(
+            f"endpoints.json 최상위가 'n8' 키를 가진 객체가 아닙니다: {path}")
+    eps = data["n8"]
+    if not isinstance(eps, list) or not all(
+            isinstance(e, dict) and "method" in e and "path" in e for e in eps):
+        raise EndpointsFormatError(
+            f"endpoints.json 'n8'이 method/path를 가진 객체 배열이 아닙니다: {path}")
     return [f"{e['method']} {e['path']}" for e in eps], eps

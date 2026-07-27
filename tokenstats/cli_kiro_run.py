@@ -1,5 +1,8 @@
 """kiro-run — 실험 러너 CLI. --dry-run(가짜 invoker, 크레딧 0) / 실런(--yes 비용 게이트)."""
 import argparse
+
+from tokenstats.core.cli_paths import exit2_if_outdir
+from tokenstats.core.version import tokenstats_version
 import json
 import sys
 from pathlib import Path
@@ -19,6 +22,8 @@ def _fake_invoker(cmd, cwd, timeout_s):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="kiro-run")
+    ap.add_argument("--version", action="version",
+                    version=f"%(prog)s {tokenstats_version()}")
     ap.add_argument("--experiment", required=True)
     ap.add_argument("--db", required=True)
     ap.add_argument("--sut", required=True)
@@ -30,6 +35,8 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--yes", action="store_true")
     args = ap.parse_args(argv)
+    if exit2_if_outdir("kiro-run", ("--out", args.out)):
+        return 2
 
     # 입력 검증 (REQ-020)
     for label, path in [("--sut", args.sut), ("--db", args.db),

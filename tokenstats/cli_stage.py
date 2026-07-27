@@ -5,10 +5,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from tokenstats.core.cli_paths import apply_profile_paths, exit2_if_missing
+from tokenstats.core.cli_paths import (apply_profile_paths, exit2_if_missing,
+                                       exit2_if_outdir)
 from tokenstats.core.version import tokenstats_version
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
-from tokenstats.core.endpoints import load_endpoints
+from tokenstats.core.endpoints import EndpointsFormatError, load_endpoints
 from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
 from tokenstats.stage.render import build_report, limits_text
 
@@ -80,6 +81,8 @@ def main(argv=None) -> int:
                             ["runs", "endpoints", "sut", "out", "json"])
     if exit2_if_missing(args, ["runs", "out"], "stage-stats"):
         return 2
+    if exit2_if_outdir("stage-stats", ("--out", args.out), ("--json", args.json)):
+        return 2
     # REQ-011: 입력 경로 부재·손상 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--runs", args.runs), ("--endpoints", args.endpoints),
                      ("--sut", args.sut)):
@@ -94,6 +97,10 @@ def main(argv=None) -> int:
             load_endpoints(args.endpoints)
         except json.JSONDecodeError as e:
             print(f"--endpoints JSON 파싱 실패: {args.endpoints} ({e})", file=sys.stderr)
+            return 2
+        except EndpointsFormatError as e:
+            # usability REQ-023: 유효 JSON이지만 스키마가 다름 — 진단 + exit 2.
+            print(str(e), file=sys.stderr)
             return 2
 
     if autodetect_mode:

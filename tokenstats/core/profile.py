@@ -65,6 +65,18 @@ def builtin_names() -> list[str]:
     return sorted(p.stem for p in _BUILTIN_DIR.glob("*.toml"))
 
 
+def _reps_from_toml(raw_reps) -> list:
+    """default_reps 는 정수 배열이어야 한다 (usability REQ-028).
+
+    문자열을 넣으면 글자 단위로 순회돼 무의미한 run_id 진단이 나온다 — 타입을
+    여기서 막아 정직한 실패로 바꾼다. bool은 int의 서브클래스라 별도 배제.
+    """
+    if not isinstance(raw_reps, list) or not all(
+            isinstance(r, int) and not isinstance(r, bool) for r in raw_reps):
+        raise ProfileError(f"default_reps 는 정수 배열이어야 합니다: {raw_reps!r}")
+    return raw_reps
+
+
 def _paths_from_toml(raw_paths, base_dir: Path) -> dict:
     """[paths] → {key: 절대 Path}. 상대경로는 TOML 위치 기준, `~` 확장.
 
@@ -108,7 +120,7 @@ def load_profile(name_or_path: str) -> Profile:
         classify = raw.get("classify") or {}
         return Profile(
             name=raw.get("name", path.stem), cells=cells,
-            default_reps=raw.get("default_reps", []),
+            default_reps=_reps_from_toml(raw.get("default_reps", [])),
             n=raw.get("n", 8),
             run_id_template=raw.get("run_id_template", "{arm}-n{n}-r{rep}"),
             view_groups=raw.get("view_groups", {}),

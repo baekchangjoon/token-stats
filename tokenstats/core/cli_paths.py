@@ -4,6 +4,21 @@
 수행한다 — None 경로가 autodetect 로 흘러들지 않게 (usability REQ-013).
 """
 import sys
+from pathlib import Path
+
+
+def exit2_if_outdir(prog: str, *labeled_paths) -> bool:
+    """출력 경로가 기존 디렉터리면 진단 후 True — 호출자가 exit 2 한다.
+
+    usability REQ-025: IsADirectoryError raw 트레이스백 방지. (label, path) 쌍을
+    받고 None 경로는 건너뛴다.
+    """
+    for label, p in labeled_paths:
+        if p is not None and Path(p).is_dir():
+            print(f"{prog}: {label} 경로가 기존 디렉터리입니다 — 파일 경로를 "
+                  f"주십시오: {p}", file=sys.stderr)
+            return True
+    return False
 
 
 def apply_profile_paths(args, profile, keys) -> None:
