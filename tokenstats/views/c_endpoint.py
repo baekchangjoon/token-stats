@@ -92,7 +92,13 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
                 {"rendered": False, "skipped_reason": reason, "ext_flag": None})
     try:
         w, ext = _slices(build_slices, sut, eps)
-    except (FileNotFoundError, NotADirectoryError, KeyError) as e:
+    except KeyError as e:
+        # 원인은 SUT가 아니라 endpoints.json — 뷰 C가 요구하는 file/handler 필드
+        # 누락. SUT 탓으로 오진단하지 않는다 (품질 리뷰 I1).
+        reason = f"endpoints.json 항목에 뷰 C 필수 필드가 없습니다: {e}"
+        return ([_TITLE, "", f"> **생략** — {reason}", ""],
+                {"rendered": False, "skipped_reason": reason, "ext_flag": None})
+    except (FileNotFoundError, NotADirectoryError) as e:
         # usability REQ-024: --sut가 존재해도 기대 소스가 없으면(불완전 클론)
         # raw 트레이스백 대신 기존 '사유와 함께 생략' 계약으로 격하한다.
         reason = f"SUT 불완전 — 코드 스캔 실패: {type(e).__name__}: {e}"

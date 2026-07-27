@@ -34,7 +34,13 @@ def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
             m = _DESC_RE.match(meta.get("description", ""))
             if not m:
                 continue
-            key = keys[int(m.group(1)) - 1]
+            idx = int(m.group(1)) - 1
+            if not 0 <= idx < len(keys):
+                # 트랜스크립트가 참조하는 EP 번호가 --endpoints 목록 밖 —
+                # 다른 데이터셋의 endpoints를 물린 경우다. 크래시 대신 귀속
+                # 불가로 건너뛴다 (usability REQ-024 계열: 불일치 입력 방어).
+                continue
+            key = keys[idx]
             agg_f = meta_f.with_name(meta_f.stem.replace(".meta", "") + ".jsonl")
             seen, cost, out_t = set(), 0.0, 0
             for line in agg_f.read_text().splitlines():

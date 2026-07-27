@@ -342,7 +342,12 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
     ms_reason = None
     try:
         ms = method_sizes(sut, endpoints) if (sut and endpoints) else {}
-    except (FileNotFoundError, NotADirectoryError, KeyError) as e:
+    except KeyError as e:
+        # 원인은 SUT가 아니라 endpoints.json — C′가 요구하는 file/handler 필드
+        # 누락. SUT 탓으로 오진단하지 않는다 (품질 리뷰 I2).
+        ms = {}
+        ms_reason = f"endpoints.json 항목에 C′ 필수 필드가 없습니다: {e}"
+    except (FileNotFoundError, NotADirectoryError) as e:
         # usability REQ-024: 불완전 SUT — 크래시 대신 C′만 사유와 함께 생략.
         ms = {}
         ms_reason = f"SUT 불완전 — 메소드 크기 스캔 실패: {type(e).__name__}: {e}"

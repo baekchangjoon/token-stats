@@ -188,3 +188,32 @@ def test_req028_default_reps_wrong_type_exit2(tmp_path):
     assert p.returncode == 2, p.stderr
     assert "default_reps" in p.stderr
     assert "flat-n8-r-" not in p.stderr
+
+
+def test_req024_missing_field_blames_endpoints_not_sut(tmp_path):
+    """품질 리뷰 발견 재현: file/handler 없는 endpoints + --sut → 'SUT 불완전'
+    오진단이 나왔다. 원인(endpoints.json 필드 누락)을 가리켜야 한다."""
+    sut = tmp_path / "sut"
+    sut.mkdir()
+    eps = tmp_path / "no_file_field.json"
+    eps.write_text('{"n8": [{"method": "GET", "path": "/x"}]}')
+    p = _token(tmp_path, ["--endpoints", str(eps), "--sut", str(sut)])
+    assert p.returncode == 0, p.stderr
+    md = (tmp_path / "t.md").read_text()
+    assert "endpoints.json 항목에" in md
+    assert "SUT 불완전" not in md
+
+
+def test_req024_stage_missing_field_blames_endpoints_not_sut(tmp_path):
+    sut = tmp_path / "sut"
+    sut.mkdir()
+    eps = tmp_path / "no_file_field.json"
+    eps.write_text('{"n8": [{"method": "GET", "path": "/x"}]}')
+    p = _run("tokenstats.cli_stage",
+             ["--runs", str(REPO / "results" / "runs"), "--profile", "rv3",
+              "--reps", "41", "42", "43", "--endpoints", str(eps),
+              "--sut", str(sut), "--out", str(tmp_path / "s.md")], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    md = (tmp_path / "s.md").read_text()
+    assert "endpoints.json 항목에" in md
+    assert "SUT 불완전" not in md
