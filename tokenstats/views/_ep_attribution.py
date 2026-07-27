@@ -6,6 +6,7 @@ legacy `token_stats.view_per_endpoint()`가 정확히 그 상태였다 — `impo
 함수 본문에 있어 kn_estimator가 없으면 per_ep 계산까지 함께 죽었다.
 """
 import json
+import warnings
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -38,7 +39,12 @@ def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
             if not 0 <= idx < len(keys):
                 # 트랜스크립트가 참조하는 EP 번호가 --endpoints 목록 밖 —
                 # 다른 데이터셋의 endpoints를 물린 경우다. 크래시 대신 귀속
-                # 불가로 건너뛴다 (usability REQ-024 계열: 불일치 입력 방어).
+                # 불가로 건너뛰되, 조용한 생략 금지 원칙대로 알린다
+                # (usability REQ-024 계열: 불일치 입력 방어).
+                warnings.warn(
+                    f"{run_id}/{meta_f.name}: EP 인덱스 {idx + 1}이 --endpoints "
+                    f"목록({len(keys)}건) 밖 — 귀속에서 제외. endpoints.json이 "
+                    "이 데이터셋과 맞는지 확인하십시오.")
                 continue
             key = keys[idx]
             agg_f = meta_f.with_name(meta_f.stem.replace(".meta", "") + ".jsonl")

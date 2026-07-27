@@ -202,6 +202,8 @@ def test_req024_missing_field_blames_endpoints_not_sut(tmp_path):
     md = (tmp_path / "t.md").read_text()
     assert "endpoints.json 항목에" in md
     assert "SUT 불완전" not in md
+    # 범위 밖 EP 인덱스 스킵은 조용하면 안 된다 — stderr 경고 1건 이상.
+    assert "귀속에서 제외" in p.stderr
 
 
 def test_req024_stage_missing_field_blames_endpoints_not_sut(tmp_path):
