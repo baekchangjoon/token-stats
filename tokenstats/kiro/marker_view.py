@@ -21,18 +21,34 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
     cost_policy(billing)가 판정한 과금모드 하의 도메인 기본 단가로 계산해야지,
     프로파일의 [pricing](다른 CLI들의 모델 단가표 덮어쓰기 용도)이 여기 새어들어와
     kiro cost_usd를 재계산하면 안 된다. 그래서 parse_sequence에는 profile을 그대로
-    넘기지 않고, pricing만 도메인 기본값으로 되돌린 사본을 넘긴다."""
+    넘기지 않고, pricing만 도메인 기본값으로 되돌린 사본을 넘긴다.
+
+    반환에 `schema_mismatch`(bool)를 담는다(generalization REQ-026, Task 6 리뷰
+    재심에서 역전파). [stage_schema]가 선언된 상태에서 어떤 대화가 필터 후
+    None(마커<3 취급)이 됐을 때, 그게 "마커 자체가 없어서"인지 "마커는 있는데
+    선언된 스키마 밖이라 걸러져서"인지를 구분해야 한다 — 후자를 전자로 오인하면
+    "마커 3개 이상인 파이프라인 대화가 없습니다"라는 거짓 사유를 리포트에 남긴다.
+    공유 parse_sequence의 시그니처(다른 소비자 stage-stats도 쓴다)는 바꾸지 않고,
+    걸러진 대화에 한해 스키마만 비운 사본으로 한 번 더 파싱해 "필터 전에는 마커
+    임계(≥3)를 충족했는가"만 확인한다(반환값 확장 대신 재파싱 — 단순함 우선)."""
     policy = cost_policy(billing)
     render_usd = policy["render_usd"]
     kiro_profile = (dataclasses.replace(profile, pricing=domain.DEFAULT_PRICING)
                    if profile is not None else None)
+    schema_declared = kiro_profile is not None and bool(kiro_profile.stage_schema.ids)
+    unfiltered_profile = (dataclasses.replace(kiro_profile, stage_schema=domain.DEFAULT_STAGE_SCHEMA)
+                         if schema_declared else None)
     stages = defaultdict(dict)
     arts = defaultdict(lambda: [0, 0])
     n_runs = 0
+    schema_mismatch = False
     for conv in conversations:
         seq = to_sequence(conv)
         turns = parse_sequence(seq, ep_keys, profile=kiro_profile)   # 마커<3이면 None
         if turns is None:
+            if (unfiltered_profile is not None
+                    and parse_sequence(seq, ep_keys, profile=unfiltered_profile) is not None):
+                schema_mismatch = True   # 마커는 임계(≥3) 충족 — 스키마 밖이라 걸러졌을 뿐
             continue
         n_runs += 1
         for stage, _target, cost, out_t, writes in turns:
@@ -43,6 +59,6 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
             for kind, sz, _ in writes:
                 arts[kind][0] += 1
                 arts[kind][1] += sz
-    return {"rendered": True, "n_runs": n_runs,
+    return {"rendered": True, "n_runs": n_runs, "schema_mismatch": schema_mismatch,
             "stages": {k: dict(v) for k, v in stages.items()},
             "artifact_types": {k: {"count": n, "chars": c} for k, (n, c) in arts.items()}}

@@ -413,9 +413,9 @@
 | REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🔴 planned |
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
-| REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🔴 planned |
+| REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
 
-Coverage: 10/26 green (38%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
+Coverage: 15/27 green (56%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
 
 ## 커버리지 규칙
 

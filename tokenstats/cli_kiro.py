@@ -145,6 +145,14 @@ def main(argv=None) -> int:
         # REQ-012: --endpoints 미제공 시 EP 교차보정이 비활성임을 조용히 생략하지 않는다.
         limits.append({"code": "ep_cross_correction_disabled",
                        "message": "--endpoints 미제공 — EP 교차보정 비활성"})
+    if mv.get("n_runs", 0) == 0 and mv.get("schema_mismatch"):
+        # generalization REQ-026: 필터 후 파이프라인 run이 0인데 필터 전에는 마커
+        # 임계(≥3)를 충족한 대화가 있었다 — "마커가 없다"가 아니라 선언된
+        # [stage_schema]와 데이터 마커가 안 맞아서 걸러진 것이다. 조용한 드롭
+        # 금지 — 사실대로 공시한다.
+        limits.append({"code": "schema_stage_mismatch",
+                       "message": "선언된 [stage_schema]와 데이터의 마커가 맞지 않아 "
+                                  "걸러졌습니다 — 마커 자체는 존재합니다"})
 
     stats = stats_json.build(dataset={"db": str(args.db), "ledger": str(args.ledger)},
                              billing=billing, ledger_v=lv, marker_v=mv,

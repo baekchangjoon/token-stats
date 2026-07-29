@@ -1,5 +1,6 @@
 """generalization REQ 게이트·결정성 E2E. REQ 정의는
 docs/superpowers/requirements/2026-07-29-full-generalization-requirements.md."""
+import json
 import subprocess
 from pathlib import Path
 
@@ -249,4 +250,41 @@ def test_gen_req013_custom_marker_kiro(tmp_path):
     md = out.read_text()
     for stage in ("plan", "build", "verify"):
         assert f"| {stage} |" in md
+
+
+def test_gen_req026_schema_mismatch_disclosed(tmp_path):
+    """generalization REQ-026(역전파, Task 6 리뷰 재심): [stage_schema]가
+    선언됐는데 데이터의 마커(plan/build/verify)가 그 스키마(design/code)와 전혀
+    안 맞으면, 필터 후 걸러진 대화가 "마커 3개 이상인 파이프라인 대화가
+    없습니다"라는 거짓 사유로 조용히 드롭되면 안 된다 — 마커 자체는 존재하고
+    스키마와 안 맞을 뿐이라는 사실을 limits에 schema_stage_mismatch로 공시하고,
+    리포트 생략 사유 문구도 그 사실에 맞아야 한다.
+    """
+    conv = build.plan_conv()      # 마커: plan/build/verify (STAGE_BEGIN)
+    db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+
+    demo_toml = (REPO / "tokenstats" / "profiles" / "demo.toml").read_text()
+    assert _DEMO_SCHEMA_BLOCK in demo_toml, "demo.toml 형식이 바뀌었다 — 아래 치환 갱신 필요"
+    assert 'analysis_stages = ["plan"]' in demo_toml, "demo.toml 형식이 바뀌었다 — 아래 치환 갱신 필요"
+    mismatched_block = (
+        '[[stage_schema.stages]]\nid = "design"\nrole = "설계"\n\n'
+        '[[stage_schema.stages]]\nid = "code"\nrole = "코딩"\n'
+    )
+    mismatched = demo_toml.replace('analysis_stages = ["plan"]', 'analysis_stages = ["design"]', 1)
+    mismatched = mismatched.replace(_DEMO_SCHEMA_BLOCK, mismatched_block, 1)
+    prof = tmp_path / "mismatched.toml"
+    prof.write_text(mismatched)
+
+    p, out, js = _kiro_cli(tmp_path, db, led, extra=["--profile", str(prof)])
+    assert p.returncode == 0, p.stderr
+
+    stats = json.loads(js.read_text())
+    codes = [x["code"] for x in stats["limits"]]
+    assert "schema_stage_mismatch" in codes, stats["limits"]
+
+    md = out.read_text()
+    assert "마커 3개 이상인 파이프라인 대화가 없습니다" not in md, md
+    assert "단계 표 생략" in md, md
 

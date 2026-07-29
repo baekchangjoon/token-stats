@@ -58,3 +58,16 @@ def test_stage_table_no_profile_falls_back_to_appearance_order():
     from tokenstats.kiro.report import _stage_table
     lines = _stage_table({"build": {}, "plan": {}}, "plan_credit")
     assert lines.index("| build |") < lines.index("| plan |")
+
+
+def test_stage_table_schema_mismatch_uses_honest_reason_not_no_markers():
+    """generalization REQ-026: stages가 비었을 때 schema_mismatch=True면 "마커
+    3개 이상 ... 없습니다"라는 거짓 사유 대신 스키마-데이터 불일치 사유를 낸다."""
+    from tokenstats.kiro.report import _stage_table
+    mismatch = _stage_table({}, "plan_credit", schema_mismatch=True)
+    text = "\n".join(mismatch)
+    assert "마커 3개 이상인 파이프라인 대화가 없습니다" not in text
+    assert "[stage_schema]" in text and "맞지 않습니다" in text
+
+    genuine = _stage_table({}, "plan_credit", schema_mismatch=False)
+    assert "마커 3개 이상인 파이프라인 대화가 없습니다" in "\n".join(genuine)

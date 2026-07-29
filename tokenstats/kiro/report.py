@@ -26,15 +26,22 @@ def collect_limits(billing) -> list[dict]:
     return out
 
 
-def _stage_table(stages: dict, mode, profile=None) -> list[str]:
+def _stage_table(stages: dict, mode, profile=None, schema_mismatch=False) -> list[str]:
     """단계 구조 표 — usability REQ-001~004.
 
     행 순서는 profile.stage_schema 선언 순서(profile 생략 시 도메인 기본값 — 빈
     스키마) 우선, 체계 밖 단계(또는 스키마 미선언)는 등장순(generalization
     REQ-006/012). 수치 열은 bedrock_token 모드에서만 만든다 — 다른 모드는 열
     헤더 자체가 생성되지 않아 정직 게이트(REQ-003)가 문자열 수준에서 성립한다.
+
+    schema_mismatch=True(generalization REQ-026)면 stages가 비어도 "마커가
+    없다"는 거짓 사유 대신, 선언된 [stage_schema]와 데이터 마커가 안 맞아서
+    걸러졌다는 사실을 그대로 알린다 — 마커 자체는 존재한다.
     """
     if not stages:
+        if schema_mismatch:
+            return ["", "- 단계 표 생략 — 선언된 [stage_schema]와 데이터의 마커가 "
+                        "맞지 않습니다(마커 자체는 존재 — schema_stage_mismatch)"]
         return ["", "- 단계 표 생략 — 마커 3개 이상인 파이프라인 대화가 없습니다"]
     schema_ids = (profile.stage_schema if profile is not None
                  else domain.DEFAULT_STAGE_SCHEMA).ids
@@ -74,7 +81,8 @@ def build(stats: dict, profile=None) -> str:
     mv = stats["views"]["marker"]
     L += ["", "## 마커 분석 (단계·산출물유형)", "",
           f"- 파이프라인 run: {mv.get('n_runs', 0)}"]
-    L += _stage_table(mv.get("stages", {}), stats["billing"].get("mode"), profile=profile)
+    L += _stage_table(mv.get("stages", {}), stats["billing"].get("mode"), profile=profile,
+                      schema_mismatch=mv.get("schema_mismatch", False))
     L += ["", "| 산출물유형 | 건수 | chars |", "|---|---|---|"]
     for kind, d in mv.get("artifact_types", {}).items():
         L.append(f"| {kind} | {d['count']} | {d['chars']} |")

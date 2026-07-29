@@ -168,7 +168,10 @@ legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pric
   끄고 `mixed_billing_modes` 경고를 남긴다(신뢰할 수 없는 비용 억제).
 
 `--endpoints`를 생략하면 EP 교차보정이 비활성화되며, 그 사실을 `ep_cross_correction_disabled`
-limit으로 리포트에 **명시**한다(조용히 끄지 않는다). 손상된 `--db`/`--endpoints`나 존재하지
+limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profile`의 `[stage_schema]`가
+선언됐는데 데이터의 마커가 그 스키마와 전혀 안 맞아 파이프라인 run이 하나도 안 잡히면,
+"마커가 없다"는 거짓 사유 대신 `schema_stage_mismatch` limit으로 "마커는 있지만 선언된
+스키마 밖"이라는 사실을 명시한다. 손상된 `--db`/`--endpoints`나 존재하지
 않는 입력 경로, 전체 conversation_id 불일치는 raw 트레이스백 대신 종료코드 2 + 진단으로
 끝낸다. 계약·과금모드 상세는 `docs/superpowers/specs/2026-07-21-kiro-analyzer-design.md` 참고.
 

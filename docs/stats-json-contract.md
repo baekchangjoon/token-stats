@@ -276,6 +276,11 @@ rate_multiplier(null 가능), inferred, cost_basis}`, `views{ledger, marker}`,
 - `views.marker`: `n_runs`, `stages{<stage>: {}}` — **bedrock_token 모드에서만**
   각 단계에 `cost_usd`/`out_tokens`가 채워진다(plan_credit 은 빈 객체 — 토큰
   미저장을 0으로 뭉개지 않는 정직 게이트). `artifact_types{<kind>: {count,
-  chars}}`.
+  chars}}`. `schema_mismatch`(bool, generalization REQ-026): `n_runs`가 0인
+  이유가 "마커 자체가 없어서"가 아니라 "`--profile`의 `[stage_schema]`가 선언한
+  단계 id와 데이터 마커가 안 맞아서 걸러져서"이면 true — 이 경우 `limits`에
+  `schema_stage_mismatch`가 함께 남는다.
 - MD 리포트의 단계 표는 이 `views.marker.stages`의 렌더다(bedrock 모드에서만
-  수치 열).
+  수치 열). `stages`가 비고 `schema_mismatch`가 true면 생략 사유 문구도 그
+  사실(스키마-데이터 불일치)로 바뀐다 — "마커 3개 이상 ... 없습니다"는 진짜로
+  마커가 없을 때만 쓴다.
