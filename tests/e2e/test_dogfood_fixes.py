@@ -1,8 +1,10 @@
-"""독푸딩 후속 수정 E2E — usability REQ-023~028.
+"""독푸딩 후속 수정 E2E — usability REQ-023~028 (demo 데이터 승계, generalization REQ-024).
 
 2026-07-27 신선한 서브에이전트 독푸딩·탐색 테스트가 결함을 찾은 재현 방법을
 그대로 테스트로 편입한 것이다(발견 방법 = 테스트). 블랙박스: 설치된 모듈을
 서브프로세스로 구동.
+
+인벤토리 #18 승계 — rv3/session1/results 참조를 전부 examples/demo로 교체.
 """
 import subprocess
 from pathlib import Path
@@ -13,7 +15,7 @@ from tests.fixtures.kiro import build
 
 REPO = Path(__file__).resolve().parent.parent.parent
 PY = str(REPO / ".venv" / "bin" / "python")
-SESSION1 = REPO / "results" / "prior-e44fa24"
+DEMO = REPO / "examples" / "demo"
 
 
 def _run(mod, args, cwd):
@@ -23,8 +25,8 @@ def _run(mod, args, cwd):
 
 def _token(tmp_path, extra):
     return _run("tokenstats.cli_token",
-                ["--ledger", str(SESSION1 / "run_ledger.jsonl"),
-                 "--runs", str(SESSION1 / "runs"), "--profile", "session1",
+                ["--ledger", str(DEMO / "run_ledger.jsonl"),
+                 "--runs", str(DEMO / "runs"), "--profile", "demo",
                  "--out", str(tmp_path / "t.md"), *extra], cwd=tmp_path)
 
 
@@ -54,8 +56,8 @@ def test_req023_stage_wrong_schema_exit2(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("[1,2,3]")
     p = _run("tokenstats.cli_stage",
-             ["--runs", str(REPO / "results" / "runs"), "--profile", "rv3",
-              "--reps", "41", "42", "43", "--endpoints", str(bad),
+             ["--runs", str(DEMO / "runs"), "--profile", "demo",
+              "--reps", "1", "2", "--endpoints", str(bad),
               "--out", str(tmp_path / "s.md")], cwd=tmp_path)
     assert p.returncode == 2, p.stderr
     assert "Traceback" not in p.stderr
@@ -78,7 +80,7 @@ def test_req024_token_incomplete_sut_view_c_skipped(tmp_path):
     """발견 재현: 존재하지만 빈 --sut → FileNotFoundError 크래시했다."""
     sut = tmp_path / "empty_sut"
     sut.mkdir()
-    p = _token(tmp_path, ["--endpoints", str(SESSION1 / "endpoints.json"),
+    p = _token(tmp_path, ["--endpoints", str(DEMO / "endpoints.json"),
                           "--sut", str(sut)])
     assert p.returncode == 0, p.stderr
     assert "Traceback" not in p.stderr
@@ -90,9 +92,9 @@ def test_req024_stage_incomplete_sut_cprime_skipped(tmp_path):
     sut = tmp_path / "empty_sut"
     sut.mkdir()
     p = _run("tokenstats.cli_stage",
-             ["--runs", str(REPO / "results" / "runs"), "--profile", "rv3",
-              "--reps", "41", "42", "43",
-              "--endpoints", str(REPO / "results" / "endpoints.json"),
+             ["--runs", str(DEMO / "runs"), "--profile", "demo",
+              "--reps", "1", "2",
+              "--endpoints", str(DEMO / "endpoints.json"),
               "--sut", str(sut), "--out", str(tmp_path / "s.md")], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     assert "Traceback" not in p.stderr
@@ -151,8 +153,8 @@ def test_req026_empty_ledger_exit2(tmp_path, content):
     led = tmp_path / "empty.jsonl"
     led.write_text(content)
     p = _run("tokenstats.cli_token",
-             ["--ledger", str(led), "--runs", str(SESSION1 / "runs"),
-              "--profile", "session1", "--out", str(tmp_path / "t.md")],
+             ["--ledger", str(led), "--runs", str(DEMO / "runs"),
+              "--profile", "demo", "--out", str(tmp_path / "t.md")],
              cwd=tmp_path)
     assert p.returncode == 2, p.stderr
     assert "0건" in p.stderr
@@ -183,7 +185,7 @@ def test_req028_default_reps_wrong_type_exit2(tmp_path):
     prof = tmp_path / "bad.toml"
     prof.write_text('name = "bad"\ndefault_reps = "not-a-list"\n')
     p = _run("tokenstats.cli_stage",
-             ["--profile", str(prof), "--runs", str(REPO / "results" / "runs"),
+             ["--profile", str(prof), "--runs", str(DEMO / "runs"),
               "--out", str(tmp_path / "s.md")], cwd=tmp_path)
     assert p.returncode == 2, p.stderr
     assert "default_reps" in p.stderr
@@ -212,8 +214,8 @@ def test_req024_stage_missing_field_blames_endpoints_not_sut(tmp_path):
     eps = tmp_path / "no_file_field.json"
     eps.write_text('{"n8": [{"method": "GET", "path": "/x"}]}')
     p = _run("tokenstats.cli_stage",
-             ["--runs", str(REPO / "results" / "runs"), "--profile", "rv3",
-              "--reps", "41", "42", "43", "--endpoints", str(eps),
+             ["--runs", str(DEMO / "runs"), "--profile", "demo",
+              "--reps", "1", "2", "--endpoints", str(eps),
               "--sut", str(sut), "--out", str(tmp_path / "s.md")], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     md = (tmp_path / "s.md").read_text()
