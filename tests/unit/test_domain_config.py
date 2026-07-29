@@ -53,6 +53,28 @@ def test_default_stage_schema_is_empty():
     assert s.analysis_stages == frozenset()
 
 
+def test_default_marker_re_matches_arbitrary_non_http_target():
+    """generalization REQ-004: target 문법이 임의 비-개행 토큰열로 개방됐음을
+    직접 검증한다 — demo 데이터의 마커 target은 우연히 GLOBAL뿐이라 기존 E2E
+    (test_gen_req004_default_marker_neutral_target)는 마커 *이름* 교체만
+    실측하지, "HTTP 메서드 접두 없는 임의 target도 매칭된다"는 REQ-004의 핵심
+    문법 개방은 실측하지 못한다. 여기서 그 공백을 직접 메운다."""
+    m = domain.DEFAULT_MARKER_RE.search("STAGE_BEGIN build widget-42")
+    assert m is not None
+    assert m.groups() == ("build", "widget-42")
+
+    # 하위호환: HTTP 형태 target도 여전히 매칭된다 (REQ-004 "HTTP 형태 target도
+    # 자연히 매칭 — 하위호환").
+    m_http = domain.DEFAULT_MARKER_RE.search("STAGE_BEGIN build GET /items")
+    assert m_http is not None
+    assert m_http.groups() == ("build", "GET /items")
+
+    # GLOBAL도 여전히 매칭된다.
+    m_global = domain.DEFAULT_MARKER_RE.search("STAGE_BEGIN build GLOBAL")
+    assert m_global is not None
+    assert m_global.groups() == ("build", "GLOBAL")
+
+
 def test_demo_profile_declares_marker_sets_and_stage_schema():
     """generalization REQ-004b: [marker_sets] 선언이 실제로 뷰 A 마커셋 귀속에
     쓰인다는 계약 — demo 프로파일의 'demo' 마커셋과 [stage_schema]가 실측 기준."""
