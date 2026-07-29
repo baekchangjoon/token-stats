@@ -88,7 +88,7 @@ def scan(root):
             if not is_json:
                 continue
             # Spring은 base와 sub를 항상 "/"로 조인한다 (2x2 실험에서 발견된 버그 수정:
-            # "/api/admin2/quota" + "groups" → "/api/admin2/quota/groups")
+            # "/api/items" + "sync" → "/api/items/sync")
             if sub and not sub.startswith("/") and base and not base.endswith("/"):
                 sub = "/" + sub
             out.append({"controller": cls, "file": str(f.relative_to(root)),

@@ -119,7 +119,7 @@
         "label": "flat/opus", "rendered": true,
         "elasticity": { "alpha": 0.46715123, "r": 0.57142574, "n": 8 },
         "rows": [
-          { "endpoint": "GET /items/sync", "w_m_tokens": 1187,
+          { "endpoint": "GET /items", "w_m_tokens": 1187,
             "w_m_ratio": 5.6794258, "cost_usd": 3.7065315, "cost_ratio": 8.1097737 }
           // w_m = 메서드 단위 정적 슬라이스(SUT 코드 크기 근사).
           // tokenstats/stage/sizes.py::method_sizes로 계산된 값
@@ -206,9 +206,9 @@ skip 모양. md에서는 불릿으로만 렌더된다(표로 내면 골든의 �
   },
   "C": {
     "rendered": true,
-    "ext_flag": { "GET /items/sync": false, "...": "..." },
+    "ext_flag": { "GET /items": false, "...": "..." },
     "rows": [
-      { "endpoint": "GET /items/sync", "w_tokens": 7655, "w_ratio": 6.1535370,
+      { "endpoint": "GET /items", "w_tokens": 7655, "w_ratio": 6.1535370,
         "cost_usd": 8.4783282, "cost_ratio": 1.6402063,
         "cost_per_1k_w": 1.1075543, "output_tokens": 18022.0 }
     ],
