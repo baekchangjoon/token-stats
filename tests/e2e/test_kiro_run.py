@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from tokenstats.runner.experiment import Experiment, Arm
+from tokenstats.runner.experiment import Experiment, Arm, load_experiment
 from tokenstats.runner.kiro_runner import InvokerResult
 from tokenstats.runner.orchestrator import run_experiment
 from tokenstats.runner.ledger_writer import write_ledger, DEFAULT_LEDGER_NAME
@@ -523,3 +523,75 @@ def test_e2e_parallel_isolation(tmp_path):
     # 모든 격리 사본이 종료(성공) 후 teardown됐는지(REQ-027)
     leftover = [p for p in work.iterdir() if p.name.startswith("kiro_run_iso_")]
     assert leftover == []
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# generalization REQ-014 — experiment.toml [markers] → build_prompt 주입
+# ══════════════════════════════════════════════════════════════════════════
+
+def test_gen_req014_custom_markers_injected_into_prompt(tmp_path):
+    """[markers] 커스텀 선언(name/stages) → experiment.toml을 실제 load_experiment로
+    읽어(TOML 파싱 배선까지 관통) run_experiment에 넘기면, build_prompt를 거쳐
+    kiro-cli에 먹이는 프롬프트에 커스텀 마커명·단계 목록이 그대로 주입된다.
+
+    load_experiment를 우회해 Experiment/Markers를 직접 구성하지 않는다(코드 품질
+    리뷰 지적 — 직접 구성하면 load_experiment가 raw.get("markers")를 Experiment에
+    싣는 배선이 끊겨도 이 E2E는 계속 green으로 남는다)."""
+    db = tmp_path / "data.sqlite3"; make_fixture_db(db)
+    sut = tmp_path / "sut"; sut.mkdir()
+    experiment_toml = tmp_path / "experiment.toml"
+    experiment_toml.write_text(
+        'name = "exp"\n[[arms]]\nname = "flat"\ntopology = "flat"\n'
+        '[markers]\nname = "MYEXP_STAGE"\nstages = ["plan", "build", "verify"]\n')
+    exp = load_experiment(experiment_toml)
+    captured = {}
+    inner = fake_invoker(db)
+
+    def invoker(cmd, cwd, timeout_s):
+        captured["prompt"] = cmd[2]
+        return inner(cmd, cwd, timeout_s)
+
+    bundle = run_experiment(exp, ["GET /e0"], str(db), str(sut), str(tmp_path / "work"),
+                            invoker=invoker)
+    assert bundle["rows"]                                    # 파이프라인 정상 관통
+    assert "MYEXP_STAGE" in captured["prompt"]
+    assert all(s in captured["prompt"] for s in ("plan", "build", "verify"))
+
+
+def test_gen_req014_unknown_markers_key_exit2(tmp_path):
+    """experiment.toml [markers]에 모르는 키(오타) → load_experiment 검증 오류 → exit 2."""
+    experiment, db, sut, endpoints = _make_valid_inputs(tmp_path)
+    experiment.write_text(experiment.read_text() + '\n[markers]\nstagess = ["plan"]\n')  # 오타
+    p = _run(["--experiment", str(experiment), "--db", str(db), "--sut", str(sut),
+              "--endpoints", str(endpoints), "--dry-run"], tmp_path)
+    assert p.returncode == 2 and "Traceback" not in p.stderr
+
+
+def test_gen_req014_markers_not_a_table_exit2(tmp_path):
+    """experiment.toml [markers] 자리에 테이블이 아닌 값(`[[markers]]` 오타로 dict 리스트가
+    되는 경우) → raw TypeError traceback이 아니라 exit 2(코드 품질 리뷰 Critical 발견)."""
+    experiment, db, sut, endpoints = _make_valid_inputs(tmp_path)
+    experiment.write_text(experiment.read_text() + '\n[[markers]]\nname = "X"\n')
+    p = _run(["--experiment", str(experiment), "--db", str(db), "--sut", str(sut),
+              "--endpoints", str(endpoints), "--dry-run"], tmp_path)
+    assert p.returncode == 2 and "Traceback" not in p.stderr
+
+
+def test_gen_req014_default_markers_stderr_notice(tmp_path):
+    """[markers] 미선언(기본, stages=()) → 단계 마커 지시 생략 사실을 stderr에 공시한다
+    (REQ-004b/005 '정직한 생략' 선례와 대칭 — 코드 품질 리뷰 지적)."""
+    experiment, db, sut, endpoints = _make_valid_inputs(tmp_path)
+    p = _run(["--experiment", str(experiment), "--db", str(db), "--sut", str(sut),
+              "--endpoints", str(endpoints), "--dry-run"], tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "[markers].stages 미선언" in p.stderr
+
+
+def test_gen_req014_custom_markers_no_stderr_notice(tmp_path):
+    """[markers].stages를 선언하면(음성통제) 생략 공시가 나오지 않는다."""
+    experiment, db, sut, endpoints = _make_valid_inputs(tmp_path)
+    experiment.write_text(experiment.read_text() + '\n[markers]\nstages = ["plan"]\n')
+    p = _run(["--experiment", str(experiment), "--db", str(db), "--sut", str(sut),
+              "--endpoints", str(endpoints), "--dry-run"], tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "[markers].stages 미선언" not in p.stderr

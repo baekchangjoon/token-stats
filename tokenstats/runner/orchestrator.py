@@ -49,7 +49,7 @@ def _one_cell(exp, cell_index, arm, rep, endpoints, db_path, sut_dir, work_root,
     # cwd를 realpath로 맞춰 run_once·linker·fixture가 같은 key를 쓰게 한다.
     cwd = os.path.realpath(cwd)
     try:
-        built = build_prompt(arm, endpoints, run_id, exp.sut_hint)
+        built = build_prompt(arm, endpoints, run_id, exp.sut_hint, exp.markers)
         run = run_once(built, arm, cwd, run_id, endpoints, invoker=invoker,
                        timeout_s=exp.timeout_s, clock_ms=clock_ms, model=exp.model)
         link, output_chars = _link_with_retry(linker, db_path, cwd, run_id)  # I2, design §206

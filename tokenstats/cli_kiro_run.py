@@ -49,6 +49,13 @@ def main(argv=None) -> int:
     except (ExperimentError, json.JSONDecodeError, KeyError) as e:
         print(f"설정/엔드포인트 로드 실패: {e}", file=sys.stderr); return 2
 
+    # 정직한 생략 공시(generalization REQ-004b/005 선례와 대칭, 코드 품질 리뷰):
+    # [markers].stages 미선언이면 prompt_builder가 단계 지시 절을 조용히 생략하므로,
+    # 그 사실을 stderr에 남겨 "마커가 왜 안 찍혔는지" 원인에서 먼 증상만 보는 것을 막는다.
+    if not exp.markers.stages:
+        print("[markers].stages 미선언 — 프롬프트에서 단계 마커 지시를 생략합니다.",
+              file=sys.stderr)
+
     n_runs = len(exp.arms) * args.reps
     # 비용 게이트 (REQ-019) — 실런만
     if not args.dry_run:

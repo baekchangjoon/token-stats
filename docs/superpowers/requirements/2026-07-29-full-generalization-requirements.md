@@ -387,7 +387,7 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟡 (게이트 작성·실행 완료, red — Task 3에서 domain.py/reconcile.py/render.py/views 4파일 등 정리로 42→22파일로 축소. 잔여는 kiro 프로덕션 모듈(core/kiro.py, kiro/marker_view.py, runner/prompt_builder.py, stage/marker.py, cli_kiro_run.py)·kn_estimator(GUIDE.md/estimate.py)·endpoints.py LegacySUT 유틸·kiro 픽스처/테스트 7파일 — Task 5~8·11이 정리) |
+| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟡 (게이트 작성·실행 완료, red — Task 3에서 domain.py/reconcile.py/render.py/views 4파일 등 정리로 42→22파일로 축소, Task 7에서 runner/prompt_builder.py(LEGACY 리터럴 3곳 + _STAGES 하드코딩) 정리로 추가 축소. 잔여는 kiro 프로덕션 모듈(core/kiro.py, kiro/marker_view.py, stage/marker.py)·kn_estimator(GUIDE.md/estimate.py)·endpoints.py LegacySUT 유틸·kiro 픽스처/테스트 7파일 — Task 5·6·8·11이 정리; cli_kiro_run.py는 REQ-008에서 이미 정리돼 잔존 목록에서 제외(Task 7 문서 동기화)) |
 | REQ-002 | legacy-exp 산물 삭제 | tests/e2e/test_generalization.py::test_gen_req002_artifacts_removed | E2E | 🟢 |
 | REQ-003 | 죽은 참조 정리 | REQ-001 게이트 + 전체 스위트 | E2E | 🔴 planned |
 | REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker_neutral_target, test_gen_req004_unknown_marker_key_rejected | E2E | 🟢 |
@@ -401,7 +401,7 @@
 | REQ-011 | TestCode 다국어 | tests/unit/test_classify_multilang.py | unit | 🔴 planned |
 | REQ-012 | kiro 도메인 섹션 적용 | tests/e2e/test_generalization.py::test_gen_req012_* | E2E | 🟢 |
 | REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🟢 |
-| REQ-014 | kiro-run [markers] | tests/e2e/test_kiro_run.py::test_gen_req014_* | E2E | 🔴 planned |
+| REQ-014 | kiro-run [markers] | tests/e2e/test_kiro_run.py::test_gen_req014_* + tests/unit/test_runner_experiment.py + tests/unit/test_runner_prompt.py | E2E+unit | 🟢 |
 | REQ-015 | demo 데이터셋+README 첫 실행 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable (demo 승계) | E2E | 🟢 (데이터셋+프로파일 완성 — README 첫 실행 재현 테스트는 Task 11에서 승계) |
 | REQ-016 | 합성 SUT 5분기 | 신규: tests/unit/test_kn_estimator_branches.py (5분기 단언 — 기존 스위트에 분기별 단언 부재, 신규 작성) | integration | 🔴 planned (SUT 픽스처는 Task 1에서 5분기 실측 확인 완료 — 상시 테스트 작성은 Task 8) |
 | REQ-017 | 생성 결정성 | tests/e2e/test_generalization.py::test_gen_req017_deterministic_fixtures | E2E | 🟢 |
@@ -415,7 +415,7 @@
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 | REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
 
-Coverage: 15/27 green (56%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
+Coverage: 16/27 green (59%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
 
 ## 커버리지 규칙
 

@@ -389,7 +389,7 @@ _STAGE_PLAN = [
 
 **Files:** Modify: `tokenstats/runner/experiment.py`(`Experiment.markers: Markers` — name/stages, 모르는 키 거부), `tokenstats/runner/prompt_builder.py`(`_STAGES` 상수 제거 — experiment.markers 사용; **추가로 이 파일의 나머지 LEGACY 리터럴 3곳 — 마커 echo `LEGACY_STAGE_BEGIN`(→markers.name), 헤더 `# LEGACY 실행 지시`, 모듈 독스트링 — 을 이 태스크에서 중립화**). Test: `tests/e2e/test_kiro_run.py`::test_gen_req014_*(커스텀 마커·단계 주입 / 모르는 키 exit 2), `tests/unit/test_runner_experiment.py`·`test_runner_prompt.py` 확장.
 
-- [ ] Step 1 red → Step 2 구현 → Step 3 green(`pytest tests/unit/test_runner_experiment.py tests/unit/test_runner_prompt.py tests/e2e/test_kiro_run.py -q` — 전체 스위트는 Task 9 전까지 red 예상) → Step 4 커밋(+REQ-014 🟢).
+- [x] Step 1 red → Step 2 구현 → Step 3 green(`pytest tests/unit/test_runner_experiment.py tests/unit/test_runner_prompt.py tests/e2e/test_kiro_run.py -q` — 전체 스위트는 Task 9 전까지 red 예상) → Step 4 커밋(+REQ-014 🟢).
 
 ---
 

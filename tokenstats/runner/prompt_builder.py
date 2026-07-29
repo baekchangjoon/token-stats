@@ -1,12 +1,12 @@
-"""실험 설정 + 런 파라미터 → kiro-cli에 먹일 프롬프트. LEGACY 마커 프로토콜 내장.
+"""실험 설정 + 런 파라미터 → kiro-cli에 먹일 프롬프트. 단계 마커 프로토콜은
+experiment.toml [markers] 선언(기본 마커명 STAGE_BEGIN, 기본 단계 목록 빈 값 —
+generalization REQ-014)을 따른다.
 
 BuiltPrompt은 프롬프트 텍스트와 함께 context chars(공통/가변부 UTF-8 바이트)를 실측 반환한다
 — 원장 context_shared_chars/context_variable_chars의 근거(0 하드코딩 금지, 리뷰 I1)."""
 from dataclasses import dataclass
 
-from tokenstats.runner.experiment import Arm
-
-_STAGES = "prestep | step1 | step0 | step2 | step2b | step3 | step4 | step5"
+from tokenstats.runner.experiment import Arm, Markers, DEFAULT_MARKERS
 
 
 @dataclass(frozen=True)
@@ -16,17 +16,38 @@ class BuiltPrompt:
     variable_chars: int     # 엔드포인트 표 부분 UTF-8 바이트
 
 
-def build_prompt(arm: Arm, endpoints, run_id: str, sut_hint: str = "") -> BuiltPrompt:
+def build_prompt(arm: Arm, endpoints, run_id: str, sut_hint: str = "",
+                 markers: Markers | None = None) -> BuiltPrompt:
     ep_lines = "\n".join(f"- {e}" for e in endpoints)
-    text = _compose(arm, ep_lines, run_id, sut_hint)
+    text = _compose(arm, ep_lines, run_id, sut_hint, markers or DEFAULT_MARKERS)
     variable_chars = len(ep_lines.encode("utf-8"))
     shared_chars = len(text.encode("utf-8")) - variable_chars
     return BuiltPrompt(text=text, shared_chars=shared_chars, variable_chars=variable_chars)
 
 
-def _compose(arm: Arm, ep_lines: str, run_id: str, sut_hint: str) -> str:
+def _stage_clause(markers: Markers) -> str:
+    """[markers].stages가 빈 목록(기본)이면 단계 지시 절 자체를 생략한다(선언 우선,
+    빈 기본 철학 — REQ-004b/005와 일관: 선언 없이는 그 데이터셋 전용 지시를 만들어
+    내지 않는다)."""
+    if not markers.stages:
+        return ""
+    stages = " | ".join(markers.stages)
+    return f"""
+- 각 단계 작업을 시작하기 직전, Bash로 정확히 아래 한 줄을 실행하라:
+
+```
+echo "{markers.name} <단계> <대상>"
+```
+
+- `<단계>` ∈ `{stages}`
+- `<대상>`: 프로젝트 전역 단계는 `GLOBAL`, 엔드포인트 단위 단계는 `"<METHOD> <path>"`.
+"""
+
+
+def _compose(arm: Arm, ep_lines: str, run_id: str, sut_hint: str, markers: Markers) -> str:
     topo = _topology_rule(arm.topology)
-    return f"""# LEGACY 실행 지시 — arm={arm.name} / run_id={run_id}
+    stage_clause = _stage_clause(markers)
+    return f"""# 실행 지시 — arm={arm.name} / run_id={run_id}
 
 대상 프로젝트: 현재 디렉토리 ({sut_hint or 'Java/Spring — 빌드 체계는 스스로 탐지하라'}).
 
@@ -42,17 +63,7 @@ def _compose(arm: Arm, ep_lines: str, run_id: str, sut_hint: str) -> str:
 ```
 echo "RUN_ID {run_id}"
 ```
-
-- 각 단계 작업을 시작하기 직전, Bash로 정확히 아래 한 줄을 실행하라:
-
-```
-echo "LEGACY_STAGE_BEGIN <단계> <대상>"
-```
-
-- `<단계>` ∈ `{_STAGES}`
-- `<대상>`: 프로젝트 전역 단계는 `GLOBAL`, 엔드포인트 단위 단계는 `"<METHOD> <path>"`.
-- 최초 저작(테스트/spec 파일 write)은 반드시 `step4` 마커로 시작하라.
-
+{stage_clause}
 ## 토폴로지 규칙
 
 {topo}

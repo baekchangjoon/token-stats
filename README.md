@@ -206,9 +206,22 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
 - **실행 모드:** `execution=sequential`(기본, 공유 SUT 클린 리셋) | `parallel`(런별 격리 SUT
   사본 + `max_parallel` 상한 + 모든 종료 경로 teardown). 병렬이라도 크레딧은 per-prompt라
   귀속이 안전(실측 확인).
+- **단계 마커(옵셔널, `[markers]`):** experiment.toml에 아래처럼 선언하면 kiro-run이
+  합성하는 프롬프트에 단계 echo 지시가 주입되고, 그 대화를 `kiro-stats`가 단계 분석에 쓸 수
+  있다. **미선언(기본)이면 단계 지시 절 자체가 생략된다** — 선언 없이는 특정 실험의 단계
+  체계를 임의로 강요하지 않는다(선언 우선 철학).
 
-전제: 대상 SUT(Java/Spring) 클론을 `--sut`로 준다. 계약 상세는
-`docs/superpowers/specs/2026-07-23-kiro-runner-design.md` 참고.
+  ```toml
+  [markers]
+  name = "STAGE_BEGIN"          # 기본값. 프롬프트가 echo할 마커 리터럴
+  stages = ["plan", "build", "verify"]   # 프롬프트에 나열할 단계 id 목록
+  ```
+
+  (profile TOML의 `[markers]`(`kiro-stats --profile`용, `regex`/`name`/`ep_ref` 키 —
+  아래 "프로파일" 절 참고)와는 **별개의 스키마**다 — 키를 서로 옮겨 쓰면 모르는 키로
+  거부된다.)
+
+전제: 대상 SUT(Java/Spring) 클론을 `--sut`로 준다.
 
 ## 종료코드
 

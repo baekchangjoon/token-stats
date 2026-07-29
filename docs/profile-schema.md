@@ -217,6 +217,11 @@ regex = 'MYPROJ_PHASE\s+(\w+)\s+(\S+)'  # (단계, 대상) 2개 캡처 그룹 �
 name = "MYPROJ_PHASE"                    # 리포트 머리말 표기용
 ```
 
+**주의: 이 절은 profile TOML(`kiro-stats --profile`/`stage-stats --profile` 등)의
+`[markers]`다.** `kiro-run`의 `experiment.toml`에도 이름이 같은 `[markers]` 블록이
+있지만 키 집합이 완전히 다르다(`name`/`stages`만 — README "Kiro 실험 실행" 절 참고).
+서로 다른 스키마이므로 한쪽 키를 다른 쪽에 옮겨 쓰면 모르는 키로 거부된다.
+
 ### `[classify]` — 산출물 분류표 (①)
 
 두 도구의 분류표는 catch-all이 달라 **의도적으로 분리**돼 있다(`core/classify.py`).

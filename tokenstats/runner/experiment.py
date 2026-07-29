@@ -5,6 +5,7 @@ from pathlib import Path
 
 _TOPOLOGIES = {"flat", "subagent_per_endpoint"}
 _EXECUTIONS = {"sequential", "parallel"}
+_MARKERS_ALLOWED_KEYS = {"name", "stages"}
 
 
 class ExperimentError(Exception):
@@ -21,6 +22,18 @@ class Arm:
 
 
 @dataclass(frozen=True)
+class Markers:
+    """experiment.toml [markers] — kiro-run이 프롬프트에 주입하는 단계 마커 선언
+    (generalization REQ-014). stages가 빈 목록(기본)이면 prompt_builder가 단계
+    지시 절 자체를 생략한다(선언 우선, 빈 기본 철학 — REQ-004b/005와 일관)."""
+    name: str = "STAGE_BEGIN"
+    stages: tuple = ()
+
+
+DEFAULT_MARKERS = Markers()
+
+
+@dataclass(frozen=True)
 class Experiment:
     name: str
     arms: list
@@ -30,6 +43,29 @@ class Experiment:
     timeout_s: int = 1800
     execution: str = "sequential"
     max_parallel: int = 2
+    markers: Markers = DEFAULT_MARKERS
+
+
+def _markers_from_toml(raw: dict | None) -> Markers:
+    """(마커명, 단계 목록). [markers]는 모르는 키를 거부한다(profile [markers]의
+    REQ-004/007 규칙과 대칭 — 오타 `stagess` 류가 조용히 기본값으로 폴백하는
+    것을 막는다)."""
+    if not raw:
+        return DEFAULT_MARKERS
+    if not isinstance(raw, dict):
+        raise ExperimentError(f"[markers] 는 테이블이어야 합니다: {raw!r}")
+    unknown = sorted(set(raw) - _MARKERS_ALLOWED_KEYS)
+    if unknown:
+        raise ExperimentError(
+            f"[markers] 모르는 키: {unknown} — 허용된 키: {sorted(_MARKERS_ALLOWED_KEYS)}")
+    name = raw.get("name", DEFAULT_MARKERS.name)
+    if not isinstance(name, str):
+        raise ExperimentError(f"[markers] name 은 문자열이어야 합니다: {name!r}")
+    stages_raw = raw.get("stages", [])
+    if isinstance(stages_raw, str) or not isinstance(stages_raw, (list, tuple)) \
+            or not all(isinstance(s, str) for s in stages_raw):
+        raise ExperimentError(f"[markers] stages 는 문자열 배열이어야 합니다: {stages_raw!r}")
+    return Markers(name=name, stages=tuple(stages_raw))
 
 
 def load_experiment(path) -> Experiment:
@@ -59,9 +95,10 @@ def load_experiment(path) -> Experiment:
     max_parallel = raw.get("max_parallel", 2)
     if not isinstance(max_parallel, int) or max_parallel <= 0:
         raise ExperimentError(f"max_parallel은 양의 정수여야 함: {max_parallel!r}")
+    markers = _markers_from_toml(raw.get("markers"))
     return Experiment(
         name=raw.get("name", "experiment"), arms=arms,
         model=raw.get("model", "auto"), sut_hint=raw.get("sut_hint", ""),
         est_credits_per_run=float(raw.get("est_credits_per_run", 0.05)),
         timeout_s=int(raw.get("timeout_s", 1800)),
-        execution=execution, max_parallel=max_parallel)
+        execution=execution, max_parallel=max_parallel, markers=markers)

@@ -1,12 +1,26 @@
-from tokenstats.runner.experiment import Arm
+from tokenstats.runner.experiment import Arm, Markers
 from tokenstats.runner.prompt_builder import build_prompt
 
 
-def test_build_prompt_has_run_id_and_stage_markers():
+def test_build_prompt_has_run_id():
     bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
     assert 'RUN_ID flat-0-r0' in bp.text
-    assert 'LEGACY_STAGE_BEGIN' in bp.text
     assert "GET /users" in bp.text
+    assert 'LEGACY' not in bp.text   # generalization REQ-001: 내부 식별자 잔존 금지
+
+
+def test_build_prompt_default_markers_no_stage_clause():
+    """[markers] 미선언(기본 stages=()) → 단계 지시 절 자체가 생략된다(빈 기본 철학)."""
+    bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
+    assert 'STAGE_BEGIN' not in bp.text
+
+
+def test_build_prompt_custom_markers_injected():
+    """generalization REQ-014: 커스텀 [markers] → 커스텀 마커명·단계 목록이 프롬프트에 주입된다."""
+    markers = Markers(name="MYEXP_STAGE", stages=("plan", "build", "verify"))
+    bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0", markers=markers)
+    assert 'MYEXP_STAGE' in bp.text
+    assert 'plan' in bp.text and 'build' in bp.text and 'verify' in bp.text
 
 
 def test_build_prompt_flat_no_delegation():
