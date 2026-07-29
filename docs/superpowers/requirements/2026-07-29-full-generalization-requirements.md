@@ -374,6 +374,7 @@
 | REQ-002 | legacy-exp 산물 삭제 | tests/e2e/test_generalization.py::test_gen_req002_artifacts_removed | E2E | 🔴 planned |
 | REQ-003 | 죽은 참조 정리 | REQ-001 게이트 + 전체 스위트 | E2E | 🔴 planned |
 | REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker | E2E | 🔴 planned |
+| REQ-004b | 기본 marker_sets 비움 | tests/e2e/test_generalization.py::test_gen_req004b_* + tests/unit/test_domain_config.py | E2E+unit | 🔴 planned |
 | REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🔴 planned |
 | REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🔴 planned |
 | REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_ref.py | E2E+unit | 🔴 planned |
@@ -396,11 +397,11 @@
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 
-Coverage: 0/25 green (0%) — target 100% (대상: Must 24 + 미연기 Should 1(REQ-011))
+Coverage: 0/26 green (0%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011))
 
 ## 커버리지 규칙
 
-- 분모 = Must 24 + 미연기 Should 1(REQ-011) = 25.
+- 분모 = Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011) = 26.
 - REQ-019·023은 수동 검증 항목 — plan 기록과 인벤토리 표 존재를 완료 조건으로
   하고, 매트릭스 상태는 그 기록 확인 시 🟢.
 - 승계 계약: 삭제되는 과거 요구사항명세의 살아있는 계약은 REQ-024(오류 계약)·
