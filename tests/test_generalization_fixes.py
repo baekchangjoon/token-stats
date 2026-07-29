@@ -91,7 +91,8 @@ def test_d_stage_report_header_is_profile_derived(tmp_path):
     데이터셋을 물려도 그대로 나왔다 — REQ-015와 같은 부류의 거짓 문장."""
     md = stage_render({}, [1], "v", _profile({}), {"EP1": {"w_m_tokens": 100}})
     assert "프로파일 'unit-test' 선언 셀 0개, N=1" in md
-    assert "LEGACY_STAGE_BEGIN" in md, "마커 이름 기본값은 유지된다"
+    # generalization REQ-004: 기본 마커 이름은 중립화된 STAGE_BEGIN이다
+    assert "STAGE_BEGIN" in md, "마커 이름 기본값은 유지된다"
     assert "flat / flat+template × opus / sonnet" not in md
 
 
@@ -106,14 +107,29 @@ def test_unknown_marker_set_is_skipped_with_reason(tmp_path):
     assert skipped and "no-such-set" in skipped[0]["skipped_reason"]
 
 
-def test_e2e_rv3_profile_records_b_and_stub_skips_in_stats_json(repo, sut, tmp_path):
-    """(b)(c) E2E — rv3 프로파일(B/D 미선언)로 실행하면 stats.json에 skip이 남는다."""
+def _demo_profile_without_view_b(repo, tmp_path):
+    """demo.toml 사본에서 [[view_groups.B]] 블록만 제거 — B "미선언" 시나리오 재현용.
+
+    demo.toml은 view_groups.D를 애초에 선언하지 않으므로(생략 계약이 이미
+    실측되는 상태) 이 사본도 B·D 둘 다 미선언이다."""
+    text = (repo / "tokenstats" / "profiles" / "demo.toml").read_text()
+    head, _, tail = text.partition("[[view_groups.B]]")
+    _, _, after = tail.partition("[view_groups.C]")
+    f = tmp_path / "demo_no_b.toml"
+    f.write_text(head + "[view_groups.C]" + after)
+    return f
+
+
+def test_e2e_demo_profile_records_b_and_stub_skips_in_stats_json(repo, sut, tmp_path):
+    """(b)(c) E2E — demo 프로파일 변형(B/D 미선언)으로 실행하면 stats.json에 skip이 남는다."""
+    demo = repo / "examples" / "demo"
+    prof = _demo_profile_without_view_b(repo, tmp_path)
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     p = run(["-m", "tokenstats.cli_token",
-             "--ledger", str(repo / "results" / "run_ledger.jsonl"),
-             "--runs", str(repo / "results" / "runs"),
-             "--endpoints", str(repo / "results" / "endpoints.json"),
-             "--sut", str(sut), "--profile", "rv3",
+             "--ledger", str(demo / "run_ledger.jsonl"),
+             "--runs", str(demo / "runs"),
+             "--endpoints", str(demo / "endpoints.json"),
+             "--sut", str(sut), "--profile", str(prof),
              "--out", str(out), "--json", str(js)], cwd=repo)
     assert p.returncode == 0, p.stderr
     data = json.loads(js.read_text())
