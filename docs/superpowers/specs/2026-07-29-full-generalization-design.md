@@ -134,6 +134,9 @@ token-stats는 2026-07-17 범용화 ①·②로 코어 CLI 2종(token-stats/stag
   문서화.
 - kiro 픽스처 생성기(tests/fixtures/kiro/build.py)를 중립 마커·데모 단계 체계로
   전환.
+- **스키마-데이터 불일치 공시(역전파)**: [stage_schema] 배선으로 처음 도달
+  가능해진 조용한 드롭(스키마 밖 마커 필터 → 거짓 '마커 없음' 사유)을
+  `schema_stage_mismatch` limits 공시로 교정한다(requirements REQ-026).
 
 ### 4. 합성 예제 데이터셋 + 골든 재구축
 

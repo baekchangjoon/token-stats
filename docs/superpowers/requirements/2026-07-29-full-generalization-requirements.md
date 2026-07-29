@@ -366,6 +366,23 @@
     전부 환경 의존(LLM 등)으로 명시돼 있다.
 - 검증 레벨: 전체 회귀
 
+### REQ-026 — 스키마-데이터 불일치의 정직한 공시 (역전파 2026-07-29)
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `[stage_schema]`가 선언됐는데 데이터의 마커가 스키마와 전혀 안 맞아
+  대화/run이 걸러질 때, "마커가 없다"는 거짓 사유 대신 사실을 공시한다 —
+  필터 전 마커 수를 별도로 세어, 필터 후 임계 미달인데 필터 전은 임계 이상이면
+  kiro-stats limits에 `schema_stage_mismatch` 항목(+리포트 사유 문구 교정)을
+  남긴다. (Task 6 리뷰 재심에서 발견 — kiro 경로에 [stage_schema] 배선(REQ-012)
+  으로 처음 도달 가능해진 실패 모드.)
+- 수용기준:
+  - Given 스키마(design/code)와 어긋난 마커(plan/build/verify) 픽스처 +
+    [stage_schema] 프로파일, When kiro-stats를 실행하면, Then exit 0이고 limits에
+    schema_stage_mismatch가 있으며 "마커 3개 이상 … 없습니다" 류 거짓 문구가
+    아니라 불일치 사유가 리포트에 있다.
+- 검증 레벨: E2E black-box
+
 ## 추적 매트릭스
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
@@ -396,12 +413,13 @@
 | REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🔴 planned |
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
+| REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🔴 planned |
 
 Coverage: 10/26 green (38%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
 
 ## 커버리지 규칙
 
-- 분모 = Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011) = 26.
+- 분모 = Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011) = 27.
 - REQ-019·023은 수동 검증 항목 — plan 기록과 인벤토리 표 존재를 완료 조건으로
   하고, 매트릭스 상태는 그 기록 확인 시 🟢.
 - 승계 계약: 삭제되는 과거 요구사항명세의 살아있는 계약은 REQ-024(오류 계약)·
