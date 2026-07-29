@@ -16,7 +16,7 @@ JSONL — **run × 역할 × 유닛당 1행**. 한 run은 최소 `run_total` 행
 | `run_id` | str | run 식별자 — `runs/<run_id>/` 디렉터리 이름과 일치해야 함 | 뷰 A(그룹핑) |
 | `variant` | str | arm 이름 — 프로파일 `cells[].arm`과 매칭 | 뷰 A, autodetect |
 | `role` | str | `orchestrator` \| `subagent` \| `run_total` | 뷰 A(subagent만 집계), autodetect |
-| `unit` | str | 유닛 이름 — subagent는 단계 유닛명(`#n` 접미 허용, 예: `legacy-exp-step3#2`), 프로파일 `stage_schema`의 `unit`과 매칭 | 뷰 A |
+| `unit` | str | 유닛 이름 — subagent는 단계 유닛명(`#n` 접미 허용, 예: `build#2`), 프로파일 `stage_schema`의 `unit`과 매칭 | 뷰 A |
 | `cost_usd` | float | 유닛 비용(USD) | 뷰 A |
 | `output_tokens` | int | 출력 토큰 | 뷰 A |
 | `cache_read_tokens` | int | 캐시 읽기 토큰 | 뷰 A |
@@ -31,9 +31,9 @@ token-stats가 읽지 않는다 — 있어도 무해하며, `tokenstats-ledger`�
 
 ## `tokenstats-ledger`의 회계 규칙 (생성 측 정본)
 
-`tokenstats/core/ledger_gen.py`. 원 실험 하네스(legacy-repo 계열
-`harness/{ledger,parse_transcript}.py`)의 이식이며, 커밋된 세션1 원장과의 행 단위
-parity + 재생성 원장의 골든 수치 재현을 테스트가 고정한다(`tests/test_ledger_gen.py`).
+`tokenstats/core/ledger_gen.py`. 결정적 재생성 parity(같은 트랜스크립트를 다시
+읽으면 같은 원장이 나옴)와 골든 수치 재현을 테스트가 고정한다(`tests/test_ledger_gen.py`,
+`examples/demo` 데이터 기준).
 
 - **dedup**: assistant 항목은 content 블록별로 중복 기재되므로 `message.id` 기준
   usage 1회 집계.

@@ -1,4 +1,4 @@
-"""마커 분석기: SQLite 트랜스크립트의 LEGACY 마커로 단계, fs_write로 산출물유형.
+"""마커 분석기: SQLite 트랜스크립트의 단계 마커(STAGE_BEGIN)로 단계, fs_write로 산출물유형.
 
 정직 게이트: cost_policy(billing).render_usd가 False(plan/unknown)면 cost·토큰을
 view_data에 담지 않는다 — msg_cost는 bedrock 경로에서만.

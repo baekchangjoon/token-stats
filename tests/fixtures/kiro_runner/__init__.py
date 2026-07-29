@@ -8,7 +8,7 @@
 
 대화 형태(history[]의 user/assistant/request_metadata, tool_uses의 id/name/orig_name/
 args/orig_args)는 `tokenstats/core/kiro.py`가 기대하는 스키마 그대로다 — execute_bash의
-command 안 리터럴 마커(`LEGACY_STAGE_BEGIN <단계> <대상>`)를 `stage/parse.parse_sequence`가
+command 안 리터럴 마커(`STAGE_BEGIN <단계> <대상>`)를 `stage/parse.parse_sequence`가
 Bash tool_use에서 직접 카운트하므로(리뷰: to_sequence→_map_tool_args→Bash), 별도로
 ToolUseResults를 통한 echo 왕복을 흉내 낼 필요는 없다 — 마커≥3 게이트는 스테이지 수(기본 3)로
 그대로 채워진다.
@@ -35,7 +35,7 @@ def fake_invoker(db_path, *, credits="0.05", markers=3, with_write=True, rc=0):
 
     credits: stderr에 실을 크레딧 값(문자열). None 또는 빈 문자열이면 크레딧 라인 자체를
       생략(부재 케이스, REQ-006). 숫자로 파싱 불가한 문자열("N/A" 등)을 주면 손상 케이스.
-    markers: 방출할 LEGACY_STAGE_BEGIN 단계 수(기본 3 = 마커≥3 게이트를 정확히 채움).
+    markers: 방출할 STAGE_BEGIN 단계 수(기본 3 = 마커≥3 게이트를 정확히 채움).
     with_write: True면 각 단계에 fs_write 산출물 tool_use를 동반(REQ-008 output_chars 근거).
     rc: invoker의 반환 종료코드(REQ-018 실패 케이스 시뮬레이션용).
     """
@@ -56,7 +56,7 @@ def fake_invoker(db_path, *, credits="0.05", markers=3, with_write=True, rc=0):
                   ("step4", "GET /e0", "FooTest.java")][:markers]
         for stage, target, art in stages:
             tus = [{"id": "b", "name": "execute_bash", "orig_name": "execute_bash",
-                    "args": {"command": f'echo "LEGACY_STAGE_BEGIN {stage} {target}"'},
+                    "args": {"command": f'echo "STAGE_BEGIN {stage} {target}"'},
                     "orig_args": {}}]
             if art and with_write:
                 tus.append({"id": "w", "name": "fs_write", "orig_name": "fs_write",
@@ -76,7 +76,7 @@ def fake_invoker(db_path, *, credits="0.05", markers=3, with_write=True, rc=0):
         con.commit()
         con.close()
         stdout = f'RUN_ID {run_id}\n' + "".join(
-            f'LEGACY_STAGE_BEGIN {s} {t}\n' for s, t, _ in stages)
+            f'STAGE_BEGIN {s} {t}\n' for s, t, _ in stages)
         stderr = f" ▸ Credits: {credits} • Time: 1s" if credits else ""
         return InvokerResult(stdout, stderr, rc, False)
     return inv

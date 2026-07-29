@@ -67,7 +67,7 @@ def _autodetect_profile(runs: Path, ledger: Path) -> Profile:
 
 _HEAD = ["# 토큰 사용량 다중 뷰 통계", "",
          "> 원천: `run_ledger.jsonl`(유닛별 실측) + run별 메인/서브에이전트 트랜스크립트"
-         "(도구 호출 단위) + kn-estimator 정적 슬라이스. 산출 스크립트: `tools/token_stats.py`.",
+         "(도구 호출 단위) + kn-estimator 정적 슬라이스.",
          "> 토큰 귀속의 한계: cache_read(입력)는 턴 공유 컨텍스트라 산출물 유형별 분리가"
          " 불가능 — §B는 output 토큰만 귀속한다. 콘텐츠 크기 비례 분배는 근사다.", ""]
 

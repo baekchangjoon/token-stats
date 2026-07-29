@@ -21,7 +21,7 @@ def _seq_invoker(record):
         time.sleep(0.02)
         with lock:
             active["n"] -= 1
-        return InvokerResult("LEGACY work done", CRED, 0, False)
+        return InvokerResult("work done", CRED, 0, False)
     inv.active = active
     return inv
 

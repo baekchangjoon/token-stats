@@ -390,7 +390,7 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟡 (게이트 작성·실행 완료, red — Task 3에서 domain.py/reconcile.py/render.py/views 4파일 등 정리로 42→22파일로 축소, Task 7에서 runner/prompt_builder.py(LEGACY 리터럴 3곳 + _STAGES 하드코딩) 정리로 추가 축소. 잔여는 kiro 프로덕션 모듈(core/kiro.py, kiro/marker_view.py, stage/marker.py)·kn_estimator(GUIDE.md/estimate.py)·endpoints.py LegacySUT 유틸·kiro 픽스처/테스트 7파일 — Task 5·6·8·11이 정리; cli_kiro_run.py는 REQ-008에서 이미 정리돼 잔존 목록에서 제외(Task 7 문서 동기화)) |
+| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟢 (Task 11 — 잔여 16파일(SKILL.md/CLAUDE.md/README.md/guide.md/ledger-contract.md/profile-schema.md/stats-json-contract.md/kiro_runner fixture/golden token-stats.demo.md/test_runner_orchestrator.py/test_runner_prompt.py/cli_token.py/domain.py/kiro.py/marker_view.py/stage/marker.py) 전부 중립화. test_runner_prompt.py의 `'LEGACY' not in` 게이트성 단언은 `("NIM"+"BUS") not in`으로 조합해 의미 보존 + 게이트 grep 자기매칭 회피. 골든 token-stats.demo.md는 cli_token.py 헤더 문구 제거 후 실제 CLI 재실행으로 재생성(표 수치는 test_golden.py로 불변 확인). `git grep -liE` 매치 0건 실측 확인) |
 | REQ-002 | legacy-exp 산물 삭제 | tests/e2e/test_generalization.py::test_gen_req002_artifacts_removed | E2E | 🟢 |
 | REQ-003 | 죽은 참조 정리 | REQ-001 게이트 + 전체 스위트 | E2E | 🟢 (tests/conftest.py legacy-sut fixture→examples/demo/sut 상시 fixture, tokenstats/core/endpoints.py의 N1/select_n8/`__main__` 삭제(load_endpoints/EndpointsFormatError만 유지), vendor/kn_estimator/{estimate.py,GUIDE.md,README.md} LegacySUT 문자열 중립화, .gitignore `legacy-sut/` 라인 제거, .github/workflows/tests.yml 주석 갱신. 전체 스위트에 import/참조 오류 없음(collect 정상) — Task 8) |
 | REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker_neutral_target, test_gen_req004_unknown_marker_key_rejected | E2E | 🟢 |
@@ -411,14 +411,14 @@
 | REQ-018 | 골든 3종 재구축 | tests/test_golden.py (demo 기준) + tests/golden/{stage-stats,token-stats,kiro-stats}.demo.md | golden | 🟢 (Task 9 — kiro-stats 골든은 tests/fixtures/kiro/build.py 결정적 fixture로 생성) |
 | REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🟢 (①②③ 전부 완료 — .superpowers/snapshots/pre-neutral/의 stage.md/token.md/token.json 3파일이 중립화 후 재실행 출력과 byte 동일. 기록: docs/superpowers/plans/2026-07-29-full-generalization.md "연속성 diff 기록") |
 | REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) + tests/fixtures/mismatch.toml | E2E | 🟢 (Task 9 — demo와 arm은 겹치되 n/rep 대역이 다른 전용 프로파일로 0건 교집합 재현) |
-| REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현 + docs check | docs+E2E | 🔴 planned |
-| REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🔴 planned |
+| REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현(test_req007) + docs check | docs+E2E | 🟢 (Task 11 — "임의 에이전트 실험/세션 토큰 회계 범용 도구 + 동봉 합성 예제" 포지셔닝으로 전면 재작성. "## 첫 실행" 기본 2블록(--sut 없음, test_req007 불변식) + "### 전체 뷰(동봉 SUT 포함)" 소절에 --sut 포함 동일 명령 2개. legacy-exp/rv3/session1/legacy-sut/HANDOFF/삭제된 문서(kiro-analyzer-design.md 등) 참조 0건) |
+| REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🟢 (Task 11 — guide.md에 데모 흐름 + "9. kiro 마커 전달 흐름(kiro-run → kiro-stats)" 절 신설, profile-schema.md에 `ep_ref` 절 신규 + "빈 기본값"/marker_sets 문구 보강 + rv3 예시를 일반화된 예시로 교체, stats-json-contract.md의 legacy-exp-step3/prestep 예시 중립화, ledger-contract.md/kn-estimator-contract.md 현행화, SKILL.md 2종에 examples/demo 경로 + STAGE_BEGIN(중립 마커) 추가, CLAUDE.md 골든 조항을 "현행 출력의 회귀 앵커"로 교체) |
 | REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🟢 (Task 9 — 인벤토리 22행 전 행 처분 완료: #1~10·#15·#17(비-kiro)·#18 승계, #15 부속(vtc_glob) 폐기 사유 명시(#21 test_kn.py는 Task 8에서 기폐기), #15 중 3파일(view_a_attribution_sentence·view_b_zero_denom·view_d_cost_comparison)은 합성 픽스처만 사용해 마이그레이션 불요(무변경 처분), 나머지 행은 Task 1~8이 이미 처분) |
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🟢 (Task 9 — test_guards/test_usability/test_dogfood_fixes 전부 green, README 재현 1건(test_req007)만 Task 11에서 승계) |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 | REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
 
-Coverage: 23/27 green (85%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외. 잔여 red: REQ-021/022(Task 11), REQ-025(전체 스위트 완결 — Task 10~11 후 재확인).
+Coverage: 26/27 green (96%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). Task 11에서 REQ-001(게이트 잔여 정리 완료)·REQ-021·REQ-022가 green 전환. 잔여 red: REQ-025(전체 스위트 최종 실측·매트릭스 마감 — Task 12). 참고로 Task 11 시점 전체 스위트 실측은 399 passed, 1 skipped(LLM 환경 의존, 실패 0) — Task 12에서 공식 확정.
 
 ## 커버리지 규칙
 

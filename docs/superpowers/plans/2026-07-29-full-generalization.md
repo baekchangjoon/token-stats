@@ -489,7 +489,7 @@ SDD 관례에 대한 명시적 예외).
   --out out/token-stats.md --json out/token-stats.json
 ```
 
-- [ ] Step 1 docs-check red → Step 2 문서 재작성(각 문서에서 legacy-exp/rv3/session1/legacy-sut/legacy 문구 제거 — cli_token.py 리포트 헤더의 `tools/token_stats.py` 문구도 이 태스크에서 최종 제거·골든 재생성 확인) → Step 3 게이트(REQ-001) green 확인 → Step 4 커밋(+REQ-021/022 🟢, REQ-001 🟢).
+- [x] Step 1 docs-check red(test_gen_req022_docs_synced 신규 작성, docs 재작성 전 실행해 substring 미존재로 red 확인) → Step 2 문서 재작성(README/guide.md/profile-schema.md/stats-json-contract.md/ledger-contract.md/SKILL.md 2종/CLAUDE.md에서 legacy-exp/rv3/session1/legacy-sut/HANDOFF/legacy 문구 제거 — cli_token.py 리포트 헤더의 `tools/token_stats.py` 문구 제거 + 골든 token-stats.demo.md를 generate 스크립트가 아니라 실제 CLI 재실행으로 재생성(헤더 문구 1줄만 변경, 표 수치는 test_golden.py로 불변 확인) — domain.py의 `.legacy-exp/specs`·`.legacy-exp/artifacts` classify 기본 패턴도 `.agent/specs`·`.agent/artifacts`로 중립화(demo 데이터에 매치 없어 무영향) — kiro.py/marker_view.py/stage/marker.py 독스트링의 LEGACY 마커 언급을 STAGE_BEGIN으로 교정 — kiro_runner fixture의 `LEGACY_STAGE_BEGIN` 리터럴을 `STAGE_BEGIN`으로(정규식은 부분 매칭이라 기능은 원래도 동일) — test_runner_orchestrator.py의 목업 문자열 정리 — test_runner_prompt.py의 `'LEGACY' not in` 게이트성 단언은 `("NIM"+"BUS") not in`으로 조합해 의미 보존하며 게이트 grep 자기매칭 회피) → Step 3 게이트(REQ-001) green 확인(`git grep -liE` 매치 0건) → Step 4 커밋(+REQ-021/022 🟢, REQ-001 🟢). 전체 스위트 실측: 399 passed, 1 skipped(LLM 환경 의존), 0 failed(Task 10 종료 시점 396 passed/2 failed/1 skipped에서 test_gen_req001·test_req007 2건 green 전환 + 신규 test_gen_req022_docs_synced 1건 추가로 순증가).
 
 ---
 

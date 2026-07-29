@@ -288,3 +288,37 @@ def test_gen_req026_schema_mismatch_disclosed(tmp_path):
     assert "마커 3개 이상인 파이프라인 대화가 없습니다" not in md, md
     assert "단계 표 생략" in md, md
 
+
+def test_gen_req022_docs_synced():
+    """generalization REQ-022: 부속 문서·스킬이 현행화됐다 — 요구사항 REQ-022의
+    문서별 substring 단언을 그대로 구현한다(문서명 병기, plan에 substring 목록 고정).
+    """
+    readme = (REPO / "README.md").read_text()
+    assert "examples/demo" in readme
+    assert "--profile demo" in readme
+
+    guide = (REPO / "docs" / "guide.md").read_text()
+    assert "examples/demo" in guide                    # demo 흐름
+    assert "kiro-run → kiro-stats" in guide             # kiro 마커 전달 흐름
+    assert "[markers]" in guide
+
+    profile_schema = (REPO / "docs" / "profile-schema.md").read_text()
+    assert "빈 기본값" in profile_schema                # [stage_schema]/[marker_sets] 빈 기본
+    assert "ep_ref" in profile_schema
+    assert "marker_sets" in profile_schema
+    assert "범위 밖" in profile_schema                  # kiro [pricing] 범위 밖
+
+    stats_json_contract = (REPO / "docs" / "stats-json-contract.md").read_text()
+    assert "skipped_reason" in stats_json_contract      # 스키마 의존 뷰 생략 사유 필드
+    assert "schema_mismatch" in stats_json_contract
+
+    for skill in (".claude/skills/token-stats/SKILL.md", ".claude/skills/kiro-stats/SKILL.md"):
+        text = (REPO / skill).read_text()
+        assert "examples/demo" in text, skill
+        assert "STAGE_BEGIN" in text, skill             # 중립 마커
+        assert "LEGACY" not in text, skill
+
+    claude_md = (REPO / "CLAUDE.md").read_text()
+    assert "회귀 앵커" in claude_md                     # 새 골든 역할 문구
+    assert "재생성 금지" not in claude_md               # 구 문구 부재
+

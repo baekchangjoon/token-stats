@@ -1,16 +1,20 @@
 # token-stats
 
-실험 run 원장·트랜스크립트에서 **단계별·산출물종류별 토큰 사용량**을 추출하는 통계 도구.
+임의의 에이전트 실험·세션에서 **단계별·산출물종류별·엔드포인트별 토큰 사용량**을
+추출하는 범용 통계 도구. 도메인(마커 문자열, 파이프라인 단계 이름, 산출물 분류,
+모델 단가)은 코드에 박혀 있지 않고 프로파일 TOML로 선언한다 — 특정 실험 하나를
+위해 만들어진 도구가 아니다.
 
 **처음 쓴다면**: Claude Code 안이면 `/token-stats` 스킬(대화형 — 질문에 답하면
 끝까지 알아서) (Kiro CLI 데이터는 `.claude/skills/kiro-stats/SKILL.md` — Kiro 등
 다른 스킬 호환 에이전트에서도 쓸 수 있는 산문 지시서), CLI를 직접 쓰려면
-`docs/guide.md`(사용자 가이드). 돌릴 실험을
-미리 계측하려면 `/token-stats-instrument`. 이 README는 이 저장소의 실험
-데이터셋(rv3/세션1) 기준 레퍼런스다.
+`docs/guide.md`(사용자 가이드). 돌릴 실험을 미리 계측하려면
+`/token-stats-instrument`. 이 README의 "첫 실행"은 저장소에 동봉된 합성
+예제(`examples/demo/`)로 그대로 복붙해 재현할 수 있다 — 실제 실험 데이터는 전혀
+필요 없다.
 
 - `tokenstats-ledger` — Claude Code 트랜스크립트에서 run 원장(run_ledger.jsonl) 생성
-- `stage-stats` — 단계별(prestep, step0~5) 토큰·비용 + 마커-증거 대사(조용한 생략 탐지)
+- `stage-stats` — 단계별 토큰·비용 + 마커-증거 대사(조용한 생략 탐지)
 - `token-stats` — 다중 뷰(단계별 / 산출물 유형별 / 엔드포인트별·코드크기 대비 / 외부연동 유무별)
 - `tokenstats-narrate` — (옵셔널) 위 산출물의 JSON을 LLM에 물려 해설 산문 생성
 - `kiro-stats` — AWS Kiro CLI(구 Amazon Q Developer CLI)의 **SQLite 대화**를 대상으로 한
@@ -20,25 +24,26 @@
   크레딧(stderr)·chars·대화 링크를 모아 `kiro-stats`가 소비하는 원장을 생산한다.
   **실 크레딧 소비** — 비용 확인 게이트(`--yes`) + 크레딧 0 dry-run. 아래 별도 절 참고.
 
-두 CLI는 수치·표만 낸다. 해석 산문은 별도 층(`tokenstats-narrate`)이나 `docs/reports/`가
-담당한다 — 이유는 CLAUDE.md 참고.
+두 CLI(`stage-stats`/`token-stats`)는 수치·표만 낸다. 해석 산문은 별도 층
+(`tokenstats-narrate`)이나 사용자가 작성하는 리포트가 담당한다 — 이유는
+`CLAUDE.md` 참고.
 
 ## 전제조건
 
 - **Python 3.12 이상.** 이 프로젝트는 `requires-python = ">=3.12"`를 강제한다 — 시스템에
-  기본으로 깔린 python3가 3.9나 3.10이면 설치가 바로 실패한다(아래에서 실제로 확인한
+  기본으로 깔린 python3가 3.9나 3.10이면 설치가 바로 실패한다(실제로 확인한
   에러: `Package 'tokenstats' requires a different Python: 3.9.6 not in '>=3.12'`).
   Python 3.12를 별도로 설치하고(`brew install python@3.12`, `pyenv install 3.12` 등) 그
   인터프리터로 가상환경을 만든다. `uv venv --python 3.12`는 PATH에서 `python3.12`를
   찾는다 — 설치했는데도 `uv`가 못 찾으면 `which python3.12`로 PATH에 있는지 먼저
   확인한다.
 - **SUT(테스트 대상) 소스 트리 — 선택 입력.** `method_sizes`/`build_slices` 계산에
-  코드 크기를 재는 용도로 쓰인다. **이 저장소엔 포함돼 있지 않다** — `.gitignore`에
-  `legacy-sut/`가 올라 있고, 실제로는 특정 커밋에 고정된 별도 클론이다. 아래 "첫 실행"
-  결과를 그대로 재현하려면 클론을 준비해 `--sut`로 넘긴다. `--sut`는 Spring 프로젝트의
-  소스 루트(`src/main/java/...`가 그 아래 있는 디렉터리)를 기대한다 — `endpoints.json`에
-  적힌 컨트롤러 파일 경로가 그 루트 기준 상대경로이기 때문이다. **없으면 생략해도
-  된다** — 코드크기 대비 뷰(C/C′)만 사유와 함께 빠지고 나머지는 전부 나온다(REQ-038).
+  코드 크기를 재는 용도로 쓰인다. 자신의 실험을 분석할 때는 실제 Spring 프로젝트
+  소스 루트(`src/main/java/...`가 그 아래 있는 디렉터리)를 `--sut`로 넘긴다 —
+  `endpoints.json`에 적힌 컨트롤러 파일 경로가 그 루트 기준 상대경로이기 때문이다.
+  **없으면 생략해도 된다** — 코드크기 대비 뷰(C/C′)만 사유와 함께 빠지고 나머지는
+  전부 나온다. 동봉 합성 예제는 저장소에 이미 SUT(`examples/demo/sut`)가 들어 있어
+  별도 클론 없이 이 뷰까지 재현할 수 있다.
 - 실험 데이터(run 원장·트랜스크립트)도 마찬가지로 경로 인자(`--runs`, `--ledger`,
   `--endpoints`)로 명시해서 넘긴다 — 저장소 루트를 기준으로 자동으로 찾지 않는다.
 
@@ -57,53 +62,57 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 ## 첫 실행
 
-이 저장소에는 두 데이터셋의 샘플이 이미 들어 있다 — `results/`(rv3 실험)와
-`results/prior-e44fa24/`(세션1 실험). 아래 두 명령은 클론 직후 그대로 복붙해
-돌아간다(산출물은 미커밋 `out/` 아래):
+저장소에 동봉된 합성 예제 데이터셋(`examples/demo/` — 단일 세션 arm 2회 + 서브에이전트
+arm 1회, `endpoints.json` 3개, 대응 `demo` 프로파일)으로 클론 직후 아래 두 명령을
+그대로 복붙해 돌릴 수 있다(산출물은 미커밋 `out/` 아래):
 
 ```bash
 .venv/bin/stage-stats \
-  --runs results/runs \
-  --endpoints results/endpoints.json \
-  --profile rv3 --reps 41 42 43 \
+  --runs examples/demo/runs \
+  --endpoints examples/demo/endpoints.json \
+  --profile demo --reps 1 2 \
   --out out/stage-stats.md
 ```
 
 ```bash
 .venv/bin/token-stats \
-  --ledger results/prior-e44fa24/run_ledger.jsonl \
-  --runs results/prior-e44fa24/runs \
-  --endpoints results/prior-e44fa24/endpoints.json \
-  --profile session1 \
+  --ledger examples/demo/run_ledger.jsonl \
+  --runs examples/demo/runs \
+  --endpoints examples/demo/endpoints.json \
+  --profile demo \
   --out out/token-stats.md --json out/token-stats.json
 ```
 
 표준에러의 `WARNING missing: [...]`(stage-stats)은 정상이다 — 측정하지 않은
-셀을 조용히 넘기지 않고 보고하는 것이다. `--sut`가 없으므로 코드크기 대비
-뷰(C/C′)는 사유와 함께 생략된다(REQ-038) — 나머지는 전부 나온다.
+셀을 조용히 넘기지 않고 보고하는 것이다(demo 프로파일은 `team` arm의 2번째
+rep을 측정 의도로 선언했지만 데이터에는 1회분만 있다). `--sut`가 없으므로
+코드크기 대비 뷰(C/C′)는 사유와 함께 생략된다 — 나머지는 전부 나온다.
 
 `token-stats`에는 `--reps`가 없다 — `stage-stats`와 달리 어느 rep을 볼지는 항상
 프로파일의 `default_reps`를 그대로 따른다(이유: `docs/profile-schema.md` 참고).
 
-### SUT까지 재현 (선택)
+### 전체 뷰(동봉 SUT 포함)
 
-코드크기 대비 뷰까지 원문 리포트(`results/*.md`)와 동일하게 재현하려면
-legacy-sut 클론(HANDOFF §2)을 준비해 아래를 실행한다:
+`examples/demo/sut`는 저장소에 동봉돼 있으므로 별도 클론 없이 아래 명령도
+그대로 복붙할 수 있다 — 코드크기 대비 뷰(C/C′)까지 전부 렌더된다:
 
 ```bash
 .venv/bin/stage-stats \
-  --runs results/runs \
-  --endpoints results/endpoints.json \
-  --sut /path/to/legacy-sut \
-  --profile rv3 --reps 41 42 43 \
-  --out results/stage-stats.md
+  --runs examples/demo/runs \
+  --endpoints examples/demo/endpoints.json \
+  --sut examples/demo/sut \
+  --profile demo --reps 1 2 \
+  --out out/stage-stats.md
+```
+
+```bash
 .venv/bin/token-stats \
-  --ledger results/prior-e44fa24/run_ledger.jsonl \
-  --runs results/prior-e44fa24/runs \
-  --endpoints results/prior-e44fa24/endpoints.json \
-  --sut /path/to/legacy-sut \
-  --profile session1 \
-  --out results/token-stats.md --json results/token-stats.json
+  --ledger examples/demo/run_ledger.jsonl \
+  --runs examples/demo/runs \
+  --endpoints examples/demo/endpoints.json \
+  --sut examples/demo/sut \
+  --profile demo \
+  --out out/token-stats.md --json out/token-stats.json
 ```
 
 ## 새 데이터셋 쓰기
@@ -111,11 +120,14 @@ legacy-sut 클론(HANDOFF §2)을 준비해 아래를 실행한다:
 프로파일 TOML 하나를 추가하면 된다 — **코드를 고치지 않는다.** 필드 설명은
 `docs/profile-schema.md`를 참고한다.
 
-legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pricing]`/`[markers]`/
-`[classify]`/`[stage_schema]`/`[marker_sets]`)까지 프로파일에서 덮어쓸 수 있다 —
-전부 옵셔널이며 생략하면 기본값(legacy-repo/legacy-exp 상수)이다. 남는 전제는
-트랜스크립트 형식(Claude Code 세션 JSONL)과 뷰 C의 Java SUT 스캔뿐이다(후자는
-없으면 뷰 C만 생략된다).
+자신의 실험이 이 저장소의 `demo` 프로파일과 다른 마커 문자열·단계 이름·산출물
+분류·모델 단가를 쓴다면, 도메인 설정 섹션(`[pricing]`/`[markers]`/`[classify]`/
+`[stage_schema]`/`[marker_sets]`)까지 프로파일에서 선언한다 — 전부 옵셔널이며,
+가격표·분류표는 생략하면 범용 기본값이 쓰이고, 마커·단계 체계·marker_sets는
+생략하면 **빈 기본값**이라 그 값에 의존하는 뷰가 "미선언" 사유와 함께 정직하게
+생략된다(선언 없이는 특정 실험의 규약을 다른 데이터셋에 강요하지 않는다). 남는
+전제는 트랜스크립트 형식(Claude Code 세션 JSONL)과 뷰 C의 Java SUT 스캔뿐이다
+(후자는 없으면 뷰 C만 생략된다).
 
 ```bash
 .venv/bin/token-stats --profile /path/to/my-dataset.toml \
@@ -147,12 +159,14 @@ legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pric
 .venv/bin/kiro-stats \
   --db "~/Library/Application Support/kiro-cli/data.sqlite3" \
   --ledger /path/to/run_ledger.jsonl \
-  --out results/kiro-stats.md --json results/kiro-stats.json \
+  --out out/kiro-stats.md --json out/kiro-stats.json \
   --endpoints /path/to/endpoints.json
 ```
 
-단계 구조 표는 MD 리포트에도 렌더되며, 비용(cost_usd)·출력토큰 열은 bedrock_token
-모드에서만 붙는다.
+`--profile`을 주면 `[markers]`/`[stage_schema]`/`[classify]`가 그대로 적용된다 —
+커스텀 마커 이름·단계 체계로 kiro 대화를 분석할 수 있다는 뜻이다(`[pricing]`은
+범위 밖 — 아래 "과금모드 자동 인지" 참고). 단계 구조 표는 MD 리포트에도 렌더되며,
+비용(cost_usd)·출력토큰 열은 bedrock_token 모드에서만 붙는다.
 
 **과금모드 자동 인지 (핵심).** Kiro는 두 방식으로 과금될 수 있고, `kiro-stats`는 이를
 대화의 `model_info`에서 자동 판정한다:
@@ -166,6 +180,9 @@ legacy-exp 실험이 아닌 데이터셋이라면 도메인 설정 섹션(`[pric
 - `unknown` — 판정 불가. 비용 계산을 생략하고 사유를 남긴다.
 - `mixed` — 한 원장에 plan·bedrock 대화가 섞이면 CLI가 이 상태를 부여해 USD/토큰 렌더를
   끄고 `mixed_billing_modes` 경고를 남긴다(신뢰할 수 없는 비용 억제).
+- `[pricing]`(프로파일 도메인 섹션)은 kiro-stats에는 적용되지 않는다 — bedrock USD는
+  과금모드 자동 판정 하의 도메인 기본 단가로 계산되는 별도 체계다(`docs/profile-schema.md`
+  참고).
 
 `--endpoints`를 생략하면 EP 교차보정이 비활성화되며, 그 사실을 `ep_cross_correction_disabled`
 limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profile`의 `[stage_schema]`가
@@ -173,7 +190,7 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
 "마커가 없다"는 거짓 사유 대신 `schema_stage_mismatch` limit으로 "마커는 있지만 선언된
 스키마 밖"이라는 사실을 명시한다. 손상된 `--db`/`--endpoints`나 존재하지
 않는 입력 경로, 전체 conversation_id 불일치는 raw 트레이스백 대신 종료코드 2 + 진단으로
-끝낸다. 계약·과금모드 상세는 `docs/superpowers/specs/2026-07-21-kiro-analyzer-design.md` 참고.
+끝낸다.
 
 ## Kiro 실험 실행 (kiro-run)
 
@@ -187,13 +204,13 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
 ```bash
 # 크레딧 0 dry-run (가짜 invoker — 파이프라인 점검용, 실제 kiro-cli 미호출)
 .venv/bin/kiro-run --experiment experiment.toml --db "$KIRO_DB" \
-  --sut /path/to/java-sut --endpoints results/endpoints.json --n n8 \
-  --out results/kiro_run_ledger.jsonl --dry-run
+  --sut /path/to/java-sut --endpoints /path/to/endpoints.json --n n8 \
+  --out /path/to/kiro_run_ledger.jsonl --dry-run
 
 # 실제 실행 (실 크레딧 소비 — 비용 확인 게이트)
 .venv/bin/kiro-run --experiment experiment.toml --db "$KIRO_DB" \
-  --sut /path/to/java-sut --endpoints results/endpoints.json --yes
-# → 그 다음: kiro-stats --db "$KIRO_DB" --ledger results/kiro_run_ledger.jsonl ... 로 분석
+  --sut /path/to/java-sut --endpoints /path/to/endpoints.json --yes
+# → 그 다음: kiro-stats --db "$KIRO_DB" --ledger /path/to/kiro_run_ledger.jsonl ... 로 분석
 ```
 
 **핵심 안전·정직 장치:**
@@ -218,8 +235,8 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
   ```
 
   (profile TOML의 `[markers]`(`kiro-stats --profile`용, `regex`/`name`/`ep_ref` 키 —
-  아래 "프로파일" 절 참고)와는 **별개의 스키마**다 — 키를 서로 옮겨 쓰면 모르는 키로
-  거부된다.)
+  아래 "새 데이터셋 쓰기" 절과 `docs/profile-schema.md` 참고)와는 **별개의 스키마**다 —
+  키를 서로 옮겨 쓰면 모르는 키로 거부된다.)
 
 전제: 대상 SUT(Java/Spring) 클론을 `--sut`로 준다.
 
@@ -256,16 +273,17 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
 .venv/bin/python -m pytest tests -v
 ```
 
-골든 테스트(`tests/golden/`)는 커밋된 리포트를 정답지로 삼아 회귀를 잡는다. 자세한
-안전그물 설명은 `CLAUDE.md` 참고.
+골든 테스트(`tests/golden/`)는 `examples/demo` 산출을 정답지로 삼아 회귀를 잡는다.
+자세한 안전그물 설명은 `CLAUDE.md` 참고.
 
 `TOKENSTATS_E2E_LLM=1`을 주면 실제 LLM CLI를 호출하는 서술기 E2E도 함께 돈다(기본은
 건너뜀 — 로컬에 인증된 CLI가 필요하기 때문).
 
 ## 더 읽기
 
+- `examples/demo/README.md` — 동봉 합성 데이터셋이 무엇으로 만들어졌는지
+- `docs/guide.md` — CLI 사용자 가이드(준비물부터 리포트 읽는 법까지)
 - `docs/stats-json-contract.md` — `--json` 산출물의 스키마
-- `docs/profile-schema.md` — 프로파일 TOML 필드
+- `docs/profile-schema.md` — 프로파일 TOML 필드(도메인 설정 섹션 포함)
 - `docs/kn-estimator-contract.md` — 뷰 C가 기대하는 `build_slices` 인터페이스
-- `docs/reports/2026-07-16-session1-token-stats-해설.md` — 세션1 데이터에 대한 사람의
-  인과 해석(도구가 내는 수치와는 별개 문서)
+- `docs/ledger-contract.md` — `run_ledger.jsonl` 입력 계약

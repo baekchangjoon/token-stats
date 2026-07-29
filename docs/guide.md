@@ -55,9 +55,9 @@ tokenstats-ledger --run runs/내맘대로이름 --out run_ledger.jsonl --arm mya
 
 > `stage-stats`만 쓸 거라면 이 단계는 건너뛰어도 된다 — 원장이 필요 없다.
 
-> **계약 범위**: 재생성 parity 의 정본은 트랜스크립트형 run(세션1 스타일)이다.
-> 하네스가 세그먼트 단위로 직접 쓴 원장(rv3 스타일 — transcript.jsonl 과
-> `{run_id}_*.json` 스테이지 파일이 공존)은 재생성 계약 밖이다: 도구는
+> **계약 범위**: 재생성 parity 의 정본은 트랜스크립트형 run(`transcript.jsonl` 하나로
+> 구성된 run)이다. 하네스가 세그먼트 단위로 직접 쓴 원장(`transcript.jsonl`과
+> `{run_id}_*.json` 스테이지 파일이 공존하는 run)은 재생성 계약 밖이다: 도구는
 > 트랜스크립트를 우선해 main/total 구조로 낸다(실행 시 stderr 로 알려준다).
 > 또한 이 도구의 원장 쓰기는 read-modify-write 라 **동시 실행에 안전하지
 > 않다** — 같은 원장 파일에 병렬로 쓰지 말 것.
@@ -71,6 +71,10 @@ stage-stats --runs runs/ --reps 1 2 3 --out stage-report.md
 
 이게 끝이다. `--sut`(분석 대상 소스)나 `--endpoints`는 **없어도 된다** — 그 입력이
 필요한 뷰(엔드포인트별 코드크기 대비 뷰)만 사유와 함께 생략되고 나머지는 전부 나온다.
+
+> 자신의 run이 아직 없어도 흐름을 먼저 보고 싶다면, 저장소에 동봉된
+> `examples/demo/`(합성 run 3개 + `demo` 프로파일)로 위와 같은 명령을 그대로
+> 돌려볼 수 있다 — README "첫 실행" 절이 복붙 명령을 그대로 싣고 있다.
 
 프로파일 없이 돌리면 리포트 상단에 "자동탐지 모드 — 보류한 판정 목록"이 명시된다.
 데이터에 실재하는 arm만으로 표를 구성했다는 뜻이다.
@@ -106,9 +110,9 @@ model = "opus"
 token-stats --ledger run_ledger.jsonl --runs runs/ --profile my-experiment.toml --out report.md
 ```
 
-**legacy-exp 실험이 아니라면** 도메인 섹션까지 같은 파일에서 덮어쓴다 — 마커 문자열,
-산출물 분류표, 모델 단가, 단계 체계. 전부 옵셔널이고, 필드 정의는
-`docs/profile-schema.md`("도메인 설정 섹션")가 정본이다. 요지만:
+**동봉 `demo` 프로파일과 마커·단계가 다르다면** 도메인 섹션까지 같은 파일에서
+덮어쓴다 — 마커 문자열, 산출물 분류표, 모델 단가, 단계 체계. 전부 옵셔널이고,
+필드 정의는 `docs/profile-schema.md`("도메인 설정 섹션")가 정본이다. 요지만:
 
 ```toml
 [markers]                      # 단계 시작 마커 (실험 프롬프트가 이걸 echo하게 해둔다)
@@ -170,3 +174,21 @@ opus = [5, 25]                 # [input $/M, output $/M]
 에이전트에서는 그 파일을 컨텍스트로 로드해(파일 첨부/컨텍스트 추가 등 그
 제품의 방식) 같은 절차를 따르면 된다 — 구체적 로드 명령은 각 제품 문서를
 따른다.
+
+## 9. kiro 마커 전달 흐름 (kiro-run → kiro-stats)
+
+Claude Code 쪽은 사람이 직접 세션에서 마커를 echo하지만, Kiro 쪽은 `kiro-run`이
+프롬프트를 합성하므로 마커 선언이 실행 전 한 곳(`experiment.toml`)에 모인다.
+전달 경로는 3단계다:
+
+1. **선언** — `experiment.toml`의 `[markers]`(`name`/`stages`)에 마커 리터럴과
+   단계 목록을 선언한다(미선언이면 단계 지시 자체가 프롬프트에서 빠진다).
+2. **주입·회수** — `kiro-run`이 그 선언을 프롬프트에 단계 echo 지시로 주입해
+   `kiro-cli`를 헤드리스로 구동하고, 실제 대화(SQLite `conversations_v2`)에는
+   모델이 echo한 마커 리터럴이 그대로 남는다.
+3. **재해석** — `kiro-stats --profile`이 profile TOML의 `[markers]`(`regex`/`name`)로
+   그 리터럴을 다시 파싱하고, `[stage_schema]`로 표 순서·역할 라벨을 매긴다.
+
+experiment.toml의 `[markers]`와 profile TOML의 `[markers]`는 **키 집합이 다른
+별개 스키마**다(`stages` 목록 vs `regex` 정규식) — README "Kiro 실험 실행" 절과
+`docs/profile-schema.md`가 각각의 정본이다.

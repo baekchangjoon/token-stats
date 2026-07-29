@@ -5,27 +5,27 @@
 객체로 만든다. 새 데이터셋을 추가할 때 **코드를 고치지 않고** TOML 파일 하나만
 추가하면 되는 이유가 이 계약이다.
 
-내장 프로파일은 `tokenstats/profiles/*.toml`에 있다(`rv3`, `session1`). `--profile`에
+내장 프로파일은 `tokenstats/profiles/*.toml`에 있다(동봉 예제 `demo`). `--profile`에
 내장 이름을 주면 그 파일을, 그렇지 않으면 임의 경로를 TOML 파일로 읽는다.
 
 ## 왜 프로파일이 자동탐지를 대체하는가
 
-프로파일이 선언하는 것은 **데이터에서 유도할 수 없는 사실**이다. 예를 들어 rv3
-프로파일의 `flat_sonnet`, `flat_template_sonnet`, `prebundled_sonnet`,
-`graph_rag_sonnet`, `ctx_clear_sonnet` 다섯 셀은 실험 데이터에 실제로 존재하지
-않는다 — 측정하려고 설계했지만 실행하지 않았다. 이 "측정하려 했으나 미측정"이라는
-사실 자체가 실험 설계자만 아는 정보이고, 데이터의 부재로부터는 유도되지 않는다.
-자동탐지(`--profile` 생략)는 실재하는 arm만 셀로 보므로 이 다섯 개는 아예 나타나지
-않고, 결과적으로 "왜 sonnet 열이 없지?"에 답하지 못한다. `--profile`이 있으면 이
-셀들이 빈 열 + `WARNING`으로 렌더된다.
+프로파일이 선언하는 것은 **데이터에서 유도할 수 없는 사실**이다. 예를 들어 어느
+실험 프로파일이 `baseline_opus`, `variant_a_sonnet`, `variant_b_sonnet` 세 셀을
+측정 대상으로 선언했는데 그중 `variant_b_sonnet`은 실험 데이터에 실제로 존재하지
+않는다고 하자 — 측정하려고 설계했지만 실행하지 않은 것이다. 이 "측정하려 했으나
+미측정"이라는 사실 자체가 실험 설계자만 아는 정보이고, 데이터의 부재로부터는
+유도되지 않는다. 자동탐지(`--profile` 생략)는 실재하는 arm만 셀로 보므로
+`variant_b_sonnet`은 아예 나타나지 않고, 결과적으로 "왜 그 열이 없지?"에 답하지
+못한다. `--profile`이 있으면 이 셀이 빈 열 + `WARNING`으로 렌더된다.
 
 ## 최상위 필드
 
 ```toml
 schema_version = 1
-name = "rv3"
-default_reps = [41, 42, 43]
-n = 8
+name = "demo"
+default_reps = [1, 2]
+n = 3
 run_id_template = "{arm}-n{n}-r{rep}"
 ```
 
@@ -65,8 +65,8 @@ pack_based = true
 | `direct` | 표준 판정(마커만 있고 증거가 없으면 "생략 의심") |
 | `subagent` | 스테이지가 원장에서 별도 유닛(트랜스크립트 파일)으로 분리됨 — 원장 실측 그대로 집계 (`token-stats` 뷰 A가 `cell.topology == "subagent"`로 이 셀을 골라 원장을 집계한다) |
 | `script_driven` | 오케스트레이터 없이 스테이지별로 독립 호출됨 |
-| `template` | `flat_template` 계열 — 아래 두 술어 절 참고 |
-| `pack_based` | `prebundled`/`graph_rag`/`ctx_clear` 계열 — 아래 두 술어 절 참고 |
+| `template` | 템플릿 기반 계열(spec을 실제로 생성하지만 마커는 정상적으로 남기는 arm) — 아래 두 술어 절 참고 |
+| `pack_based` | 사전 번들링 계열(하네스가 분석 단계를 대신 수행해 애초에 마커를 안 남기는 arm) — 아래 두 술어 절 참고 |
 
 `template`과 `pack_based`는 표시·구분 용도이며, 실제 판정 로직은 `template_like`/
 `pack_based`(불리언 필드, 아래)가 켠다 — 이름이 겹치는 것에 주의한다.
@@ -82,59 +82,58 @@ pack_based = true
 | `template_like` (넓음) | spec JSON 안의 `VTC_`(변조 케이스) 항목을 step2b 증거 카운트에 가산한다 |
 | `pack_based` (좁음) | "마커가 없어도 증거가 있으면 정상"으로 판정한다(프리번들 arm은 애초에 프롬프트 단계 마커를 안 남기고 산출물만 내므로) |
 
-두 술어가 **갈리는 지점**이 `flat_template` 계열이다:
+두 술어가 **갈리는 지점**이 템플릿 기반(`template`) 계열이다:
 
-| arm | `template_like` | `pack_based` |
+| arm 예시 | `template_like` | `pack_based` |
 |---|---|---|
-| `flat`, `flat_sonnet` | `false` | `false` |
-| `flat_template`, `flat_template_sonnet` | **`true`** | **`false`** ← 갈리는 지점 |
-| `prebundled*`, `graph_rag*`, `ctx_clear*` | `true` | `true` |
+| 일반 direct 계열 | `false` | `false` |
+| 템플릿 기반(`template`) 계열 | **`true`** | **`false`** ← 갈리는 지점 |
+| 사전 번들링(`pack_based`) 계열 | `true` | `true` |
 
-`flat_template`은 VTC-in-spec 카운팅은 받아야 하지만(spec을 실제로 생성하므로),
+템플릿 기반 계열은 VTC-in-spec 카운팅은 받아야 하지만(spec을 실제로 생성하므로),
 "마커 없음=정상"은 적용받으면 안 된다(오케스트레이터가 마커를 정상적으로 남기는
 arm이므로 마커가 없으면 진짜로 생략 의심이 맞다).
 
 **이 두 필드를 하나로 합치면(예: `topology == "template"`이면 두 동작을 모두 켜는
-식으로 파생시키면) 골든 테스트가 깨진다.** 구체적으로: 커밋된 골든
-`tests/golden/stage-stats.rv3.md`의 `prebundled/opus` 대사(reconciliation) 표는
-`step2b` 증거값 = **144**를 담고 있는데, 이 값은 VTC-in-spec 보너스를 포함한
-값이다. `flat_template`이 `pack_based=false`인 이유를 모르고 두 술어를 하나로
-뭉치면(예: "template 계열이면 다 pack_based") `flat_template`에도 "마커 없음=정상"
-판정이 잘못 켜지고, 반대로 술어를 좁은 쪽(`pack_based`) 하나로만 관리하면
-`prebundled`가 VTC-in-spec 보너스를 받지 못해 144가 무너진다. 두 필드를 프로파일에
+식으로 파생시키면) 골든 테스트가 깨진다** — 사전 번들링 셀의 대사(reconciliation)
+증거값이 VTC-in-spec 보너스 포함 여부에 따라 조용히 달라지기 때문이다. 템플릿
+기반 계열이 `pack_based=false`인 이유를 모르고 두 술어를 하나로 뭉치면(예:
+"template 계열이면 다 pack_based") 그 계열에도 "마커 없음=정상" 판정이 잘못
+켜지고, 반대로 술어를 좁은 쪽(`pack_based`) 하나로만 관리하면 사전 번들링 셀이
+VTC-in-spec 보너스를 받지 못해 골든 수치가 무너진다. 두 필드를 프로파일에
 독립적으로 유지하는 것 자체가 이 회귀를 막는 장치다.
 
 ## `[view_groups]` — 뷰별 명시적 run 선택
 
 `cells`가 "무엇을 측정했는가"의 매트릭스라면, `view_groups`는 "`token-stats`의
 각 뷰가 어떤 run들을 어떻게 묶어 보여줄지"의 선언이다. `cells`만으로는 뷰 A의
-flat 계열(단일 세션이라 마커 휴리스틱 귀속이 필요) 같은 것을 구성할 수 없다.
+단일 세션 계열(마커 휴리스틱 귀속이 필요한 arm) 같은 것을 구성할 수 없다.
 
 ```toml
 [view_groups]
 [[view_groups.A]]
-label = "flat × opus"
-run_ids = ["flat-n8-r41"]
-model = "opus"
+label = "solo"
+run_ids = ["solo-n3-r1", "solo-n3-r2"]
+model = "sonnet"
 attribution = "heuristic"
-markers = "flat"
+markers = "demo"
 ```
 
 | 뷰 | 형태 | 필드 |
 |---|---|---|
-| `view_groups.A` | 배열(`[[view_groups.A]]`) | `label`, `run_ids`(이 그룹에 포함할 run_id 목록), `model`, `attribution`(`"measured"` \| `"heuristic"`), `markers`(`"flat"` \| `"template"` — 어느 마커표를 쓸지) |
+| `view_groups.A` | 배열(`[[view_groups.A]]`) | `label`, `run_ids`(이 그룹에 포함할 run_id 목록), `model`, `attribution`(`"measured"` \| `"heuristic"`), `markers`(`[marker_sets.<이름>]`에 선언한 이름 — 어느 마커셋을 쓸지) |
 | `view_groups.B` | 배열 | `label`, `run_ids`, `model` — 산출물 유형별 뷰의 run 묶음 |
 | `view_groups.C` | 단일 테이블 | `run_ids` — 엔드포인트 귀속이 가능한(per_endpoint 토폴로지) run 목록 |
 | `view_groups.D` | 단일 테이블 | `stub_manifest_runs` — 스텁 엔드포인트 존재 여부를 판정할 때 참조할 산출물 manifest가 있는 run |
 
-`view_groups.A`의 `markers` 필드가 고르는 마커표(`FLAT_MARKERS` vs `TPL_MARKERS`,
-`tokenstats/views/a_stage.py`)는 단일 세션 트랜스크립트에서 어느 도구 호출을 어느
-스테이지 경계로 볼지를 결정한다. `attribution`은 `stats.json`(`docs/stats-json-contract.md`
+`view_groups.A`의 `markers` 필드는 프로파일이 `[marker_sets.<이름>]`으로 직접
+선언한 마커셋 이름을 참조한다(`profile.marker_sets`, `tokenstats/views/a_stage.py`) —
+그 이름이 정의돼 있지 않으면 이 그룹은 사유("마커셋 '...' 이 정의되지 않았습니다")와
+함께 생략된다. `attribution`은 `stats.json`(`docs/stats-json-contract.md`
 참고)에도 그대로 실려, 서술기가 "실측"과 "추정"을 뒤섞어 서술하지 않게 한다.
 
 **`view_groups`가 없으면**: 그 뷰는 조용히 생략되지 않고, 리포트 본문과 표준에러
-양쪽에 생략 사유가 남는다(§5 "조용한 생략 금지",
-`docs/superpowers/specs/2026-07-16-tokenstats-standalone-design.md` 참고).
+양쪽에 생략 사유가 남는다(§5 "조용한 생략 금지").
 
 ## 새 데이터셋 추가 절차
 
@@ -160,28 +159,32 @@ token-stats: `ledger`/`runs`/`endpoints`/`sut`/`out`/`json`, stage-stats:
 
 ```toml
 [paths]
-ledger = "results/prior-e44fa24/run_ledger.jsonl"
-runs   = "results/prior-e44fa24/runs"
+ledger = "examples/demo/run_ledger.jsonl"
+runs   = "examples/demo/runs"
 out    = "out/token-stats.md"
 ```
 
 로컬 경로가 담기므로 이 섹션이 있는 프로파일은 `*.local.toml` 이름으로 두고
 커밋하지 않는 것을 권장한다. `name`은 이제 옵셔널이다 — 없으면 파일명
-stem 을 쓴다. 내장 프로파일(rv3/session1)에는 `[paths]`를 넣지 않는다.
+stem 을 쓴다. 동봉 예제(`demo`) 프로파일에는 `[paths]`를 넣지 않는다 — 경로는
+항상 CLI 인자로 넘긴다(README "첫 실행" 참고).
 
 `out`/`json`은 세 CLI가 공유하는 키다 — 한 프로파일로 여러 CLI를 돌리면
 뒤에 실행한 CLI의 리포트가 앞 산출물을 덮어쓴다. CLI별로 프로파일을
 나누거나 실행 시 `--out`/`--json`으로 덮어써라.
 
-## 도메인 설정 섹션 (범용화 ①·②, 2026-07-17)
+## 도메인 설정 섹션 (완전 범용화)
 
 여기까지의 필드가 "이 **데이터셋**에서 무엇을 측정했는가"라면, 아래 다섯 섹션은
 "이 데이터셋이 어떤 **실험 도메인**의 산물인가"를 선언한다 — 가격표, 산출물 분류,
-마커 프로토콜, 단계 체계, 뷰 A 구간 귀속 규칙. **전부 옵셔널이며, 생략하면 기본값
-= legacy-repo/legacy-exp 실험의 현행 상수다**(행위 보존 게이트 — 기존 프로파일의
-**표 수치·판정은 동일**하다. 단 REQ-034가 의도적으로 바꾼 것은 예외: 미선언
-뷰 B/스텁 판정의 생략 표기, stage-stats 머리말의 프로파일 유도 문구).
-기본값의 정본은 `tokenstats/core/domain.py`.
+마커 프로토콜, 단계 체계, 뷰 A 구간 귀속 규칙. **전부 옵셔널이지만 기본값의 성격이
+둘로 갈린다**: 가격표(`[pricing]`)와 분류표(`[classify]`)는 생략하면 어느 도메인에나
+통하는 **범용 기본값**(Anthropic opus/sonnet/haiku 단가, Java/Python/TS/Go 흔한
+테스트 파일 관례 등)이 쓰인다. 반면 마커 이름·단계 체계·marker_sets(`[markers]`/
+`[stage_schema]`/`[marker_sets]`)는 생략하면 **빈 기본값**이다 — 특정 실험의 마커
+문자열·단계 이름을 다른 데이터셋에 강요하지 않는다는 뜻이며, 그 값에 의존하는 뷰는
+"미선언" 사유와 함께 정직하게 생략된다(§5 "조용한 생략 금지"). 기본값의 정본은
+`tokenstats/core/domain.py`.
 
 섹션 선언이 계약을 어기면(모델 없는 fallback, 그룹 부족한 마커 정규식, 중복 단계
 id 등) 두 CLI 모두 **exit 2 + 사유**로 정직하게 실패한다.
@@ -222,6 +225,20 @@ name = "MYPROJ_PHASE"                    # 리포트 머리말 표기용
 있지만 키 집합이 완전히 다르다(`name`/`stages`만 — README "Kiro 실험 실행" 절 참고).
 서로 다른 스키마이므로 한쪽 키를 다른 쪽에 옮겨 쓰면 모르는 키로 거부된다.
 
+`[markers]`는 `regex`/`name` 외에 세 번째 키 `ep_ref`를 받는다 — 서브에이전트 meta
+description에서 엔드포인트(EP) 인덱스를 뽑는 정규식이다. 기본값은 `E(\d+)\b`(1개
+캡처 그룹 필수 — 그룹이 0개거나 2개 이상이면 exit 2):
+
+```toml
+[markers]
+ep_ref = 'EP-(\d+)'   # 예: "EP-10" 같은 자체 표기를 쓰는 경우
+```
+
+기본 패턴은 `E10` 같은 두 자리 이상 인덱스도 온전히 캡처한다(과거 `E(\d)` 한 자리
+캡처는 `E10`을 `E1`로 오귀속했다 — 지금은 고쳐져 있다). `[markers]`는 모르는 키를
+거부하므로(`ep_re` 같은 오타가 조용히 기본값으로 폴백하지 않는다) `name`/`regex`/
+`ep_ref` 세 키만 허용된다.
+
 ### `[classify]` — 산출물 분류표 (①)
 
 두 도구의 분류표는 catch-all이 달라 **의도적으로 분리**돼 있다(`core/classify.py`).
@@ -257,10 +274,6 @@ view_role = "설계"                # token-stats 뷰 A 역할 라벨. 생략 �
 evidence_globs = ["artifacts/design/*"]  # snapshot/ 기준 산출물 증거 (합집합 카운트)
 skills = ["run-design"]           # 이 단계로 집계할 스킬 실행 명령 부분 문자열
 ```
-
-주의: step2b의 VTC-in-spec 보강(생성 테스트의 `void VTC_` 카운트)은 산출물 **내용**을
-읽는 legacy-exp 전용 로직이라 선언화 대상이 아니다 — 기본 체계에 `step2b`가 있을 때만
-동작한다 (`stage/reconcile.py` 참고).
 
 ### `[marker_sets]` — 뷰 A 단일 세션 구간 귀속 규칙 (②)
 

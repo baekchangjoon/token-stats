@@ -19,7 +19,7 @@ value JSON 구조 (실제 DB + 오픈소스 aws/amazon-q-developer-cli로 검증
 그러면 stage/parse.parse_sequence 등 하류가 형태만 보고 그대로 동작한다.
 
 도구 이름 매핑 (Kiro → Claude 캐논, 하류 재사용 목적):
-  execute_bash → "Bash"  (input.command)   ← LEGACY 마커 echo 경로
+  execute_bash → "Bash"  (input.command)   ← 단계 마커(STAGE_BEGIN) echo 경로
   fs_write     → "Write" (input.file_path, input.content)  ← 산출물 경로 귀속
   use_subagent → "Task"  (서브에이전트 암)
   그 외(fs_read/grep/glob/web_*/use_aws/code) → 이름 보존
@@ -195,7 +195,7 @@ def _map_tool_args(canon_name: str, args: dict) -> dict:
 def _text_from_tool_results(tool_use_results: list) -> str:
     """ToolUseResults[].content 의 Text/Json 블록을 하나의 문자열로.
 
-    LEGACY 마커 echo가 execute_bash 결과 stdout(Text)에 실린다 → 마커 회수 경로.
+    단계 마커(STAGE_BEGIN) echo가 execute_bash 결과 stdout(Text)에 실린다 → 마커 회수 경로.
     """
     parts: list[str] = []
     for r in tool_use_results or []:

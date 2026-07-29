@@ -103,8 +103,8 @@ DEFAULT_TOKEN_CLASSIFY = Classifier([
     ("TestCode", re.compile(
         r"(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java"
         r"|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
-    ("Spec(template)", re.compile(r"\.legacy-exp/specs/.*\.json$")),
-    ("분석 산출물(.legacy-exp)", re.compile(r"\.legacy-exp/artifacts/")),
+    ("Spec(template)", re.compile(r"\.agent/specs/.*\.json$")),
+    ("분석 산출물(.agent)", re.compile(r"\.agent/artifacts/")),
     ("환경(docker 등)", re.compile(r"(docker|Dockerfile|\.yml$|\.properties$)")),
     ("계측(diagnostics)", re.compile(r"diagnostics/")),
 ], fallback="기타")
@@ -115,8 +115,8 @@ DEFAULT_STAGE_CLASSIFY = Classifier([
     ("TestCode", re.compile(
         r"(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java"
         r"|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
-    ("Spec(template)", re.compile(r"\.legacy-exp/specs/.*\.json$")),
-    ("분석 산출물(.legacy-exp)", re.compile(r"\.legacy-exp/artifacts/")),
+    ("Spec(template)", re.compile(r"\.agent/specs/.*\.json$")),
+    ("분석 산출물(.agent)", re.compile(r"\.agent/artifacts/")),
     ("환경/기타 파일", re.compile(r".")),
 ], fallback="환경/기타 파일")
 

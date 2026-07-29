@@ -45,6 +45,13 @@ README "설치" 절대로: `uv venv .venv --python 3.12 && uv pip install --pyth
     .venv/bin/kiro-stats --db <db> --ledger <ledger> \
       --out <out.md> --json <out.json> [--endpoints <endpoints.json>]
 
+커스텀 마커·단계 체계를 쓰는 실험이면 `--profile <toml>`을 추가한다 — `[markers]`
+(기본 마커 이름은 `STAGE_BEGIN`)/`[stage_schema]`/`[classify]`가 그대로 적용된다
+(`[pricing]`은 범위 밖 — 과금모드 자동 판정과 별도 체계, `docs/profile-schema.md`
+참고). 프로파일 선언 형태의 참고 예제는 Claude Code 세션용이지만
+`tokenstats/profiles/demo.toml`(동봉 `examples/demo/`가 쓰는 프로파일)의
+`[markers]`/`[stage_schema]` 절이 그대로 옮겨 쓸 수 있는 형태다.
+
 반복 분석이면 `[paths]` 프로파일 TOML(README/docs/profile-schema.md 참고)에
 경로를 넣고 `--profile`만으로 실행할 수 있다. exit 2가 나오면 stderr 진단을
 그대로 보여주고 경로를 고친다.

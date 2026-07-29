@@ -21,7 +21,9 @@ description: >
 
 이 저장소 루트에서 `.venv/bin/token-stats --help`가 되는지 확인. 안 되면:
 `python3.12 -m venv .venv && .venv/bin/pip install -e .` (실패 시 python3.12 부재가
-원인일 가능성이 높다 — README 전제조건 참고).
+원인일 가능성이 높다 — README 전제조건 참고). 레이아웃·프로파일 형태가 감이 안
+잡히면 `examples/demo/`(동봉 합성 데이터셋 + `demo` 프로파일)를 참고 예제로
+보여줘도 된다 — README "첫 실행" 절이 그대로 복붙 가능한 명령을 싣고 있다.
 
 ## 1. 대상 확인 (질문 1)
 
@@ -40,8 +42,9 @@ arm 이름이 된다).
 ## 2. 구조 프로브 (묻지 않고 판별)
 
 대상 트랜스크립트/디렉터리마다 검사한다:
-- **마커**: `grep -c 'LEGACY_STAGE_BEGIN' <transcript>` (커스텀 실험이면 사용자가 쓴
-  마커 문자열로). run당 3개 미만이면 그 run은 단계 귀속 불가.
+- **마커**: `grep -c 'STAGE_BEGIN' <transcript>` (기본 마커 이름. 커스텀 실험이면
+  사용자가 쓴 마커 문자열로 — 동봉 예제 `examples/demo/`도 이 기본 마커를 쓴다).
+  run당 3개 미만이면 그 run은 단계 귀속 불가.
 - **서브에이전트**: `transcript/subagents/agent-*.jsonl` 존재 여부 (세션 원본이라면
   `<세션id>/subagents/`).
 - **산출물 스냅샷**: run 디렉터리에 `snapshot/` 존재 여부 (stage-stats 대사용).

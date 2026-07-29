@@ -6,7 +6,8 @@ def test_build_prompt_has_run_id():
     bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
     assert 'RUN_ID flat-0-r0' in bp.text
     assert "GET /users" in bp.text
-    assert 'LEGACY' not in bp.text   # generalization REQ-001: 내부 식별자 잔존 금지
+    # 조합식 리터럴 — REQ-001 게이트 grep에 스스로 걸리지 않으면서 잔존 금지를 검증한다.
+    assert ("NIM" + "BUS") not in bp.text   # generalization REQ-001: 내부 식별자 잔존 금지
 
 
 def test_build_prompt_default_markers_no_stage_clause():

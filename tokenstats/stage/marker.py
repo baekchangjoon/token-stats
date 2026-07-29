@@ -1,4 +1,4 @@
-"""단계 마커 인식 — 기본값은 LEGACY_STAGE_BEGIN 프로토콜.
+"""단계 마커 인식 — 기본값은 STAGE_BEGIN 프로토콜.
 
 마커는 두 경로로 회수된다 (flat-n8-r4 포렌식으로 확정):
   1) Bash tool_use의 command 텍스트 (단독 echo)

@@ -6,11 +6,10 @@
 `tokenstats/narrate/verify.py`)가 "산문에 인용된 수치가 실재하는가"를 판단하는 기준도
 이 파일의 리프 수치 전부다.
 
-이 문서는 두 도구를 각각 한 번씩 실제로 실행해 나온 JSON을 보고 작성했다(2026-07-16,
-`stage-stats --profile rv3`, `token-stats --profile session1`). design spec
-(`docs/superpowers/specs/2026-07-16-tokenstats-standalone-design.md` §4.2)의 초안
-스키마와 다른 부분은 아래에 "spec과의 차이"로 명시한다 — **코드가 실제로 내는 필드가
-정본**이다.
+이 문서는 두 도구를 각각 한 번씩 실제로 실행해 나온 JSON을 보고 작성했다(동봉
+합성 데이터셋 기준, `stage-stats --profile demo`, `token-stats --profile demo`).
+설계 초안 스키마와 다른 부분은 아래에 "spec과의 차이"로 명시한다 — **코드가
+실제로 내는 필드가 정본**이다.
 
 ## 공통 봉투(envelope)
 
@@ -74,7 +73,7 @@
         "total_usd": 15.4550665
       }
       // 프로파일에 선언됐지만 이 --reps 대역에 데이터가 없는 셀은
-      // "rendered": false 로 나타난다 (예: sonnet 계열, rv3 프로파일)
+      // "rendered": false 로 나타난다 (예: 측정 의도만 있고 미실행인 셀)
     ]
   },
   "reconciliation": {
@@ -153,7 +152,7 @@ skip 모양. md에서는 불릿으로만 렌더된다(표로 내면 골든의 �
         "label": "batched (스테이지당 1스폰)", "arm": "batched",
         "topology": "subagent", "attribution": "measured",
         "stages": [
-          { "stage": "legacy-exp-step3", "role": "분석+SQL+스콥",
+          { "stage": "step3", "role": "분석+SQL+스콥",
             "cost_usd": 9.0222505, "share": 0.5055912,
             "output_tokens": 21187.5, "cache_read_tokens": 23087302.5,
             "cache_write_tokens": 296262.5 }
@@ -164,7 +163,7 @@ skip 모양. md에서는 불릿으로만 렌더된다(표로 내면 골든의 �
         "label": "flat × opus", "arm": null,
         "topology": "flat", "attribution": "heuristic",
         "stages": [
-          { "stage": "legacy-exp-prestep", "role": "테스트 환경 구성(1회)",
+          { "stage": "prestep", "role": "테스트 환경 구성(1회)",
             "cost_usd": 1.567255, "share": 0.1299364, "output_tokens": 9174 }
           // heuristic 그룹의 stage 항목엔 cache_read_tokens/cache_write_tokens가
           // 없다 — 단일 세션 트랜스크립트를 도구 호출 마커로 사후 구간 귀속한
@@ -176,7 +175,7 @@ skip 모양. md에서는 불릿으로만 렌더된다(표로 내면 골든의 �
         "label": "script_driven (스크립트 원본 실행)", "arm": "script_driven",
         "topology": "script_driven", "attribution": "measured",
         "stages": [
-          { "stage": "legacy-exp-prestep",
+          { "stage": "prestep",
             "cost_usd": 1.1992932, "output_tokens": 17440,
             "cache_read_tokens": 1837534 }
           // script_driven 토폴로지의 stage 항목엔 role과 share가 없다.
