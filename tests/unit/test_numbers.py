@@ -1,11 +1,13 @@
-"""REQ-016 지원 — extract_table_numbers는 표 행·α 줄만 본다, 산문은 제외한다."""
-from pathlib import Path
+"""REQ-016 지원 — extract_table_numbers는 표 행·α 줄만 본다, 산문은 제외한다.
 
+인벤토리 #10 승계(generalization REQ-024) — rv3/session1 골든(Task 2에서 삭제)의
+특정 라인 번호를 읽어오던 회귀 재현 테스트들은, 그 골든 파일이 담고 있던(P3에서
+소스 코드에서 이미 제거된) 정적 산문 예시를 리터럴 문자열로 인라인해 파일 의존을
+없앤다 — 텍스트 자체는 각 테스트의 원 골든 라인과 동일하다(P3 리뷰 커밋에서 확인된
+문구), extract_table_numbers의 판별 로직만 검증하므로 골든 파일이 실제로 그 문구를
+담고 있는지는 이 유틸의 계약과 무관하다.
+"""
 from tokenstats.core.numbers import extract_table_numbers
-
-_GOLDEN = (Path(__file__).parents[1] / "golden" / "token-stats.session1.md").read_text(
-    encoding="utf-8"
-).splitlines()
 
 
 def test_extracts_from_table_rows_only():
@@ -54,19 +56,17 @@ def test_comma_grouped_integer_multi_group():
 
 
 def test_prose_explaining_alpha_meaning_is_excluded():
-    """Finding 1 회귀 재현 — golden token-stats.session1.md 167행을 그대로 읽어와
-    검증한다. α=1/α=0가 같은 줄에 있지만 r=이 없는 '설명' 산문이라 실측 줄이 아니다."""
-    line = _GOLDEN[166]  # "  α=1이면 '코드 2배 → 비용 2배', α=0이면 '코드 크기 무관'"
-    assert "α=1이면" in line  # 골든 파일 라인 번호가 밀리지 않았는지 확인
+    """Finding 1 회귀 재현 — legacy 골든(P3 이전 정적 산문)의 실제 문구를 인라인.
+    α=1/α=0가 같은 줄에 있지만 r=이 없는 '설명' 산문이라 실측 줄이 아니다."""
+    line = "  α=1이면 '코드 2배 → 비용 2배', α=0이면 '코드 크기 무관'"
     assert extract_table_numbers(line) == []
 
 
 def test_prose_about_kn_estimator_default_is_excluded():
-    """Finding 1 회귀 재현 — golden token-stats.session1.md 176행을 그대로 읽어와
-    검증한다. kn-estimator의 정적 기본값 α=0.5/α=0/n=8을 언급하는 산문이며 r=이
-    없어 실측 줄이 아니다."""
-    line = _GOLDEN[175]  # "**kn-estimator 함의**: 기본 α=0.5는 ... 단 n=8 ..."
-    assert "kn-estimator" in line  # 골든 파일 라인 번호가 밀리지 않았는지 확인
+    """Finding 1 회귀 재현 — legacy 골든(P3 이전 정적 산문)의 실제 문구를 인라인.
+    kn-estimator의 정적 기본값 α=0.5/α=0/n=8을 언급하는 산문이며 r=이 없어
+    실측 줄이 아니다."""
+    line = "**kn-estimator 함의**: 기본 α=0.5는 ... 단 n=8 ..."
     assert extract_table_numbers(line) == []
 
 
@@ -76,27 +76,23 @@ def test_prose_with_percent_numbers_yields_nothing():
 
 def test_extracts_gen_total_line():
     """Finding 1 — views/b_artifacts.py의 '생성(write) 합계 ≈ …' 줄은 계산값이 산문에
-    보간된다. golden token-stats.session1.md 112행을 그대로 읽어와 검증한다."""
-    line = _GOLDEN[111]  # "- 생성(write) 합계 ≈ 15K vs 추론/탐색 57K — output의 79%가 …"
-    assert "생성(write) 합계" in line  # 골든 라인 번호가 밀리지 않았는지 확인
+    보간된다(legacy 골든의 실제 emitter 골격 문구를 인라인해 재현)."""
+    line = "- 생성(write) 합계 ≈ 15K vs 추론/탐색 57K — output의 79%가 오케스트레이션·추론에 쓰임"
     assert extract_table_numbers(line) == ["15K", "57K", "79%"]
 
 
 def test_extracts_w_span_line():
     """Finding 1 — views/c_endpoint.py의 'w 배수는 최대 **Nx**…비용 배수는 **Nx**…' 줄도
-    계산값이 산문에 보간된다. golden token-stats.session1.md 162행을 그대로 읽어와 검증한다."""
-    line = _GOLDEN[161]  # "위 표에서 w 배수는 최대 **24x**까지 벌어지지만 비용 배수는 **2.5x** …"
-    assert "w 배수는 최대" in line  # 골든 라인 번호가 밀리지 않았는지 확인
+    계산값이 산문에 보간된다(legacy 골든의 실제 emitter 골격 문구를 인라인해 재현)."""
+    line = "위 표에서 w 배수는 최대 **24x**까지 벌어지지만 비용 배수는 **2.5x** 안에 머문다"
     assert extract_table_numbers(line) == ["24", "2.5"]
 
 
 def test_view_a_synthesis_bullet_still_excluded():
     """Finding 1 회귀 방지 — P3에서 삭제된 '뷰 A 종합 해설' 불릿(계산값이 아니라 세션1
-    데이터를 사람이 해석해 소스에 타이핑했던 정적 산문)은 골든에만 남아있고 산출물에는
-    없다. 새로 넓힌 게이트가 이걸 다시 읽으면 모든 골든 테스트가 깨진다 — golden
-    token-stats.session1.md 89행을 그대로 읽어와 여전히 제외되는지 확인한다."""
-    line = _GOLDEN[88]  # "- **어느 토폴로지든 저작 단계가 지배한다**: batched는 step3+step4가 83%, …"
-    assert "어느 토폴로지든 저작 단계가 지배한다" in line  # 골든 라인 번호가 밀리지 않았는지 확인
+    데이터를 사람이 해석해 소스에 타이핑했던 정적 산문, legacy 골든의 실제 문구를
+    인라인)은 새로 넓힌 게이트에도 여전히 제외돼야 한다."""
+    line = "- **어느 토폴로지든 저작 단계가 지배한다**: batched는 step3+step4가 83%, per_endpoint는 …"
     assert extract_table_numbers(line) == []
 
 
