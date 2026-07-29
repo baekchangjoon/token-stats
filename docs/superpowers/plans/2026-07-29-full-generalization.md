@@ -447,11 +447,11 @@ SDD 관례에 대한 명시적 예외).
 
 **계약 승계 규칙(각 파일 공통):** 원 테스트가 지키던 계약(독스트링의 REQ 참조 포함)을 demo 데이터로 재표현한다. 데이터 값 단언은 demo 실산출 기준으로 갱신하되, **관계 단언(합계=부분합, 생략 사유 존재, exit 코드)** 은 그대로 유지. 삭제되는 단언은 폐기 사유를 커밋 메시지에 열거.
 
-- [ ] Step 1: 골든 3종 생성(demo 명령 실행 산출을 검토 후 커밋 — 수치가 Task 1 스냅샷과 일치하는지 재확인) + test_golden.py 재작성(3 CLI × 골든 비교).
-- [ ] Step 2: test_guards.py 재작성 — 10계약 전부(ZeroDivision·3면 노출·종료코드 4종·자동탐지 2종·mismatch 교집합 2종/REQ-020).
-- [ ] Step 3: 나머지 인벤토리 파일 순차 승계(파일당 커밋 1개, red→green 확인). test_vtc_glob.py 폐기(사유: REQ-010으로 계약 소멸).
-- [ ] Step 4: test_usability.py·test_dogfood_fixes.py의 데이터 경로를 demo로 교체(README 재현 테스트는 Task 11의 README와 함께 갱신되므로 여기서는 데이터 경로만).
-- [ ] Step 5: 전체 스위트 실행 — 남은 red는 Task 10~11 대상뿐임을 확인, 커밋(+REQ-018/020/024 🟢, REQ-023 🟢(인벤토리 전 행 처분 완료)).
+- [x] Step 1: 골든 3종 생성(demo 명령 실행 산출을 검토 후 커밋 — 수치가 Task 1 스냅샷과 일치하는지 재확인, Task 8의 external_call 수정만 반영된 최신 상태임을 확인) + test_golden.py 재작성(3 CLI × 골든 비교).
+- [x] Step 2: test_guards.py 재작성 — 10계약 전부(ZeroDivision·3면 노출(리포트+stderr+stats.json)·종료코드 4종·자동탐지 2종·mismatch 교집합 2종/REQ-020).
+- [x] Step 3: 나머지 인벤토리 파일 순차 승계(파일당 커밋 1개, red→green 확인). test_vtc_glob.py 폐기(사유: REQ-010으로 계약 소멸 — 대상 함수 count_step2b_artifacts가 이미 프로덕션 미사용 죽은 코드).
+- [x] Step 4: test_usability.py·test_dogfood_fixes.py의 데이터 경로를 demo로 교체(README 재현 테스트 test_req007은 Task 11의 README와 함께 갱신되므로 여기서는 데이터 경로만 — 여전히 red, 기록됨).
+- [x] Step 5: 전체 스위트 실행 — 남은 red 2건(test_gen_req001_no_internal_identifiers, test_req007_readme_first_run_copy_pastable)이 전부 Task 11 대상임을 확인, 커밋(+REQ-018/020/024 🟢, REQ-023 🟢(인벤토리 전 행 처분 완료)). 최종 집계: 374 passed, 2 failed, 1 skipped(LLM E2E, 환경 의존 — 사유 명시), 0 error(시작 시 59 failed/298 passed/1 skipped/1 error에서 회복).
 
 ---
 

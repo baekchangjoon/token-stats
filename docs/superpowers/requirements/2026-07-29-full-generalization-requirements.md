@@ -408,17 +408,17 @@
 | REQ-015 | demo 데이터셋+README 첫 실행 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable (demo 승계) | E2E | 🟢 (데이터셋+프로파일 완성 — README 첫 실행 재현 테스트는 Task 11에서 승계) |
 | REQ-016 | 합성 SUT 5분기 | tests/unit/test_kn_estimator_branches.py::test_branch{1..5}_* | integration | 🟢 (5분기 전부 스킵 없이 통과. 분기⑤는 scan.py의 `_injected_types` SPRING_INFRA 필터가 EXTERNAL_CALL_TYPES를 선행 차단해 죽은 코드였던 결함을 수정(필터를 external-call 판정과 독립화) — 수정 전 재확인: branch5만 red, 나머지 4분기는 Task 1 SUT 설계로 이미 green이었음. conftest.py의 legacy-sut sut fixture→examples/demo/sut 상시 fixture 전환으로 구 스킵 31건 중 30건은 rv3/session1/results/ 삭제(REQ-002, Task 8 범위 밖)로 신규 red 전환, 1건(test_req009_stage_stats_also_exits_2)은 green 전환 — Task 9 승계 예정, 전후 집계는 task-8-report.md) |
 | REQ-017 | 생성 결정성 | tests/e2e/test_generalization.py::test_gen_req017_deterministic_fixtures | E2E | 🟢 |
-| REQ-018 | 골든 3종 재구축 | tests/test_golden.py (demo 기준) | golden | 🔴 planned |
+| REQ-018 | 골든 3종 재구축 | tests/test_golden.py (demo 기준) + tests/golden/{stage-stats,token-stats,kiro-stats}.demo.md | golden | 🟢 (Task 9 — kiro-stats 골든은 tests/fixtures/kiro/build.py 결정적 fixture로 생성) |
 | REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🟢 (①②③ 전부 완료 — .superpowers/snapshots/pre-neutral/의 stage.md/token.md/token.json 3파일이 중립화 후 재실행 출력과 byte 동일. 기록: docs/superpowers/plans/2026-07-29-full-generalization.md "연속성 diff 기록") |
-| REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) | E2E | 🔴 planned |
+| REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) + tests/fixtures/mismatch.toml | E2E | 🟢 (Task 9 — demo와 arm은 겹치되 n/rep 대역이 다른 전용 프로파일로 0건 교집합 재현) |
 | REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현 + docs check | docs+E2E | 🔴 planned |
 | REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🔴 planned |
-| REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🔴 planned |
-| REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
+| REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🟢 (Task 9 — 인벤토리 22행 전 행 처분 완료: #1~10·#15·#17(비-kiro)·#18 승계, #21(vtc_glob) 폐기 사유 명시, 나머지 행은 Task 1~8이 이미 처분) |
+| REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🟢 (Task 9 — test_guards/test_usability/test_dogfood_fixes 전부 green, README 재현 1건(test_req007)만 Task 11에서 승계) |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 | REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
 
-Coverage: 18/27 green (67%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
+Coverage: 22/27 green (81%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외. 잔여 red: REQ-011(Task 10), REQ-021/022(Task 11), REQ-025(전체 스위트 완결 — Task 10~11 후 재확인).
 
 ## 커버리지 규칙
 
