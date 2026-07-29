@@ -377,7 +377,7 @@
 | REQ-004b | 기본 marker_sets 비움 | tests/unit/test_domain_config.py::test_default_profile_has_empty_marker_stage_domain, test_demo_profile_declares_marker_sets_and_stage_schema | unit | 🟢 |
 | REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🟢 |
 | REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🔴 planned |
-| REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_attribution.py | E2E+unit | 🔴 planned |
+| REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_attribution.py | E2E+unit | 🟢 |
 | REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🔴 planned |
 | REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + test_demo_analysis_stages_nonempty 0건 수집 가드) | unit | 🟢 |
 | REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 연속성 diff(byte 동일) | unit | 🟢 |
@@ -397,7 +397,7 @@
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 
-Coverage: 9/26 green (35%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
+Coverage: 10/26 green (38%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
 
 ## 커버리지 규칙
 

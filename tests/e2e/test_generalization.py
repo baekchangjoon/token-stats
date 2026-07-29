@@ -96,3 +96,52 @@ def test_gen_req017_deterministic_fixtures(tmp_path):
         f"재생성분에만: {sorted(regenerated_rel - committed_rel)}")
     for rel in sorted(regenerated_rel):
         assert (committed / rel).read_bytes() == (tmp_path / rel).read_bytes(), rel
+
+
+def _token(tmp_path, profile_path, extra=()):
+    demo = REPO / "examples" / "demo"
+    return subprocess.run(
+        [PY, "-m", "tokenstats.cli_token",
+         "--ledger", str(demo / "run_ledger.jsonl"), "--runs", str(demo / "runs"),
+         "--endpoints", str(demo / "endpoints.json"), "--sut", str(demo / "sut"),
+         "--profile", str(profile_path), "--out", str(tmp_path / "t.md"), *extra],
+        cwd=tmp_path, capture_output=True, text=True)
+
+
+def test_gen_req007_ep_ref_bad_capture_group_count_exit2(tmp_path):
+    """generalization REQ-007: ep_ref 캡처그룹이 정확히 1개가 아니면 exit 2 +
+    진단(CLI 전체 경로). 프로파일 로드는 --ledger/--runs 존재 확인보다 먼저 실행
+    되므로(cli_token.main) 최소 프로파일 하나만으로 검증 가능하다."""
+    prof = tmp_path / "bad.toml"
+    prof.write_text('name = "t"\n[markers]\nep_ref = "(E)(\\\\d+)"\n')
+    p = subprocess.run([PY, "-m", "tokenstats.cli_token", "--profile", str(prof)],
+                       cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 2, p.stdout
+    assert "ep_ref" in p.stderr
+
+
+def test_gen_req007_ep_ref_custom_and_e10(tmp_path):
+    """generalization REQ-007: 커스텀 [markers] ep_ref 프로파일이 cli_token 전체
+    경로(load_profile → Profile.ep_ref → per_endpoint_costs)로 실제 배선되어
+    엔드포인트별 비용 귀속에 쓰인다 — demo 데이터의 기본 표기(`E1 GET /items …`)를
+    기본 패턴과 다른 정규식(공백 경계)으로 매칭시켜, 텍스트만 다른 게 아니라
+    실제로 다른 패턴이 적용됐음을 증명한다. E10(다자리 EP 인덱스) 귀속의 정확한
+    수치 계약(과거 `E(\\d)`의 오귀속 회귀 방지)은 표본 조작이 필요 없는
+    tests/unit/test_ep_attribution.py 쪽이 담당한다(브리프의 unit-충분 예외).
+    """
+    demo_toml = (REPO / "tokenstats" / "profiles" / "demo.toml").read_text()
+    assert "[markers]\n" in demo_toml
+    custom = demo_toml.replace(
+        "[markers]\n", "[markers]\nep_ref = 'E(\\d+)\\s'\n", 1)
+    prof = tmp_path / "custom.toml"
+    prof.write_text(custom)
+
+    p = _token(tmp_path, prof)
+    assert p.returncode == 0, p.stderr
+
+    body = (tmp_path / "t.md").read_text()
+    assert "## C. 엔드포인트별 비용" in body
+    # per_ep가 실제로 채워졌다는 증거 — 생략 사유 없이 표 행이 렌더됨
+    assert "EP 귀속 표본 0건" not in body
+    assert "GET /items" in body and "$" in body
+

@@ -54,6 +54,7 @@ class Profile:
     pricing: domain.Pricing = domain.DEFAULT_PRICING
     marker_re: re.Pattern = domain.DEFAULT_MARKER_RE
     marker_name: str = domain.DEFAULT_MARKER_NAME
+    ep_ref: re.Pattern = domain.DEFAULT_EP_REF
     classify_token: Classifier = domain.DEFAULT_TOKEN_CLASSIFY
     classify_stage: Classifier = domain.DEFAULT_STAGE_CLASSIFY
     stage_schema: domain.StageSchema = domain.DEFAULT_STAGE_SCHEMA
@@ -118,7 +119,7 @@ def load_profile(name_or_path: str) -> Profile:
                   template_like=c["template_like"], pack_based=c["pack_based"])
              for c in raw.get("cells", [])]
     try:
-        marker_re, marker_name = domain.marker_from_toml(raw.get("markers"))
+        marker_re, marker_name, ep_ref = domain.marker_from_toml(raw.get("markers"))
         classify = raw.get("classify") or {}
         return Profile(
             name=raw.get("name", path.stem), cells=cells,
@@ -128,7 +129,7 @@ def load_profile(name_or_path: str) -> Profile:
             view_groups=raw.get("view_groups", {}),
             paths=_paths_from_toml(raw.get("paths"), path.parent),
             pricing=domain.pricing_from_toml(raw.get("pricing")),
-            marker_re=marker_re, marker_name=marker_name,
+            marker_re=marker_re, marker_name=marker_name, ep_ref=ep_ref,
             classify_token=domain.classifier_from_toml(
                 classify.get("token_stats"), domain.DEFAULT_TOKEN_CLASSIFY),
             classify_stage=domain.classifier_from_toml(

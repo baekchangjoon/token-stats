@@ -7,21 +7,27 @@ legacy `token_stats.view_per_endpoint()`가 정확히 그 상태였다 — `impo
 """
 import json
 import warnings
-import re
 from collections import defaultdict
 from pathlib import Path
 
-from tokenstats.core.domain import DEFAULT_PRICING
+from tokenstats.core.domain import DEFAULT_EP_REF, DEFAULT_PRICING
 
-_DESC_RE = re.compile(r"E(\d)\b")
+# generalization REQ-007 이전의 모듈 상수 자리 — 이제 기본값은 domain.py의
+# DEFAULT_EP_REF가 정본이다. 이 별칭은 하위호환(외부에서 _DESC_RE를 참조하는
+# 코드가 있다면 깨지지 않도록)으로만 남긴다.
+_DESC_RE = DEFAULT_EP_REF
 
 
 def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
-                       pricing=DEFAULT_PRICING):
+                       pricing=DEFAULT_PRICING, ep_ref=None):
     """(per_ep, per_ep_out) — key -> run_id -> 비용/output 토큰.
 
-    서브에이전트 meta의 description 앞머리(`E1`~`E8`)로 엔드포인트를 귀속한다.
+    서브에이전트 meta의 description에서 `ep_ref`(캡처그룹 1개)로 엔드포인트
+    인덱스를 뽑아 귀속한다. `ep_ref`가 None이면 프로파일의 [markers] ep_ref
+    (기본 `E(\\d+)\\b`)와 동일한 기본값(domain.DEFAULT_EP_REF)을 쓴다
+    (generalization REQ-007).
     """
+    ep_ref = ep_ref or DEFAULT_EP_REF
     per_ep = defaultdict(lambda: defaultdict(float))
     per_ep_out = defaultdict(lambda: defaultdict(float))
     if not keys:  # --endpoints 미지정(REQ-038) — E# 인덱스를 귀속할 대상이 없다
@@ -32,7 +38,7 @@ def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
             continue
         for meta_f in subagents.glob("agent-*.meta.json"):
             meta = json.loads(meta_f.read_text())
-            m = _DESC_RE.match(meta.get("description", ""))
+            m = ep_ref.match(meta.get("description", ""))
             if not m:
                 continue
             idx = int(m.group(1)) - 1

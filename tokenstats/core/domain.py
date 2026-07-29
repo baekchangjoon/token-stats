@@ -145,20 +145,28 @@ DEFAULT_MARKER_PATTERN = (
 DEFAULT_MARKER_RE = re.compile(DEFAULT_MARKER_PATTERN)
 DEFAULT_MARKER_NAME = "STAGE_BEGIN"  # 리포트 머리말 표기용
 
-# [markers]가 허용하는 키. ep_ref는 generalization REQ-007(Task 4)에서 값을
-# 소비하지만, 키 허용 자체는 여기서 열어 둔다 — 그래야 [markers] 섹션을 한 번만
-# 파싱하는 이 원자 커밋 이후 Task 4가 값 배선만 추가하면 된다.
+# [markers]가 허용하는 키.
 _MARKER_ALLOWED_KEYS = {"name", "regex", "ep_ref"}
 
+# 서브에이전트 meta description에서 EP 인덱스를 뽑는 기본 패턴 (generalization
+# REQ-007) — 현행(과거) `E(\d)`는 캡처가 첫 숫자 한 자리로 끊겨 E10 이상을 E1로
+# 오귀속했다. `\b`로 끊어 여러 자리를 온전히 잡는 게 **의도적 행위 변경**이다.
+DEFAULT_EP_REF_PATTERN = r"E(\d+)\b"
+DEFAULT_EP_REF = re.compile(DEFAULT_EP_REF_PATTERN)
 
-def marker_from_toml(raw: dict | None) -> tuple[re.Pattern, str]:
-    """(compiled regex, 표기 이름). 정규식은 (stage, target) 2개 그룹 계약.
+
+def marker_from_toml(raw: dict | None) -> tuple[re.Pattern, str, re.Pattern]:
+    """(compiled regex, 표기 이름, ep_ref 패턴).
+
+    마커 정규식은 (stage, target) 2개 그룹 계약. ep_ref는 EP 인덱스 캡처 그룹이
+    정확히 1개여야 한다(generalization REQ-007) — 0개면 `.group(1)`이 죽고, 2개
+    이상이면 어느 그룹이 인덱스인지 모호해 조용히 잘못된 그룹을 골라 쓰게 된다.
 
     [markers]는 모르는 키를 거부한다(experiment.toml [markers]의 REQ-014 규칙과
     대칭) — 오타(예: `ep_re`)가 조용히 기본값으로 폴백하는 것을 막는다.
     """
     if not raw:
-        return DEFAULT_MARKER_RE, DEFAULT_MARKER_NAME
+        return DEFAULT_MARKER_RE, DEFAULT_MARKER_NAME, DEFAULT_EP_REF
     unknown = sorted(set(raw) - _MARKER_ALLOWED_KEYS)
     if unknown:
         raise DomainConfigError(
@@ -175,7 +183,16 @@ def marker_from_toml(raw: dict | None) -> tuple[re.Pattern, str]:
         raise DomainConfigError(
             "[markers] regex는 (단계, 대상) 캡처 그룹이 정확히 2개여야 합니다 — "
             f"현재 {compiled.groups}개. 추가 그룹핑은 비캡처 (?:…) 를 쓰십시오.")
-    return compiled, raw.get("name", DEFAULT_MARKER_NAME)
+    ep_ref_pattern = raw.get("ep_ref", DEFAULT_EP_REF_PATTERN)
+    try:
+        ep_ref = re.compile(ep_ref_pattern)
+    except re.error as e:
+        raise DomainConfigError(f"[markers] ep_ref 컴파일 실패: {e}") from e
+    if ep_ref.groups != 1:
+        raise DomainConfigError(
+            "[markers] ep_ref는 EP 인덱스 캡처 그룹이 정확히 1개여야 합니다 — "
+            f"현재 {ep_ref.groups}개. 추가 그룹핑은 비캡처 (?:…) 를 쓰십시오.")
+    return compiled, raw.get("name", DEFAULT_MARKER_NAME), ep_ref
 
 
 # ---------------------------------------------------------------- 단계 체계 (②)

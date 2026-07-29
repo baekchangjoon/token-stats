@@ -109,7 +109,7 @@ def build_report(ledger: Path, runs: Path, endpoints: Path, sut: Path, profile) 
     per_ep, per_ep_out = _ep_attribution.per_endpoint_costs(
         runs=runs, keys=keys,
         run_ids=profile.view_groups.get("C", {}).get("run_ids", []),
-        pricing=profile.pricing)
+        pricing=profile.pricing, ep_ref=profile.ep_ref)
 
     parts = list(_HEAD)
     s_lines, s_data = summary.render(rows)

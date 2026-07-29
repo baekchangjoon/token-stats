@@ -340,7 +340,7 @@ def test_demo_analysis_stages_nonempty():
 
 **Interfaces:** Produces: `Profile.ep_ref: re.Pattern`(기본 `re.compile(r"E(\d+)\b")`), `DomainConfigError` on `groups != 1`.
 
-- [ ] Step 1 red(unit: E10 meta 픽스처 귀속·커스텀 패턴·2그룹 거부) → Step 2 구현 → Step 3 green(`pytest tests/unit/test_ep_attribution.py tests/e2e/test_generalization.py -k req007 -q` — 전체 스위트는 Task 9 전까지 red 예상) → Step 4 커밋(+매트릭스 REQ-007 🟢).
+- [x] Step 1 red(unit: E10 meta 픽스처 귀속·커스텀 패턴·2그룹 거부) → Step 2 구현 → Step 3 green(`pytest tests/unit/test_ep_attribution.py tests/e2e/test_generalization.py -q` — REQ-001 게이트 1건만 기존 사유로 red, 나머지 전부 green) → Step 4 커밋(+매트릭스 REQ-007 🟢).
 
 ---
 
