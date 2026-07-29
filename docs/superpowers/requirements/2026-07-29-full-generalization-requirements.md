@@ -209,6 +209,9 @@
     검사하면, Then 커스텀 마커명·단계 목록이 주입돼 있다.
   - Given [markers]에 모르는 키, When 로드하면, Then 검증 오류 + exit 2.
 - 검증 레벨: E2E black-box
+- 비고(행위 변경 기록): 구 8단계 체계의 "최초 저작은 step4로 시작" 프롬프트 지시는
+  선언 계약([markers].stages)에 없는 하드코딩이라 _STAGES와 함께 제거됨 — 필요
+  시 후속 REQ(`first_authoring_stage`)로 재도입.
 
 ### REQ-015 — examples/demo 데이터셋 + demo 프로파일
 
