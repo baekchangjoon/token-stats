@@ -385,11 +385,11 @@
 | REQ-012 | kiro 도메인 섹션 적용 | tests/e2e/test_generalization.py::test_gen_req012_* | E2E | 🔴 planned |
 | REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🔴 planned |
 | REQ-014 | kiro-run [markers] | tests/e2e/test_kiro_run.py::test_gen_req014_* | E2E | 🔴 planned |
-| REQ-015 | demo 데이터셋+README 첫 실행 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable (demo 승계) | E2E | 🔴 planned |
-| REQ-016 | 합성 SUT 5분기 | 신규: tests/unit/test_kn_estimator_branches.py (5분기 단언 — 기존 스위트에 분기별 단언 부재, 신규 작성) | integration | 🔴 planned |
-| REQ-017 | 생성 결정성 | tests/e2e/test_generalization.py::test_gen_req017_deterministic_fixtures | E2E | 🔴 planned |
+| REQ-015 | demo 데이터셋+README 첫 실행 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable (demo 승계) | E2E | 🟢 (데이터셋+프로파일 완성 — README 첫 실행 재현 테스트는 Task 11에서 승계) |
+| REQ-016 | 합성 SUT 5분기 | 신규: tests/unit/test_kn_estimator_branches.py (5분기 단언 — 기존 스위트에 분기별 단언 부재, 신규 작성) | integration | 🔴 planned (SUT 픽스처는 Task 1에서 5분기 실측 확인 완료 — 상시 테스트 작성은 Task 8) |
+| REQ-017 | 생성 결정성 | tests/e2e/test_generalization.py::test_gen_req017_deterministic_fixtures | E2E | 🟢 |
 | REQ-018 | 골든 3종 재구축 | tests/test_golden.py (demo 기준) | golden | 🔴 planned |
-| REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🔴 planned |
+| REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🟡 (① 중립화 전 스냅샷 채취 완료 — .superpowers/snapshots/pre-neutral/, git 미추적. ②③ diff는 Task 3에서) |
 | REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) | E2E | 🔴 planned |
 | REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현 + docs check | docs+E2E | 🔴 planned |
 | REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🔴 planned |
@@ -397,7 +397,7 @@
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 
-Coverage: 0/26 green (0%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011))
+Coverage: 2/26 green (8%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011))
 
 ## 커버리지 규칙
 

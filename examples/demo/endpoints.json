@@ -1,0 +1,28 @@
+{
+  "n8": [
+    {
+      "controller": "ItemController",
+      "file": "src/main/java/demo/web/ItemController.java",
+      "method": "GET",
+      "path": "/items",
+      "handler": "listItems",
+      "json": true
+    },
+    {
+      "controller": "ItemAdminController",
+      "file": "src/main/java/demo/web/ItemAdminController.java",
+      "method": "POST",
+      "path": "/items",
+      "handler": "createItem",
+      "json": true
+    },
+    {
+      "controller": "ItemExportController",
+      "file": "src/main/java/demo/web/ItemExportController.java",
+      "method": "GET",
+      "path": "/items/{id}",
+      "handler": "getItem",
+      "json": true
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+# tokenstats/profiles/demo.toml
+# 동봉 합성 데이터셋(examples/demo/) 프로파일 — generalization REQ-015/017.
+# 도메인(마커·단계 체계·marker_sets)을 명시 선언한다: core/domain.py의 기본값은
+# 여전히 이전 실험의 상수라서, 이 섹션을 생략하면 demo 데이터가 전혀 귀속되지 않는다
+# (의도된 상태 — 범용화 ①·②가 실제로 이 데모에서 동작함을 증명한다).
+name = "demo"
+default_reps = [1, 2]
+n = 3
+run_id_template = "{arm}-n{n}-r{rep}"
+
+[[cells]]
+label = "solo"
+arm = "solo"
+model = "sonnet"
+topology = "direct"
+template_like = false
+pack_based = false
+
+[[cells]]
+label = "team"
+arm = "team"
+model = "sonnet"
+topology = "subagent"
+template_like = false
+pack_based = false
+
+[markers]
+name = "STAGE_BEGIN"
+regex = 'STAGE_BEGIN\s+(\w+)\s+\\?"?((?:\S[^"\\\n]*)|GLOBAL)'
+
+[stage_schema]
+analysis_stages = ["plan"]          # 평면 키 — 파서는 raw.get("analysis_stages")를 읽는다
+
+[[stage_schema.stages]]
+id = "plan"
+role = "계획"
+
+[[stage_schema.stages]]
+id = "build"
+role = "구현"
+
+[[stage_schema.stages]]
+id = "verify"
+role = "검증"
+
+[view_groups]
+
+[[view_groups.A]]                    # marker_sets를 실제로 소비하는 유일 경로(a_stage.py 루프)
+label = "solo"
+markers = "demo"
+run_ids = ["solo-n3-r1", "solo-n3-r2"]
+
+[[view_groups.B]]
+label = "solo"
+model = "sonnet"
+run_ids = ["solo-n3-r1", "solo-n3-r2"]
+
+[view_groups.C]                      # 단일 테이블 — cli_token.py는 .get("C", {}).get("run_ids")로 dict 기대
+run_ids = ["team-n3-r1"]
+
+[[marker_sets.demo.rules]]
+stage = "plan"
+cmd_contains = ["STAGE_BEGIN plan"]
+
+[[marker_sets.demo.rules]]
+stage = "build"
+cmd_contains = ["STAGE_BEGIN build"]
+
+[[marker_sets.demo.rules]]
+stage = "verify"
+cmd_contains = ["STAGE_BEGIN verify"]
