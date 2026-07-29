@@ -186,6 +186,14 @@ stem 을 쓴다. 내장 프로파일(rv3/session1)에는 `[paths]`를 넣지 않
 섹션 선언이 계약을 어기면(모델 없는 fallback, 그룹 부족한 마커 정규식, 중복 단계
 id 등) 두 CLI 모두 **exit 2 + 사유**로 정직하게 실패한다.
 
+**kiro-stats(`--profile`)는 `[markers]`/`[stage_schema]`/`[classify]`를 적용하지만
+`[pricing]`은 명시적으로 범위 밖이다(generalization REQ-012)** — kiro의 bedrock USD는
+과금모드 자동 판정(`kiro_cost.cost_policy`) 하의 도메인 기본 단가로 계산된다. 이는
+stage-stats/token-stats가 `[pricing]`으로 모델별 단가표를 완전히 바꿀 수 있는 것과는
+별도 체계다(과금모드 판정 자체가 자동이므로 임의 단가표를 얹으면 판정과 단가가
+불일치할 수 있다) — `--profile`에 `[pricing]`을 선언해도 kiro-stats 실행에는 영향이
+없다.
+
 ### `[pricing]` — 모델 가격표 (①)
 
 ```toml

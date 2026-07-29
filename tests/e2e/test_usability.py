@@ -39,7 +39,7 @@ def test_req001_stage_table_rendered(tmp_path):
     assert p.returncode == 0, p.stderr
     md = out.read_text()
     assert "| 단계 |" in md
-    for stage in ("prestep", "step3", "step4", "step5"):
+    for stage in ("plan", "build", "verify"):
         assert f"| {stage} |" in md
 
 
@@ -155,7 +155,8 @@ unknown_key = "ignored/anywhere"
 
 
 def test_req015_kiro_profile_flag(tmp_path):
-    """usability REQ-015: kiro-stats --profile 은 [paths] 해석 용도."""
+    """usability REQ-015(generalization REQ-012가 대체): [paths]만 있는 프로파일은
+    지금도 [paths] 해석만 하고 도메인 섹션은 적용할 게 없다 — 회귀 없음 회귀 테스트."""
     conv = build.plan_conv()
     db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
     build.build_sqlite(db, [("/p/flat/rep1", conv)])

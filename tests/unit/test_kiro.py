@@ -113,8 +113,8 @@ def test_tooluseresults_emitted_before_assistant_as_r_kind():
 def _pipeline_conv(with_markers=True):
     """execute_bash 마커 echo + fs_write 산출물 3턴 대화."""
     hist = []
-    stages = [("prestep", "GLOBAL", None), ("step3", "GET /users", "a.sql"),
-              ("step4", "GET /users", "FooTest.java")]
+    stages = [("plan", "GLOBAL", None), ("build", "GET /users", "a.sql"),
+              ("verify", "GET /users", "FooTest.java")]
     pending = []
     first = True
     for stage, target, artifact in stages:
@@ -125,9 +125,9 @@ def _pipeline_conv(with_markers=True):
         first = False
         pending = []
         tus = [{"id": "b", "name": "execute_bash", "orig_name": "execute_bash",
-                "args": {"command": f'echo "LEGACY_STAGE_BEGIN {stage} {target}"'
+                "args": {"command": f'echo "STAGE_BEGIN {stage} {target}"'
                          if with_markers else "echo hi"}, "orig_args": {}}]
-        pending.append(("b", f"LEGACY_STAGE_BEGIN {stage} {target}" if with_markers else "hi"))
+        pending.append(("b", f"STAGE_BEGIN {stage} {target}" if with_markers else "hi"))
         if artifact:
             tus.append({"id": "w", "name": "fs_write", "orig_name": "fs_write",
                         "args": {"command": "create", "path": artifact, "file_text": "x" * 100},
@@ -148,7 +148,7 @@ def test_parse_sequence_runs_on_kiro_and_finds_stages_and_artifacts():
     turns = parse_sequence(seq, ["GET /users"])
     assert turns is not None, "마커≥3이면 파이프라인이 통과해야"
     stages = {t[0] for t in turns}
-    assert {"step3", "step4"} <= stages
+    assert {"build", "verify"} <= stages
     arts = [k for t in turns for (k, _, _) in t[4]]
     assert "SQL" in arts and "TestCode" in arts    # Classifier가 fs_write 경로를 분류
 

@@ -145,7 +145,7 @@ def part_b():
     print("  ✅ 과금모드(plan_credit vs bedrock_token)를 model_info에서 자동 인지하고,")
     print("     비용 해석을 모드에 맞게 라벨한다.")
     print("  ⚠️ 완전한 '실험 run' 데이터(마커+토큰)는 로컬에 아직 없다 — 위 Part B는")
-    print("     실제 Kiro 스키마를 모사한 fixture다. Kiro로 legacy-repo 실험을 마커")
+    print("     실제 Kiro 스키마를 모사한 fixture다. Kiro로 임의 실험을 마커")
     print("     프로토콜대로 돌리면 Part A 리더가 그 대화를 Part B와 동일하게 분석한다.")
 
 

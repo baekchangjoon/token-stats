@@ -3,6 +3,9 @@ docs/superpowers/requirements/2026-07-29-full-generalization-requirements.md."""
 import subprocess
 from pathlib import Path
 
+from tests.fixtures.kiro import build
+from tokenstats.core import domain
+
 REPO = Path(__file__).resolve().parent.parent.parent
 PY = str(REPO / ".venv" / "bin" / "python")
 
@@ -144,4 +147,106 @@ def test_gen_req007_ep_ref_custom_and_e10(tmp_path):
     # per_ep가 실제로 채워졌다는 증거 — 생략 사유 없이 표 행이 렌더됨
     assert "EP 귀속 표본 0건" not in body
     assert "GET /items" in body and "$" in body
+
+
+def _kiro_cli(tmp_path, db, led, extra=()):
+    out, js = tmp_path / "r.md", tmp_path / "r.json"
+    p = subprocess.run(
+        [PY, "-m", "tokenstats.cli_kiro", "--db", str(db), "--ledger", str(led),
+         "--out", str(out), "--json", str(js), *extra],
+        cwd=tmp_path, capture_output=True, text=True)
+    return p, out, js
+
+
+def test_gen_req006_kiro_renders_without_schema(tmp_path):
+    """generalization REQ-006: 스키마 미선언(--profile 없이) + 마커 있는 kiro 픽스처
+    → 단계 표가 마커 실측 등장순(plan → build → verify, tests/fixtures/kiro/build.py
+    의 _STAGE_PLAN 순서)으로 렌더된다."""
+    conv = build.plan_conv()
+    db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+
+    p, out, _ = _kiro_cli(tmp_path, db, led)
+    assert p.returncode == 0, p.stderr
+    md = out.read_text()
+    idx = {s: md.index(f"| {s} |") for s in ("plan", "build", "verify")}
+    assert idx["plan"] < idx["build"] < idx["verify"], md
+
+
+_DEMO_SCHEMA_BLOCK = (
+    '[[stage_schema.stages]]\nid = "plan"\nrole = "계획"\n\n'
+    '[[stage_schema.stages]]\nid = "build"\nrole = "구현"\n\n'
+    '[[stage_schema.stages]]\nid = "verify"\nrole = "검증"\n'
+)
+_DEMO_SCHEMA_BLOCK_REORDERED = (
+    '[[stage_schema.stages]]\nid = "verify"\nrole = "검증"\n\n'
+    '[[stage_schema.stages]]\nid = "build"\nrole = "구현"\n\n'
+    '[[stage_schema.stages]]\nid = "plan"\nrole = "계획"\n'
+)
+
+
+def test_gen_req012_kiro_domain_sections(tmp_path):
+    """generalization REQ-012: kiro-stats --profile이 [markers]/[stage_schema]를
+    적용한다.
+
+    (a) demo.toml의 stage_schema 선언 순서를 자연 등장순(plan,build,verify)과
+    다르게(verify,build,plan) 뒤집어서 넘긴다 — 표 정렬이 등장순이 아니라 실제로
+    "선언 순서"를 따른다는 것을 증명한다(등장순 그대로였다면 이 단언은 실패한다).
+    (b) [paths]만 있는 프로파일은 도메인 섹션이 없어 기존 동작 그대로다(회귀 없음
+    — usability REQ-015가 검증하던 계약과 동일).
+    """
+    conv = build.plan_conv()
+    db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+
+    demo_toml = (REPO / "tokenstats" / "profiles" / "demo.toml").read_text()
+    assert _DEMO_SCHEMA_BLOCK in demo_toml, "demo.toml 형식이 바뀌었다 — 아래 치환 갱신 필요"
+    reordered = demo_toml.replace(_DEMO_SCHEMA_BLOCK, _DEMO_SCHEMA_BLOCK_REORDERED, 1)
+    prof = tmp_path / "reordered.toml"
+    prof.write_text(reordered)
+
+    p, out, _ = _kiro_cli(tmp_path, db, led, extra=["--profile", str(prof)])
+    assert p.returncode == 0, p.stderr
+    md = out.read_text()
+    idx = {s: md.index(f"| {s} |") for s in ("plan", "build", "verify")}
+    assert idx["verify"] < idx["build"] < idx["plan"], md
+
+    # (b) [paths]만 있는 프로파일 — 회귀 없음.
+    paths_prof = tmp_path / "paths.toml"
+    paths_prof.write_text(f'[paths]\ndb = "{db}"\nledger = "{led}"\nout = "out/pp.md"\n')
+    p2 = subprocess.run([PY, "-m", "tokenstats.cli_kiro", "--profile", str(paths_prof)],
+                        cwd=tmp_path, capture_output=True, text=True)
+    assert p2.returncode == 0, p2.stderr
+    assert (tmp_path / "out" / "pp.md").exists()
+
+
+def test_gen_req013_custom_marker_kiro(tmp_path):
+    """generalization REQ-013: 커스텀 마커(MYEXP_STAGE)로 만든 kiro 픽스처를
+    [markers] 프로파일로 분석하면 커스텀 마커의 단계들이 렌더된다.
+
+    먼저 음성통제로 --profile 없이(기본 마커 STAGE_BEGIN) 실행하면 MYEXP_STAGE
+    리터럴이 매칭되지 않아 마커<3 → 단계 표가 생략됨을 확인한다 — 그래야 이어지는
+    긍정 케이스가 "어차피 기본 마커로도 매칭됐다"는 위양성이 아님을 증명한다.
+    """
+    conv = build.bedrock_conv(marker_name="MYEXP_STAGE")
+    db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
+    build.build_sqlite(db, [("/p/custom/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+
+    p0, out0, _ = _kiro_cli(tmp_path, db, led)
+    assert p0.returncode == 0, p0.stderr
+    assert "단계 표 생략" in out0.read_text()
+
+    custom_pattern = domain.DEFAULT_MARKER_PATTERN.replace("STAGE_BEGIN", "MYEXP_STAGE", 1)
+    prof = tmp_path / "custom_marker.toml"
+    prof.write_text(
+        f'name = "t"\n[markers]\nname = "MYEXP_STAGE"\nregex = \'{custom_pattern}\'\n')
+
+    p, out, _ = _kiro_cli(tmp_path, db, led, extra=["--profile", str(prof)])
+    assert p.returncode == 0, p.stderr
+    md = out.read_text()
+    for stage in ("plan", "build", "verify"):
+        assert f"| {stage} |" in md
 

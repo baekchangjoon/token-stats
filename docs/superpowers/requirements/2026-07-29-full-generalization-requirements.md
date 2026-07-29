@@ -376,14 +376,14 @@
 | REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker_neutral_target, test_gen_req004_unknown_marker_key_rejected | E2E | 🟢 |
 | REQ-004b | 기본 marker_sets 비움 | tests/unit/test_domain_config.py::test_default_profile_has_empty_marker_stage_domain, test_demo_profile_declares_marker_sets_and_stage_schema | unit | 🟢 |
 | REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🟢 |
-| REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🔴 planned |
+| REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🟢 |
 | REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_attribution.py | E2E+unit | 🟢 |
 | REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🟢 |
 | REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + test_demo_analysis_stages_nonempty 0건 수집 가드) | unit | 🟢 |
 | REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 연속성 diff(byte 동일) | unit | 🟢 |
 | REQ-011 | TestCode 다국어 | tests/unit/test_classify_multilang.py | unit | 🔴 planned |
-| REQ-012 | kiro 도메인 섹션 적용 | tests/e2e/test_generalization.py::test_gen_req012_* | E2E | 🔴 planned |
-| REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🔴 planned |
+| REQ-012 | kiro 도메인 섹션 적용 | tests/e2e/test_generalization.py::test_gen_req012_* | E2E | 🟢 |
+| REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🟢 |
 | REQ-014 | kiro-run [markers] | tests/e2e/test_kiro_run.py::test_gen_req014_* | E2E | 🔴 planned |
 | REQ-015 | demo 데이터셋+README 첫 실행 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable (demo 승계) | E2E | 🟢 (데이터셋+프로파일 완성 — README 첫 실행 재현 테스트는 Task 11에서 승계) |
 | REQ-016 | 합성 SUT 5분기 | 신규: tests/unit/test_kn_estimator_branches.py (5분기 단언 — 기존 스위트에 분기별 단언 부재, 신규 작성) | integration | 🔴 planned (SUT 픽스처는 Task 1에서 5분기 실측 확인 완료 — 상시 테스트 작성은 Task 8) |

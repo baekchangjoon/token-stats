@@ -52,7 +52,7 @@ def test_sqlite_fixture_bedrock_conv_roundtrips(tmp_path):
     assert len(convs) == 1 and kiro.detect_billing(convs[0])["mode"] == "bedrock_token"
 
 
-def test_plan_and_bedrock_convs_have_at_least_3_legacy-exp_markers():
+def test_plan_and_bedrock_convs_have_at_least_3_markers():
     """to_sequence/parse_sequence의 마커≥3 게이트를 fixture가 채우는지 고정.
 
     미달이면 하류 marker 분석기 E2E가 전부 None(필터됨)으로 조용히 죽는다.

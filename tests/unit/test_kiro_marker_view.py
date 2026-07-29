@@ -2,13 +2,15 @@
 import json
 
 from tests.fixtures.kiro import build
+from tokenstats.core import domain
+from tokenstats.core.profile import Profile
 from tokenstats.kiro.marker_view import build as build_view
 
 
 def test_marker_view_plan_has_structure_but_no_usd_no_tokens():
     """REQ-006 음성통제: plan(토큰 null)은 단계·산출물 구조만, cost/토큰 없음."""
     conv = build.plan_conv()      # 마커+fs_write, 토큰 null
-    v = build_view([conv], {"mode": "plan_credit"}, ep_keys=["GET /users"])
+    v = build_view([conv], {"mode": "plan_credit"}, ep_keys=["GET /items"])
     assert v["rendered"] is True
     assert v["stages"], "단계 구조는 있어야"
     # cost_usd·토큰 키가 어디에도 없어야
@@ -19,8 +21,26 @@ def test_marker_view_plan_has_structure_but_no_usd_no_tokens():
 def test_marker_view_bedrock_has_per_turn_usd():
     """REQ-007: bedrock(토큰 채움)은 단계별 cost_usd."""
     conv = build.bedrock_conv()
-    v = build_view([conv], {"mode": "bedrock_token"}, ep_keys=["GET /users"])
+    v = build_view([conv], {"mode": "bedrock_token"}, ep_keys=["GET /items"])
     assert any("cost_usd" in s for s in v["stages"].values())
+
+
+def test_marker_view_ignores_profile_pricing():
+    """generalization REQ-012: [pricing]은 명시적으로 범위 밖 — profile에 다른
+    가격표가 실려도 kiro의 bedrock cost_usd는 도메인 기본 단가로 계산돼야 한다.
+    (kiro의 과금은 kiro_cost.cost_policy가 판정하는 별도 체계이므로, 다른
+    CLI들의 모델 단가표 덮어쓰기 용도인 [pricing]이 여기 새어들면 안 된다.)"""
+    conv = build.bedrock_conv()
+    baseline = build_view([conv], {"mode": "bedrock_token"}, ep_keys=[])
+
+    inflated = domain.Pricing(models={k: (i * 1000, o * 1000)
+                                      for k, (i, o) in domain.DEFAULT_PRICING.models.items()})
+    profile = Profile(name="t", cells=[], default_reps=[], n=1,
+                      run_id_template="{arm}", pricing=inflated)
+    with_profile = build_view([conv], {"mode": "bedrock_token"}, ep_keys=[], profile=profile)
+
+    assert with_profile["stages"] == baseline["stages"], (
+        "profile.pricing이 kiro cost_usd를 바꿨다 — REQ-012의 [pricing] 범위 밖 위반")
 
 
 def test_marker_view_skips_conv_without_markers():

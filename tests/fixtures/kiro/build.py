@@ -1,7 +1,7 @@
 """스키마 충실 Kiro fixture 빌더 — plan은 토큰 null(정직 게이트 교정), bedrock만 채움.
 
 `proof/kiro_fixture.py`(스파이크)의 메시지 형태(history[], {Prompt|ToolUseResults},
-{Response|ToolUse}, tool_uses, LEGACY 마커 echo, fs_write 산출물)는 실제 로컬
+{Response|ToolUse}, tool_uses, 마커 echo, fs_write 산출물)는 실제 로컬
 data.sqlite3 + 오픈소스 aws/amazon-q-developer-cli(message.rs)로 소스검증됐다 —
 그 구조를 그대로 승격한다.
 
@@ -10,11 +10,39 @@ data.sqlite3 + 오픈소스 aws/amazon-q-developer-cli(message.rs)로 소스검�
 fixture 단계에서부터 은폐돼 REQ-003/006이 지키려는 결함(null→0 뭉갬)을 테스트가
 못 잡는다. 여기서는 plan 모드 `request_metadata`의 토큰 필드를 전부 `None`으로 둔다
 — bedrock fixture만 토큰을 채운다.
+
+**결정성(generalization REQ-017)**: uuid는 시드 고정 PRNG(`_uuid()`)로 만든다 —
+`uuid.uuid4()`의 os.urandom 의존을 없애 재현 가능한 픽스처로 만든다. 모듈 전역
+RNG는 그대로 두면 "이 프로세스에서 지금까지 몇 번 호출됐는가"에 값이 좌우돼
+테스트 실행 순서 의존을 만들 수 있으므로, 순서 의존이 문제되는 호출부는
+`reset_rng()`로 매번 알려진 시점으로 되돌릴 수 있다(기본 호출 흐름은 그대로 —
+같은 대화 안에서 서로 다른 turn/도구 id가 여전히 서로 달라야 하므로 매 `_uuid()`
+호출마다 리셋하지는 않는다).
 """
 import json
+import random
 import sqlite3
 import uuid
 from pathlib import Path
+
+_SEED = 20260729
+_rng = random.Random(_SEED)
+
+
+def reset_rng():
+    """`_uuid()`가 쓰는 PRNG를 초기 시드로 되돌린다.
+
+    호출 순서에 무관하게 동일 UUID 시퀀스가 필요한 소비처(예: 향후 골든 재현)를 위한
+    탈출구다 — 평소 호출 흐름(한 대화 안에서 여러 `_uuid()` 호출이 서로 달라야 함)은
+    그대로 두고, 필요한 지점에서만 명시적으로 리셋한다.
+    """
+    global _rng
+    _rng = random.Random(_SEED)
+
+
+def _uuid() -> str:
+    """`uuid.uuid4().hex`의 시드 고정 대체 — 결정적 재현을 위해 os.urandom 대신 쓴다."""
+    return uuid.UUID(int=_rng.getrandbits(128)).hex
 
 # ── 저수준 메시지 빌더 (proof/kiro_fixture.py 구조 승격, 형태 무변경) ──────
 
@@ -47,7 +75,7 @@ def _user_toolresults(results):
 def _rm(mode, model_id, inp, out, cr, cw):
     """request_metadata. mode=='plan_credit'면 토큰 필드 전부 None(실측대로 미측정).
     그 외(bedrock 등)는 정수로 채운다."""
-    base = {"request_id": uuid.uuid4().hex, "message_id": uuid.uuid4().hex,
+    base = {"request_id": _uuid(), "message_id": _uuid(),
             "model_id": model_id}
     if mode == "plan_credit":                  # 실측: 토큰 전부 null
         base.update({"uncached_input_tokens": None, "output_tokens": None,
@@ -64,46 +92,52 @@ def _model_info(model_id, rate_unit):
             "rate_multiplier": 1.0, "rate_unit": rate_unit}
 
 
-# 4단계(≥3 LEGACY 마커) + 산출물. plan/bedrock 공통 프로파일 — 토큰 채움 여부만 _rm이 결정.
+# 4단계(≥3 마커) + 산출물. plan/bedrock 공통 프로파일 — 토큰 채움 여부만 _rm이 결정.
+# 단계명은 도메인 중립 3단계 체계(계획/구현/검증)를 쓴다 — generalization
+# REQ-006/012/013의 기본 마커(STAGE_BEGIN)·기본 스키마(plan/build/verify)와 정합.
 _STAGE_PLAN = [
-    ("prestep", "GLOBAL",     [], (2000, 300, 0, 15000)),
-    ("step3",   "GET /users", [("sql/users.sql", 800)], (3000, 1200, 500, 40000)),
-    ("step4",   "GET /users", [("src/test/UsersTest.java", 4200)], (3500, 5000, 800, 60000)),
-    ("step5",   "GLOBAL",     [], (1500, 400, 200, 30000)),
+    ("plan",   "GLOBAL",      [], (2000, 300, 0, 15000)),
+    ("build",  "GET /items",  [("sql/items.sql", 800)], (3000, 1200, 500, 40000)),
+    ("build",  "POST /items", [("src/test/ItemsTest.java", 4200)], (3500, 5000, 800, 60000)),
+    ("verify", "GLOBAL",      [], (1500, 400, 200, 30000)),
 ]
 
 
-def _build_history(mode, model_id, *, with_subagent_call=False):
-    """한 파이프라인 run을 Kiro history[]로. ≥3 LEGACY 마커 + fs_write 산출물.
+def _build_history(mode, model_id, *, with_subagent_call=False, marker_name="STAGE_BEGIN"):
+    """한 파이프라인 run을 Kiro history[]로. ≥3 마커 + fs_write 산출물.
 
     with_subagent_call이면 첫 단계의 assistant 턴에 use_subagent tool_use를 하나
     끼워 넣는다(서브에이전트 '중첩' 케이스용) — 나머지 흐름은 바꾸지 않는다.
+
+    marker_name은 방출할 마커 리터럴(기본 도메인 중립 기본값 STAGE_BEGIN) —
+    generalization REQ-013(커스텀 마커 kiro 분석)이 다른 이름(예: MYEXP_STAGE)으로
+    만든 픽스처를 검증할 때 넘긴다.
     """
     history = []
     pending_results = []   # 직전 assistant 도구들의 결과 → 다음 user 턴에 실린다
     first = True
     for i, (stage, target, writes, (inp, out, cr, cw)) in enumerate(_STAGE_PLAN):
         if first:
-            user = _user_prompt("legacy-repo 파이프라인을 실행하라.")
+            user = _user_prompt("파이프라인을 실행하라.")
             first = False
         else:
             user = _user_toolresults(pending_results)
         pending_results = []
 
-        mid = uuid.uuid4().hex
+        mid = _uuid()
         tool_uses = []
-        marker_cmd = f'echo "LEGACY_STAGE_BEGIN {stage} {target}"'
-        bash_id = uuid.uuid4().hex
+        marker_cmd = f'echo "{marker_name} {stage} {target}"'
+        bash_id = _uuid()
         tool_uses.append(_tool_use(bash_id, "execute_bash", {"command": marker_cmd}))
         # 마커는 실행 결과(stdout)로도 echo된다 → 다음 user 턴 결과에 실림
-        pending_results.append((bash_id, f"LEGACY_STAGE_BEGIN {stage} {target}"))
+        pending_results.append((bash_id, f"{marker_name} {stage} {target}"))
         if with_subagent_call and i == 0:
-            sub_id = uuid.uuid4().hex
+            sub_id = _uuid()
             tool_uses.append(_tool_use(sub_id, "use_subagent",
                                        {"prompt": "이 단계를 위임 실행하라."}))
             pending_results.append((sub_id, "서브에이전트 완료: 위임 결과 요약"))
         for path, clen in writes:
-            wid = uuid.uuid4().hex
+            wid = _uuid()
             tool_uses.append(_tool_use(wid, "fs_write",
                                        {"command": "create", "path": path,
                                         "file_text": "x" * clen}))
@@ -115,16 +149,17 @@ def _build_history(mode, model_id, *, with_subagent_call=False):
     # 마지막: 남은 도구 결과 + 종료 응답
     history.append({
         "user": _user_toolresults(pending_results),
-        "assistant": _assistant_response(uuid.uuid4().hex, "파이프라인 완료."),
+        "assistant": _assistant_response(_uuid(), "파이프라인 완료."),
         "request_metadata": _rm(mode, model_id, 800, 200, 100, 20000),
     })
     return history
 
 
-def _conv(mode, model_id, rate_unit, *, with_subagent_call=False):
+def _conv(mode, model_id, rate_unit, *, with_subagent_call=False, marker_name="STAGE_BEGIN"):
     return {
-        "conversation_id": uuid.uuid4().hex,
-        "history": _build_history(mode, model_id, with_subagent_call=with_subagent_call),
+        "conversation_id": _uuid(),
+        "history": _build_history(mode, model_id, with_subagent_call=with_subagent_call,
+                                  marker_name=marker_name),
         "model_info": _model_info(model_id, rate_unit),
         "transcript": [], "tools": {"native___": []},
     }
@@ -132,21 +167,29 @@ def _conv(mode, model_id, rate_unit, *, with_subagent_call=False):
 
 # ── 공개 생성기 ──────────────────────────────────────────────────────────
 
-def plan_conv(with_null_tokens=True):
+def plan_conv(with_null_tokens=True, *, marker_name="STAGE_BEGIN"):
     """plan_credit 모드 대화 (model_info.rate_unit="Credit", model_id="auto").
 
     with_null_tokens=True(기본, REQ-003 실측대로)면 request_metadata의 토큰
     필드가 전부 None — kiro.usage_or_none이 None(미측정)을 반환해야 한다.
     False는 스파이크의 결함(가짜 토큰 채움)을 재현하는 음성 대조용으로만 쓴다 —
     정상 fixture로 하류 테스트에 쓰지 않는다.
+
+    marker_name: generalization REQ-013(커스텀 마커) 픽스처용 — 기본은 도메인
+    중립 기본 마커(STAGE_BEGIN).
     """
     mode = "plan_credit" if with_null_tokens else "plan_credit_debug_filled"
-    return _conv(mode, "auto", "Credit")
+    return _conv(mode, "auto", "Credit", marker_name=marker_name)
 
 
-def bedrock_conv():
-    """bedrock_token 모드 대화 (구체 Anthropic/Bedrock model_id, USD 단가). 토큰 채움."""
-    return _conv("bedrock_token", "anthropic.claude-sonnet-4-20250514", "USD")
+def bedrock_conv(*, marker_name="STAGE_BEGIN"):
+    """bedrock_token 모드 대화 (구체 Anthropic/Bedrock model_id, USD 단가). 토큰 채움.
+
+    marker_name: generalization REQ-013(커스텀 마커) 픽스처용 — 기본은 도메인
+    중립 기본 마커(STAGE_BEGIN).
+    """
+    return _conv("bedrock_token", "anthropic.claude-sonnet-4-20250514", "USD",
+                 marker_name=marker_name)
 
 
 def unknown_conv():
@@ -157,7 +200,7 @@ def unknown_conv():
 def sparse_marker_conv():
     """마커 2개(<3) 대화 — usability REQ-004(빈 stages → 단계 표 생략) 트리거용.
 
-    _STAGE_PLAN 4단계 중 앞 2단계 history 항목만 남긴다 → LEGACY 마커 2개.
+    _STAGE_PLAN 4단계 중 앞 2단계 history 항목만 남긴다 → 마커 2개.
     marker_view 는 마커<3 대화를 파이프라인 run 으로 세지 않으므로 stages 가 빈다.
 
     ⚠️  마커 필터링 필수: parse_sequence는 각 마커를 (a) 명령 텍스트 리터럴과

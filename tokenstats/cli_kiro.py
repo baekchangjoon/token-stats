@@ -35,13 +35,19 @@ def _parse(argv):
     ap.add_argument("--endpoints", type=Path, default=None,
                     help="endpoints.json (생략 시 EP 교차보정 비활성 — limits에 표기)")
     ap.add_argument("--profile", default=None,
-                    help="프로파일 TOML — 이 CLI 에서는 [paths] 해석 용도만 (usability REQ-015)")
+                    help="프로파일 TOML — [paths] 해석뿐 아니라 [markers]/[stage_schema]/"
+                         "[classify] 도메인 섹션도 적용한다 (generalization REQ-012, "
+                         "usability REQ-015 대체)")
     return ap.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = _parse(argv if argv is not None else sys.argv[1:])
-    # usability REQ-015: --profile 은 [paths] 해석 용도만 — 도메인 섹션 미적용.
+    # generalization REQ-012가 usability REQ-015("[paths] 해석 용도만")를 대체한다 —
+    # --profile 이 주어지면 [paths] 뿐 아니라 [markers]/[stage_schema]/[classify]도
+    # marker_view/report에 전달돼 적용된다. [paths]만 있는 프로파일은 그 섹션들이
+    # 도메인 기본값이라 회귀가 없다.
+    profile = None
     if args.profile is not None:
         try:
             profile = load_profile(args.profile)
@@ -127,7 +133,7 @@ def main(argv=None) -> int:
             return 2
 
     lv = ledger_view.build(units, billing)
-    mv = marker_view.build(convs, billing, ep_keys)
+    mv = marker_view.build(convs, billing, ep_keys, profile=profile)
 
     limits = report.collect_limits(billing)
     if len(modes) > 1:
@@ -144,7 +150,7 @@ def main(argv=None) -> int:
                              billing=billing, ledger_v=lv, marker_v=mv,
                              warnings=warnings, limits=limits)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(report.build(stats))
+    args.out.write_text(report.build(stats, profile=profile))
     print(f"written: {args.out}")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
