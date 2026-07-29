@@ -1,4 +1,7 @@
-"""REQ-016 — stats.json 계약."""
+"""REQ-016 — stats.json 계약 (demo 데이터 승계, generalization REQ-024).
+
+인벤토리 #4 승계. marker_sets 소비 계약(REQ-004b)도 demo 선언 기준으로 유지된다.
+"""
 import json
 import re
 
@@ -8,13 +11,13 @@ from tokenstats.stage.render import limits_text
 
 
 def test_req016_token_stats_emits_stats_json(repo, sut, tmp_path):
-    prior = repo / "results" / "prior-e44fa24"
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     p = run(["-m", "tokenstats.cli_token",
-             "--ledger", str(prior / "run_ledger.jsonl"),
-             "--runs", str(prior / "runs"),
-             "--endpoints", str(prior / "endpoints.json"),
-             "--sut", str(sut), "--profile", "session1",
+             "--ledger", str(demo / "run_ledger.jsonl"),
+             "--runs", str(demo / "runs"),
+             "--endpoints", str(demo / "endpoints.json"),
+             "--sut", str(sut), "--profile", "demo",
              "--out", str(out), "--json", str(js)], cwd=repo)
     assert p.returncode == 0, p.stderr
     data = json.loads(js.read_text())
@@ -25,11 +28,12 @@ def test_req016_token_stats_emits_stats_json(repo, sut, tmp_path):
 
 
 def test_req016_stage_stats_emits_stats_json(repo, sut, tmp_path):
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     p = run(["-m", "tokenstats.cli_stage",
-             "--runs", str(repo / "results" / "runs"),
-             "--endpoints", str(repo / "results" / "endpoints.json"),
-             "--sut", str(sut), "--profile", "rv3", "--reps", "41", "42", "43",
+             "--runs", str(demo / "runs"),
+             "--endpoints", str(demo / "endpoints.json"),
+             "--sut", str(sut), "--profile", "demo", "--reps", "1", "2",
              "--out", str(out), "--json", str(js)], cwd=repo)
     assert p.returncode == 0, p.stderr
     data = json.loads(js.read_text())
@@ -43,32 +47,34 @@ def test_req016_stage_stats_emits_stats_json(repo, sut, tmp_path):
 
 
 def test_req016_skipped_view_records_reason(repo, sut, tmp_path):
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     run(["-m", "tokenstats.cli_token",
-         "--ledger", str(repo / "results" / "run_ledger.jsonl"),
-         "--runs", str(repo / "results" / "runs"),
-         "--endpoints", str(repo / "results" / "endpoints.json"),
-         "--sut", str(sut), "--profile", "rv3",
+         "--ledger", str(demo / "run_ledger.jsonl"),
+         "--runs", str(demo / "runs"),
+         "--profile", "demo",
          "--out", str(out), "--json", str(js)], cwd=repo)
     data = json.loads(js.read_text())
+    # --sut/--endpoints 미지정 → 뷰 C(SUT 코드 크기 w 조인 필요)는 사유와 함께 생략
     assert data["views"]["C"]["rendered"] is False
     assert data["views"]["C"]["skipped_reason"]
 
 
 def test_req016_attribution_marks_heuristic_vs_measured(repo, sut, tmp_path):
-    prior = repo / "results" / "prior-e44fa24"
+    """team(subagent 토폴로지)은 실측, solo(view_groups.A 휴리스틱 구간)는 heuristic."""
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     run(["-m", "tokenstats.cli_token",
-         "--ledger", str(prior / "run_ledger.jsonl"),
-         "--runs", str(prior / "runs"),
-         "--endpoints", str(prior / "endpoints.json"),
-         "--sut", str(sut), "--profile", "session1",
+         "--ledger", str(demo / "run_ledger.jsonl"),
+         "--runs", str(demo / "runs"),
+         "--endpoints", str(demo / "endpoints.json"),
+         "--sut", str(sut), "--profile", "demo",
          "--out", str(out), "--json", str(js)], cwd=repo)
     data = json.loads(js.read_text())
     groups = data["views"]["A"]["groups"]
     attrs = {g["label"]: g["attribution"] for g in groups}
-    assert attrs["batched (스테이지당 1스폰)"] == "measured"
-    assert any(v == "heuristic" for k, v in attrs.items() if "flat" in k)
+    assert attrs["team"] == "measured"
+    assert attrs["solo"] == "heuristic"
 
 
 # ── M1: stats.json 수치를 골든 md와 교차 고정 ──────────────────────────────
@@ -85,95 +91,116 @@ from pathlib import Path
 GOLDEN = Path(__file__).parent / "golden"
 
 
-def test_m1_stage_stats_json_cross_pins_c_prime_against_golden(repo, sut, tmp_path):
-    """C′(flat/opus) 셀의 w_m/비용/탄성 리프 값이 stage-stats 골든 표 수치와 같다."""
-    out, js = tmp_path / "r.md", tmp_path / "r.json"
-    p = run(["-m", "tokenstats.cli_stage",
-             "--runs", str(repo / "results" / "runs"),
-             "--endpoints", str(repo / "results" / "endpoints.json"),
-             "--sut", str(sut), "--profile", "rv3", "--reps", "41", "42", "43",
-             "--out", str(out), "--json", str(js)], cwd=repo)
-    assert p.returncode == 0, p.stderr
-    golden_text = (GOLDEN / "stage-stats.rv3.md").read_text()
-
-    # 골든의 "### flat/opus" C′ 절 첫 등장 = flat/opus 셀 (첫 데이터 컬럼/첫 섹션).
-    m = re.search(r"\| GET /items/sync \| ([\d,]+) \| ([\d.]+)x \| \$([\d.]+) \| ([\d.]+)x \|",
-                  golden_text)
-    assert m, "골든에서 C′ flat/opus의 GET /items/sync 행을 찾지 못했다"
-    g_wm, g_wm_ratio, g_cost, g_cost_ratio = (int(m.group(1).replace(",", "")),
-                                              float(m.group(2)), float(m.group(3)),
-                                              float(m.group(4)))
-    m2 = re.search(r"log-log 탄성 α=([-\d.]+), r=([-\d.]+) \(n=(\d+)\)", golden_text)
-    assert m2, "골든에서 C′ flat/opus의 log-log 탄성 줄을 찾지 못했다"
-    g_alpha, g_r, g_n = float(m2.group(1)), float(m2.group(2)), int(m2.group(3))
-
-    data = json.loads(js.read_text())
-    c_flat_opus = data["views"]["C_prime"]["cells"][0]
-    assert c_flat_opus["label"] == "flat/opus"
-    row = next(r for r in c_flat_opus["rows"] if r["endpoint"] == "GET /items/sync")
-    assert row["w_m_tokens"] == g_wm
-    assert round(row["w_m_ratio"], 1) == g_wm_ratio
-    assert round(row["cost_usd"], 2) == g_cost
-    assert round(row["cost_ratio"], 2) == g_cost_ratio
-    elasticity = c_flat_opus["elasticity"]
-    assert round(elasticity["alpha"], 2) == g_alpha
-    assert round(elasticity["r"], 2) == g_r
-    assert elasticity["n"] == g_n
-
-
 def test_m1_stage_stats_json_cross_pins_a_prime_against_golden(repo, sut, tmp_path):
-    """A′(flat/opus) prestep 단계의 cost_usd/share가 stage-stats 골든 표 수치와 같다."""
+    """A′(solo) plan 단계의 cost_usd/share가 stage-stats 골든 표 수치와 같다."""
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     p = run(["-m", "tokenstats.cli_stage",
-             "--runs", str(repo / "results" / "runs"),
-             "--endpoints", str(repo / "results" / "endpoints.json"),
-             "--sut", str(sut), "--profile", "rv3", "--reps", "41", "42", "43",
+             "--runs", str(demo / "runs"),
+             "--endpoints", str(demo / "endpoints.json"),
+             "--sut", str(sut), "--profile", "demo", "--reps", "1", "2",
              "--out", str(out), "--json", str(js)], cwd=repo)
     assert p.returncode == 0, p.stderr
-    golden_text = (GOLDEN / "stage-stats.rv3.md").read_text()
+    golden_text = (GOLDEN / "stage-stats.demo.md").read_text()
 
-    # A′ 표의 prestep 행 — 첫 데이터 컬럼(flat/opus)의 "$비용 (비중%)"만 뽑는다.
-    m = re.search(r"\| prestep \| 환경/스키마 파악 \| \$([\d.]+) \((\d+)%\)", golden_text)
-    assert m, "골든에서 A′ prestep 행을 찾지 못했다"
+    # A′ 표의 plan 행 — 첫 데이터 컬럼(solo)의 "$비용 (비중%)"만 뽑는다.
+    m = re.search(r"\| plan \| 계획 \| \$([\d.]+) \((\d+)%\)", golden_text)
+    assert m, "골든에서 A′ plan 행을 찾지 못했다"
     g_cost, g_share_pct = float(m.group(1)), int(m.group(2))
 
     data = json.loads(js.read_text())
-    a_flat_opus = data["views"]["A_prime"]["cells"][0]
-    assert a_flat_opus["label"] == "flat/opus"
-    stage = next(s for s in a_flat_opus["stages"] if s["stage"] == "prestep")
+    a_solo = next(c for c in data["views"]["A_prime"]["cells"] if c["label"] == "solo")
+    stage = next(s for s in a_solo["stages"] if s["stage"] == "plan")
     assert round(stage["cost_usd"], 2) == g_cost
     assert round(stage["share"] * 100) == g_share_pct
 
 
 def test_m1_token_stats_json_cross_pins_view_a_against_golden(repo, sut, tmp_path):
-    """token-stats(session1) 뷰 A batched/prestep의 cost_usd/share/output_tokens가
-
-    골든 표 수치와 같다.
-    """
-    prior = repo / "results" / "prior-e44fa24"
+    """token-stats(demo) 뷰 A team/plan의 cost_usd/share/output_tokens가 골든 표
+    수치와 같다."""
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     p = run(["-m", "tokenstats.cli_token",
-             "--ledger", str(prior / "run_ledger.jsonl"),
-             "--runs", str(prior / "runs"),
-             "--endpoints", str(prior / "endpoints.json"),
-             "--sut", str(sut), "--profile", "session1",
+             "--ledger", str(demo / "run_ledger.jsonl"),
+             "--runs", str(demo / "runs"),
+             "--endpoints", str(demo / "endpoints.json"),
+             "--sut", str(sut), "--profile", "demo",
              "--out", str(out), "--json", str(js)], cwd=repo)
     assert p.returncode == 0, p.stderr
-    golden_text = (GOLDEN / "token-stats.session1.md").read_text()
+    golden_text = (GOLDEN / "token-stats.demo.md").read_text()
 
-    m = re.search(r"\| prestep \| 테스트 환경 구성\(1회\) \| \$([\d.]+) \| (\d+)% "
+    m = re.search(r"\| plan \| 계획 \| \$([\d.]+) \| (\d+)% "
                   r"\| ([\d.]+)K \| ([\d.]+)M \| (\d+)K \|", golden_text)
-    assert m, "골든에서 뷰 A batched의 prestep 행을 찾지 못했다"
+    assert m, "골든에서 뷰 A team의 plan 행을 찾지 못했다"
     g_cost, g_share_pct, g_out_k, g_cr_m, g_cw_k = (
         float(m.group(1)), int(m.group(2)), float(m.group(3)), float(m.group(4)),
         int(m.group(5)))
 
     data = json.loads(js.read_text())
     groups = data["views"]["A"]["groups"]
-    batched = next(g for g in groups if g["label"] == "batched (스테이지당 1스폰)")
-    stage = next(s for s in batched["stages"] if s["stage"] == "legacy-exp-prestep")
+    team = next(g for g in groups if g["label"] == "team")
+    stage = next(s for s in team["stages"] if s["stage"] == "plan")
     assert round(stage["cost_usd"], 2) == g_cost
     assert round(stage["share"] * 100) == g_share_pct
     assert round(stage["output_tokens"] / 1000, 1) == g_out_k
     assert round(stage["cache_read_tokens"] / 1e6, 1) == g_cr_m
     assert round(stage["cache_write_tokens"] / 1000) == g_cw_k
+
+
+def test_m1_stage_stats_json_cross_pins_c_prime_against_golden():
+    """C′(엔드포인트별 비용 vs 메소드 크기)의 render() md 출력과 _stats_views() JSON
+    리프가 같은 입력에서 같은 수치를 낸다.
+
+    demo 데이터셋은 실제 엔드포인트가 3개뿐이라 `len(ep_meds) < 4` 가드에 걸려
+    C′가 항상 "표본 부족"으로 생략된다(views/c_endpoint.py의 elasticity 분기와
+    동일한 구조적 한계 — tests/test_no_false_claims.py 참고). 그래서 이 계약만은
+    render()/`_stats_views()`를 합성 4-EP 입력으로 직접 호출해 두 독립 순회가
+    md/JSON에서 각각 계산한 w_m/비용/탄성 수치가 서로 어긋나지 않는지(자기
+    교차고정) 검증한다 — golden 파일이 아니라 두 실제 프로덕션 함수를 서로
+    맞세우는 방식으로 같은 회귀(한쪽 순회만 바뀌어 표류)를 잡는다.
+    """
+    from tokenstats.core.domain import StageDef, StageSchema
+    from tokenstats.core.profile import Cell, Profile
+    from tokenstats.stage.render import _stats_views, render
+
+    keys = ["GET /x0", "GET /x1", "GET /x2", "GET /x3"]
+    ws = [10, 20, 40, 80]
+    costs = [2.0, 4.0, 8.0, 16.0]
+    ms = {k: {"w_m_tokens": w} for k, w in zip(keys, ws)}
+
+    stage_schema = StageSchema(stages=(StageDef(id="build", unit="build", role="구현"),))
+    cell = Cell(label="solo", arm="solo", model="m", topology="direct",
+               template_like=False, pack_based=False)
+    profile = Profile(name="synthetic", cells=[cell], default_reps=[1], n=1,
+                      run_id_template="{arm}-n{n}-r{rep}", stage_schema=stage_schema)
+    reps = [1]
+    data = {"solo": {1: {
+        "stage": {"build": [sum(costs), 1000]},
+        "art": {}, "reason": {},
+        "ep": dict(zip(keys, costs)),
+        "total": sum(costs),
+        "recon": [],
+    }}}
+
+    md_text = render(data, reps, "v-synthetic", profile, ms)
+    m = re.search(r"\| GET /x0 \| ([\d,]+) \| ([\d.]+)x \| \$([\d.]+) \| ([\d.]+)x \|", md_text)
+    assert m, "합성 C′ 표에서 GET /x0 행을 찾지 못했다"
+    md_wm, md_wm_ratio, md_cost, md_cost_ratio = (int(m.group(1).replace(",", "")),
+                                                  float(m.group(2)), float(m.group(3)),
+                                                  float(m.group(4)))
+    m2 = re.search(r"log-log 탄성 α=([-\d.]+), r=([-\d.]+) \(n=(\d+)\)", md_text)
+    assert m2, "합성 C′ 표에서 log-log 탄성 줄을 찾지 못했다"
+    md_alpha, md_r, md_n = float(m2.group(1)), float(m2.group(2)), int(m2.group(3))
+
+    stats = _stats_views(data, reps, profile.cells, ms, stage_schema)
+    c_solo = stats["C_prime"]["cells"][0]
+    assert c_solo["label"] == "solo"
+    row = next(r for r in c_solo["rows"] if r["endpoint"] == "GET /x0")
+    assert row["w_m_tokens"] == md_wm
+    assert round(row["w_m_ratio"], 1) == md_wm_ratio
+    assert round(row["cost_usd"], 2) == md_cost
+    assert round(row["cost_ratio"], 2) == md_cost_ratio
+    elasticity = c_solo["elasticity"]
+    assert round(elasticity["alpha"], 2) == md_alpha
+    assert round(elasticity["r"], 2) == md_r
+    assert elasticity["n"] == md_n
