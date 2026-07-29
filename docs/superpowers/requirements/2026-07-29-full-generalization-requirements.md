@@ -415,10 +415,10 @@
 | REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🟢 (Task 11 — guide.md에 데모 흐름 + "9. kiro 마커 전달 흐름(kiro-run → kiro-stats)" 절 신설, profile-schema.md에 `ep_ref` 절 신규 + "빈 기본값"/marker_sets 문구 보강 + rv3 예시를 일반화된 예시로 교체, stats-json-contract.md의 legacy-exp-step3/prestep 예시 중립화, ledger-contract.md/kn-estimator-contract.md 현행화, SKILL.md 2종에 examples/demo 경로 + STAGE_BEGIN(중립 마커) 추가, CLAUDE.md 골든 조항을 "현행 출력의 회귀 앵커"로 교체) |
 | REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🟢 (Task 9 — 인벤토리 22행 전 행 처분 완료: #1~10·#15·#17(비-kiro)·#18 승계, #15 부속(vtc_glob) 폐기 사유 명시(#21 test_kn.py는 Task 8에서 기폐기), #15 중 3파일(view_a_attribution_sentence·view_b_zero_denom·view_d_cost_comparison)은 합성 픽스처만 사용해 마이그레이션 불요(무변경 처분), 나머지 행은 Task 1~8이 이미 처분) |
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🟢 (Task 9 — test_guards/test_usability/test_dogfood_fixes 전부 green, README 재현 1건(test_req007)만 Task 11에서 승계) |
-| REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
+| REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🟢 (Task 12 — `.venv/bin/python -m pytest tests -q -rs` 실측: 399 passed, 1 skipped, 0 failed. 스킵 1건은 `tests/test_narrate.py:132`(`TOKENSTATS_E2E_LLM=1`일 때만 도는 실제 LLM 호출 테스트 — 환경/비용 의존 사유 명시, 비용 유발 회피를 위해 이번 회귀에서 `TOKENSTATS_E2E_LLM=1`은 돌리지 않음). 매트릭스 27행 전수 실측 대조 완료 — 불일치 0건) |
 | REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
 
-Coverage: 26/27 green (96%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). Task 11에서 REQ-001(게이트 잔여 정리 완료)·REQ-021·REQ-022가 green 전환. 잔여 red: REQ-025(전체 스위트 최종 실측·매트릭스 마감 — Task 12). 참고로 Task 11 시점 전체 스위트 실측은 399 passed, 1 skipped(LLM 환경 의존, 실패 0) — Task 12에서 공식 확정.
+Coverage: 27/27 green (100%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). Task 12에서 REQ-025가 green 전환하며 완료: 매트릭스 27행 전수를 실제 테스트 파일과 이름 대조(REQ-019·023은 plan 기록/인벤토리 표 확인)했고 불일치 0건. 전체 스위트 공식 확정: 399 passed, 1 skipped(LLM 환경 의존, 사유 명시), 실패 0.
 
 ## 커버리지 규칙
 

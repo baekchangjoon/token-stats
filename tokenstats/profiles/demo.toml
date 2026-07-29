@@ -1,8 +1,10 @@
 # tokenstats/profiles/demo.toml
 # 동봉 합성 데이터셋(examples/demo/) 프로파일 — generalization REQ-015/017.
 # 도메인(마커·단계 체계·marker_sets)을 명시 선언한다: core/domain.py의 기본값은
-# 여전히 이전 실험의 상수라서, 이 섹션을 생략하면 demo 데이터가 전혀 귀속되지 않는다
-# (의도된 상태 — 범용화 ①·②가 실제로 이 데모에서 동작함을 증명한다).
+# 이제 빈/중립이다(범용화 ①·②, generalization REQ-025) — stage_schema·marker_sets
+# 기본값은 빈 값이고, 이 프로파일이 도메인 전체를 선언한다. 이 섹션을 생략하면
+# demo 데이터가 전혀 귀속되지 않는다(의도된 상태 — 범용화 ①·②가 실제로 이 데모에서
+# 동작함을 증명한다).
 name = "demo"
 default_reps = [1, 2]
 n = 3

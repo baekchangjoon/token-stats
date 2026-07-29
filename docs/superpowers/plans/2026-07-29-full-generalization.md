@@ -495,9 +495,9 @@ SDD 관례에 대한 명시적 예외).
 
 ### Task 12: 최종 회귀 + 매트릭스 마감 (REQ-025)
 
-- [ ] Step 1: 전체 스위트 — 실패 0, 스킵은 LLM 환경 1건 등 명시 사유만(`pytest -rs`로 사유 열거를 리포트).
-- [ ] Step 2: 매트릭스 전 행 실측 대조(테스트명 grep) 후 Coverage 갱신(대상 26 = Must 25 + Should 1 — REQ-004b 추가 반영).
-- [ ] Step 3: 커밋. PR 게이트(스펙 준수·품질 리뷰)는 plan 완료 후 별도 수행.
+- [x] Step 1: 전체 스위트 — 실패 0, 스킵은 LLM 환경 1건 등 명시 사유만(`pytest -rs`로 사유 열거를 리포트). 실측: 399 passed, 1 skipped(`tests/test_narrate.py:132`, `TOKENSTATS_E2E_LLM=1` 환경 의존), 0 failed.
+- [x] Step 2: 매트릭스 전 행 실측 대조(테스트명 grep) 후 Coverage 갱신(대상 27 = Must 26(REQ-004b·026 포함) + Should 1(REQ-011)). 27행 전부 실제 테스트와 이름 대조 완료 — 불일치 0건. Coverage 27/27 (100%).
+- [x] Step 3: 커밋. PR 게이트(스펙 준수·품질 리뷰)는 plan 완료 후 별도 수행.
 
 ---
 
