@@ -1,6 +1,6 @@
 # kn-estimator 상세 가이드 — 동작 원리 · 동작 방식 · 사용 방법
 
-> 대상 독자: LLM 테스트 생성 파이프라인(legacy-exp 등)을 새 프로젝트에 적용하기 전에
+> 대상 독자: LLM 테스트 생성 파이프라인을 새 프로젝트에 적용하기 전에
 > "몇 개 엔드포인트(N)를, 몇 개씩 묶어서(K), 얼마의 비용/시간으로" 돌릴지 계획해야
 > 하는 엔지니어. LLM 호출 없이 파일 스캔만으로 수 초 안에 답을 낸다.
 
@@ -8,7 +8,7 @@
 
 ## 1. 왜 필요한가 (문제 정의)
 
-실측 43 run(LegacySUT, `results/run_ledger.jsonl`)에서 확인된 사실:
+실측 43 run(단일 프로젝트 실측, `results/run_ledger.jsonl`)에서 확인된 사실:
 
 1. **단일 LLM 세션의 비용은 엔드포인트 수 N에 대해 2차(quadratic)로 증가한다.**
    세션이 엔드포인트를 처리할수록 도구 결과가 대화에 누적되고(엔드포인트당 +16~26K
@@ -56,7 +56,7 @@ cache write 2.0x·read 0.1x — Claude Code 1h 캐시)이며 calibration.json에
 
 ### 2.2 프로젝트 간 이전 — w 공변량
 
-캘리브레이션은 특정 프로젝트(LegacySUT) 실측이므로, 대상 프로젝트의 엔드포인트가
+캘리브레이션은 특정 프로젝트 실측이므로, 대상 프로젝트의 엔드포인트가
 더 무겁거나 가벼우면 보정이 필요하다. 엔드포인트 i의 정적 작업량 `w_i`(§3.2)를
 프로젝트 평균으로 나눈 상대값 `ŵ_i`로 δ·out·τ를 곱셈 스케일한다:
 
@@ -212,7 +212,6 @@ python3 tools/kn_estimator/estimate.py /path/to/your-spring-project \
 | `calibrate.py` | 실측 원장·트랜스크립트 → 셀별 계수 (env/EP 2점 분해) |
 | `model.py` | 청크 시뮬레이션 + 예측구간 (α 민감도 × run 분산 밴드) |
 | `plan.py` | 컨트롤러 친화 FFD 파티션 + W_target 그리드 최적화 |
-| `tests/test_kn.py` | 검증 10종 (hold-out, LOO 커버리지, 불변식, 스모크) |
 
 설계 근거와 3벤더 리뷰 반영 내역: `docs/superpowers/specs/2026-07-09-kn-estimator-design.md`,
 `docs/superpowers/reviews/2026-07-09-kn-estimator-review-triage.md`.

@@ -1,9 +1,8 @@
 # PR·main 머지 테스트 게이트.
 #
-# SUT(legacy-sut — gitignore된 핀 전용 클론)가 CI에는 없으므로, sut 픽스처를 쓰는
-# 테스트(골든 E2E 포함)는 conftest의 skip 규칙대로 건너뛴다 — 로컬 기준
-# 174 passed 중 CI에서는 143 passed + 32 skipped가 기대치다(2026-07-20 실측).
-# 골든 게이트의 완전 검증은 SUT 클론이 있는 로컬에서 수행한다 (README·CLAUDE.md).
+# `sut` 픽스처는 저장소에 커밋된 합성 SUT(`examples/demo/sut`, generalization
+# REQ-016)를 가리킨다 — 별도 클론이 필요 없어 CI에서도 로컬과 동일하게 상시
+# 실행된다(스킵 없음, 이전의 핀 전용 외부 클론 체계는 폐지).
 name: tests
 
 on:

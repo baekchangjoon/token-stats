@@ -3,6 +3,10 @@
 두 도구 모두 데이터 경로를 CLI 인자로 받는다(REQ-001). 그래서 '가짜 저장소 루트'가
 필요 없다 — 테스트는 실제 경로를 인자로 넘긴다. (legacy token_stats.py가 ROOT 기준으로
 results/를 읽던 시절에 필요했던 session1_root 심링크 픽스처는 제거됐다.)
+
+`sut` 픽스처는 gitignore된 핀 전용 외부 클론이 아니라 저장소에 커밋된 합성
+SUT(`examples/demo/sut`, generalization REQ-016)를 가리킨다 — 별도 클론 없이
+상시 실행된다(스킵 없음).
 """
 import os
 import subprocess
@@ -12,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 PY = str(REPO / ".venv" / "bin" / "python")
-SUT = REPO / "legacy-sut"
+SUT = REPO / "examples" / "demo" / "sut"
 
 
 @pytest.fixture(scope="session")
@@ -22,9 +26,6 @@ def repo() -> Path:
 
 @pytest.fixture(scope="session")
 def sut() -> Path:
-    if not (SUT / "pom.xml").exists():
-        pytest.skip("legacy-sut SUT 없음 — gitignore된 핀 전용 클론이다. "
-                    "HANDOFF §2 참조하여 7e21b18을 클론하라.")
     return SUT
 
 

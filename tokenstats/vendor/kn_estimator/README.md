@@ -13,7 +13,6 @@ python3 estimate.py <project_root> --mode template --model sonnet
 # → <project_root>/.kn/kn-report.md, kn-plan.json
 
 python3 calibrate.py    # 실측 원장에서 캘리브레이션 재생성 (게이트 통과 run만)
-python3 tests/test_kn.py
 ```
 
 ## 원리
@@ -28,5 +27,4 @@ w_i는 δ·out·τ의 곱셈 공변량(ŵ^α, α는 fit 또는 0.5±민감도)�
 - **절대 USD 비보증** — 단일 프로젝트 캘리브레이션. 주 용도는 상대 비교와 청크 플랜.
 - 예측구간 = α 민감도(좁은 CI) × run 분산 밴드(넓은 CI, 실측 ±30~46%).
 - 미캘리브레이션 셀은 `insufficient_calibration` (게이트 통과 run 2개 미만).
-- 검증: N hold-out, LOO 예측구간 커버리지(11/12), 순서 보존, 외부 프로젝트 스모크
-  — `tests/test_kn.py`.
+- 검증: N hold-out, LOO 예측구간 커버리지(11/12), 순서 보존, 외부 프로젝트 스모크.

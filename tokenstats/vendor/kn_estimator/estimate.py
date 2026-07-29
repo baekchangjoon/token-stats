@@ -77,7 +77,7 @@ def main():
     top = sorted(sls, key=lambda s: -s["w_tokens"])[:10]
     lines = [
         "# kn-estimator 보고서", "",
-        "> **절대 USD는 비보증** — 캘리브레이션은 단일 프로젝트(LegacySUT) 실측 기반이며,",
+        "> **절대 USD는 비보증** — 캘리브레이션은 단일 프로젝트 실측 기반이며,",
         "> 이 보고서의 주 용도는 모드·모델·청크 구성의 **상대 비교**다. 토큰 추정은 bytes/4",
         "> 근사(fallback)를 사용한다.", "",
         f"- 대상: `{args.project_root}`",

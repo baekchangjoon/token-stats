@@ -79,10 +79,21 @@ class _Index:
 
 
 def _injected_types(src):
+    """주입 타입 후보 집합.
+
+    SPRING_INFRA는 슬라이스 크기 계산에서 제외할 프레임워크 타입이지만,
+    EXTERNAL_CALL_TYPES(RestTemplate/WebClient)는 SPRING_INFRA의 부분집합이면서도
+    `visit()`의 external_call 판정 대상이어야 한다. 필터에서 그냥 빼버리면
+    `visit()`까지 도달하지 못해 분기⑤(external_call)가 죽은 코드가 된다 — 그래서
+    "SPRING_INFRA이지만 EXTERNAL_CALL_TYPES인 것"은 필터를 통과시켜 visit()이
+    판정하게 하고, 그 외 SPRING_INFRA는 기존대로 걸러낸다.
+    """
     types = set(FIELD_INJ_RE.findall(src))
     for params in CTOR_PARAM_RE.findall(src):
         types.update(TYPE_IN_PARAM_RE.findall(params))
-    return {t for t in types if t not in SPRING_INFRA and not t.startswith(("String", "Long", "Int", "Map", "List"))}
+    return {t for t in types
+            if (t not in SPRING_INFRA or t in EXTERNAL_CALL_TYPES)
+            and not t.startswith(("String", "Long", "Int", "Map", "List"))}
 
 
 def _handler_span_tokens(controller_src, handler):
