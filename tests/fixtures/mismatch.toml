@@ -1,0 +1,18 @@
+# tests/fixtures/mismatch.toml
+# generalization REQ-020 — demo 데이터와 의도적으로 어긋나는 run_id를 기대하는
+# 테스트 전용 프로파일. examples/demo/runs 에는 solo-n3-r1/r2, team-n3-r1만
+# 있으므로, arm은 "solo"로 실제 데이터와 겹치되(힌트 경로 노출) n/rep 대역을
+# 8/41로 어긋나게 해 run_id 교집합을 의도적으로 0건으로 만든다
+# (tests/test_guards.py의 REQ-009 교집합 진단 계약이 이 프로파일을 소비한다).
+name = "mismatch"
+default_reps = [41]
+n = 8
+run_id_template = "{arm}-n{n}-r{rep}"
+
+[[cells]]
+label = "solo"
+arm = "solo"
+model = "sonnet"
+topology = "direct"
+template_like = false
+pack_based = false
