@@ -356,7 +356,7 @@ def test_demo_analysis_stages_nonempty():
 
 **Files:**
 - Modify: `tokenstats/cli_kiro.py`(도메인 섹션 적용 — usability REQ-015 주석 교체), `tokenstats/kiro/marker_view.py`(`build(convs, billing, ep_keys, profile=None)` — parse_sequence에 profile 전달), `tokenstats/kiro/report.py`(`build(stats, profile=None)` — `_stage_table` 정렬을 profile.stage_schema.ids로, 빈 스키마면 등장순)
-- Modify: `tests/fixtures/kiro/build.py`(마커 `STAGE_BEGIN`, 단계 plan/build/verify, uuid 시드화 — REQ-017 연동), 인벤토리 #17(kiro 부분)·#19 테스트 승계
+- Modify: `tests/fixtures/kiro/build.py`(마커 `STAGE_BEGIN`, 단계 plan/build/verify, uuid 시드화 — REQ-017 연동), `proof/kiro_e2e.py`(legacy-repo 언급 산문 중립화 — Task 2 리뷰 배정), 인벤토리 #17(kiro 부분)·#19 테스트 승계
 - Test: `tests/e2e/test_generalization.py`::test_gen_req006/req012/req013
 
 **핵심 코드(마커 중립 픽스처)** — build.py의 `_STAGE_PLAN`·마커 문자열:
@@ -429,7 +429,7 @@ def test_branch5_external_call_flag(): ...        # RestTemplate → ext_flag Tr
 말 것(보장 안 됨). 분기④의 중앙값 보정은 `unresolved and w_tokens < med`일 때만
 발화하므로 **미해석 핸들러의 자체 코드 크기를 다른 EP들의 중앙값보다 작게 설계**해야
 한다 — SUT 작성 시 이 제약을 지켜라.)
-- Modify: `tests/conftest.py`(legacy-sut fixture → `sut = examples/demo/sut` 상시 fixture, 스킵 제거), `tokenstats/core/endpoints.py`(인벤토리 유틸 삭제 — `load_endpoints`/`EndpointsFormatError`만 유지), `tokenstats/vendor/kn_estimator/estimate.py`(LegacySUT 문자열 → "단일 프로젝트 실측 기반"), `vendor/kn_estimator/GUIDE.md` 정리.
+- Modify: `tests/conftest.py`(legacy-sut fixture → `sut = examples/demo/sut` 상시 fixture, 스킵 제거), `.gitignore`(`legacy-sut/` 라인 제거)·`.github/workflows/tests.yml`(legacy-sut 주석 갱신 — Task 2 리뷰 배정), `tokenstats/core/endpoints.py`(인벤토리 유틸 삭제 — `load_endpoints`/`EndpointsFormatError`만 유지), `tokenstats/vendor/kn_estimator/estimate.py`(LegacySUT 문자열 → "단일 프로젝트 실측 기반"), `vendor/kn_estimator/GUIDE.md` 정리.
 - Delete: (Task 2에서 못 지운 경우) vendor test_kn.py.
 
 - [ ] Step 1 red(5분기) → Step 2 scan.py external_call 수정 + sut 보강(분기 미달 시 Task 1 generate.py 수정 — 결정성 테스트 재생성 포함) → Step 3 잔재 제거 → Step 4 green(`pytest tests/unit/test_kn_estimator_branches.py tests/e2e/test_generalization.py -q` — 전체 스위트는 Task 9 전까지 red 예상) + 커밋(+REQ-003/016 🟢).
