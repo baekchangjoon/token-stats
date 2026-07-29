@@ -265,7 +265,7 @@ def test_gen_req002_artifacts_removed():
 - Consumes: demo 데이터·프로파일(Task 1), 스냅샷.
 - Produces: `DEFAULT_MARKER_NAME = "STAGE_BEGIN"`, `DEFAULT_MARKER_RE`(target 개방: `STAGE_BEGIN\s+(\w+)\s+\\?"?((?:\S[^"\\\n]*)|GLOBAL)`), `DEFAULT_STAGE_SCHEMA = StageSchema(stages=())`(빈), `DEFAULT_MARKER_SETS = {}`(빈), `marker_from_toml`의 모르는 키 거부. 이후 태스크 전부가 이 기본값을 전제.
 
-- [ ] **Step 1: E2E red 작성** — test_generalization.py에:
+- [x] **Step 1: E2E red 작성** — test_generalization.py에:
 
 ```python
 def _stage(tmp_path, extra):
@@ -312,11 +312,11 @@ def test_gen_req004_unknown_marker_key_rejected(tmp_path):
     assert "ep_re" in p.stderr
 ```
 
-- [ ] **Step 2: domain.py 중립화** — DEFAULT_MARKER_NAME/RE 교체, `DEFAULT_STAGE_SCHEMA = StageSchema(stages=())`, `DEFAULT_MARKER_SETS = {}`, StageDef legacy-exp alias 정의부·`artifacts/*` 경로 패턴 삭제, `marker_from_toml`에 허용 키 집합(`{"name", "regex", "ep_ref"}` — ep_ref는 Task 4에서 소비하지만 키 허용은 지금 넣어 원자 커밋 후 Task 4가 값만 배선) 밖 키 거부 추가, HANDOFF 주석 제거.
-- [ ] **Step 3-pre: parse의 빈 스키마 통과 규칙** — `tokenstats/stage/parse.py`가 스키마에 없는 단계 마커를 거르는 지점을 확인하고, **스키마가 비어 있으면 필터링 없이 모든 단계명을 통과**시키도록 수정한다(REQ-006 "kiro-stats는 스키마 없이 렌더"의 전제 — 이 수정 없이는 빈 기본 스키마에서 kiro 단계 표가 공집합이 된다). 스키마가 선언된 경우의 기존 필터 동작은 불변.
+- [x] **Step 2: domain.py 중립화** — DEFAULT_MARKER_NAME/RE 교체, `DEFAULT_STAGE_SCHEMA = StageSchema(stages=())`, `DEFAULT_MARKER_SETS = {}`, StageDef legacy-exp alias 정의부·`artifacts/*` 경로 패턴 삭제, `marker_from_toml`에 허용 키 집합(`{"name", "regex", "ep_ref"}` — ep_ref는 Task 4에서 소비하지만 키 허용은 지금 넣어 원자 커밋 후 Task 4가 값만 배선) 밖 키 거부 추가, HANDOFF 주석 제거.
+- [x] **Step 3-pre: parse의 빈 스키마 통과 규칙** — `tokenstats/stage/parse.py`가 스키마에 없는 단계 마커를 거르는 지점을 확인하고, **스키마가 비어 있으면 필터링 없이 모든 단계명을 통과**시키도록 수정한다(REQ-006 "kiro-stats는 스키마 없이 렌더"의 전제 — 이 수정 없이는 빈 기본 스키마에서 kiro 단계 표가 공집합이 된다). 스키마가 선언된 경우의 기존 필터 동작은 불변.
 
-- [ ] **Step 3: 빈 스키마 생략 경로 구현** — stage-stats(A′/대사)와 token-stats 뷰 A: `if not profile.stage_schema.stages:` → "단계 체계 미선언 — 프로파일 [stage_schema] 필요" 사유로 생략(기존 뷰 생략 관례와 동일하게 리포트+stderr 반향+JSON `skipped_reason`). marker_sets 빈 기본의 뷰 A 마커셋 귀속 생략도 동일 패턴.
-- [ ] **Step 4: reconcile 정리** — `ANALYSIS_STAGES` 상수 삭제, step2b VTC 블록 삭제. test_reconcile_predicates.py를 `load_profile("demo").stage_schema.analysis_stages` 기반 parametrize로 교체 + 가드:
+- [x] **Step 3: 빈 스키마 생략 경로 구현** — stage-stats(A′/대사)와 token-stats 뷰 A: `if not profile.stage_schema.stages:` → "단계 체계 미선언 — 프로파일 [stage_schema] 필요" 사유로 생략(기존 뷰 생략 관례와 동일하게 리포트+stderr 반향+JSON `skipped_reason`). marker_sets 빈 기본의 뷰 A 마커셋 귀속 생략도 동일 패턴.
+- [x] **Step 4: reconcile 정리** — `ANALYSIS_STAGES` 상수 삭제, step2b VTC 블록 삭제. test_reconcile_predicates.py를 `load_profile("demo").stage_schema.analysis_stages` 기반 parametrize로 교체 + 가드:
 
 ```python
 DEMO_ANALYSIS = sorted(load_profile("demo").stage_schema.analysis_stages)
@@ -327,10 +327,10 @@ def test_demo_analysis_stages_nonempty():
     assert DEMO_ANALYSIS, "demo 프로파일의 analysis 단계가 비어 있으면 아래 parametrize가 무의미"
 ```
 
-- [ ] **Step 5: 인벤토리 #11·#12 승계** — test_profile.py(내장 이름 demo 기준), test_domain_config.py(marker_sets 빈 기본/선언 계약).
-- [ ] **Step 6: 연속성 diff(REQ-019②③)** — Task 1 스냅샷과 동일 명령 재실행 → `diff .superpowers/snapshots/pre-neutral/stage.md <새 출력>` 등 3파일 byte 동일 확인. 결과(동일/차이 명세)를 이 plan 파일 하단 "연속성 diff 기록" 절에 추기하고 커밋에 포함.
-- [ ] **Step 7: 내부 식별자 코드 주석·독스트링 전수 정리** — `git grep -liE 'legacy-exp|legacy-sut|legacy-repo|tools/token_stats' -- 'tokenstats/**' 'tests/**'` 잔여 전부(4토큰 전부 — 예: ledger_gen.py의 legacy-repo 언급, views/a_stage.py·b_artifacts.py·c_endpoint.py·d_external.py의 legacy byte-identical 문구, cli_token.py 리포트 헤더). 단, kiro 픽스처·RUN_ID·prompt_builder는 Task 5~7 담당분 제외 가능 — 남긴 것은 커밋 메시지에 열거.
-- [ ] **Step 8: 원자 커밋** — REQ-004/004b/005/009/010 한 커밋 + 매트릭스 갱신(해당 REQ 🟢, REQ-019 🟢 + plan 기록).
+- [x] **Step 5: 인벤토리 #11·#12 승계** — test_profile.py(내장 이름 demo 기준), test_domain_config.py(marker_sets 빈 기본/선언 계약).
+- [x] **Step 6: 연속성 diff(REQ-019②③)** — Task 1 스냅샷과 동일 명령 재실행 → `diff .superpowers/snapshots/pre-neutral/stage.md <새 출력>` 등 3파일 byte 동일 확인. 결과(동일/차이 명세)를 이 plan 파일 하단 "연속성 diff 기록" 절에 추기하고 커밋에 포함.
+- [x] **Step 7: 내부 식별자 코드 주석·독스트링 전수 정리** — `git grep -liE 'legacy-exp|legacy-sut|legacy-repo|tools/token_stats' -- 'tokenstats/**' 'tests/**'` 잔여 전부(4토큰 전부 — 예: ledger_gen.py의 legacy-repo 언급, views/a_stage.py·b_artifacts.py·c_endpoint.py·d_external.py의 legacy byte-identical 문구, cli_token.py 리포트 헤더). 단, kiro 픽스처·RUN_ID·prompt_builder는 Task 5~7 담당분 제외 가능 — 남긴 것은 커밋 메시지에 열거.
+- [x] **Step 8: 원자 커밋** — REQ-004/004b/005/009/010 한 커밋 + 매트릭스 갱신(해당 REQ 🟢, REQ-019 🟢 + plan 기록).
 
 ---
 
@@ -503,7 +503,37 @@ SDD 관례에 대한 명시적 예외).
 
 ## 연속성 diff 기록 (Task 3 Step 6에서 추기)
 
-(작성 예정 — 중립화 전/후 demo 출력 3파일 diff 결과)
+Task 1이 채취한 `.superpowers/snapshots/pre-neutral/`(중립화 전 코드로 생성)의 3파일과,
+Task 3 완료 후(코어 중립화 커밋 반영) 동일 명령을 재실행한 출력을 diff했다 —
+generalization REQ-019②③.
+
+재실행 명령(Task 1 brief와 동일):
+
+```bash
+.venv/bin/stage-stats --runs examples/demo/runs --endpoints examples/demo/endpoints.json \
+  --sut examples/demo/sut --profile demo --reps 1 2 --out <새 출력>/stage.md
+.venv/bin/token-stats --ledger examples/demo/run_ledger.jsonl --runs examples/demo/runs \
+  --endpoints examples/demo/endpoints.json --sut examples/demo/sut --profile demo \
+  --out <새 출력>/token.md --json <새 출력>/token.json
+```
+
+결과:
+
+```
+$ diff .superpowers/snapshots/pre-neutral/stage.md <새 출력>/stage.md ; echo "exit: $?"
+exit: 0
+$ diff .superpowers/snapshots/pre-neutral/token.md <새 출력>/token.md ; echo "exit: $?"
+exit: 0
+$ diff .superpowers/snapshots/pre-neutral/token.json <새 출력>/token.json ; echo "exit: $?"
+exit: 0
+```
+
+3파일 전부 **byte 동일** — 기대했던 결과다. demo.toml이 `[markers]`/`[stage_schema]`/
+`[marker_sets]`를 전부 명시 선언하므로, `core/domain.py`의 기본값이 legacy-exp 상수에서
+빈 기본값으로 바뀌어도(REQ-004/004b/005) demo 프로파일이 실제로 소비하는 값은
+전혀 바뀌지 않는다 — 중립화가 "선언 우선, 미선언이면 정직한 생략"이라는 새 기본
+행위를 도입했을 뿐, 이미 선언한 데이터셋의 출력은 건드리지 않았음을 실측으로
+확인한 것이다. 두 CLI 모두 exit 0을 유지했다(REQ-019①에서 이미 확인, 재확인 완료).
 
 ## 완료 정의
 

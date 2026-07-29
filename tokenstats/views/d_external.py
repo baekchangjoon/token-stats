@@ -4,7 +4,7 @@
 kn_estimator가 있어야만 나오는 `ext_flag`는 **그 줄만** 생략한다 — ext_flag를
 빈 값으로 두고 "0건/8"을 찍으면 조용한 왜곡이다.
 
-출력 문자열은 legacy `tools/token_stats.py`와 byte-identical 해야 한다.
+출력 문자열은 골든(tests/golden/)으로 고정한다.
 """
 import json
 from pathlib import Path

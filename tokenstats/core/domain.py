@@ -5,10 +5,13 @@
 산출물 유형인가), 마커(단계 시작 선언을 어떤 문자열로 회수하나), 단계 체계(단계
 목록·역할·증거 글롭·스킬 매핑), 뷰 A 마커셋(단일 세션 구간 귀속 규칙).
 
-기본값은 legacy-repo/legacy-exp 실험의 현행 상수와 **동일**하다 — 프로파일이 해당
-섹션을 생략하면 기존 출력이 그대로 보존된다(행위 보존 게이트, HANDOFF §4).
-프로파일 TOML의 [pricing]/[markers]/[classify]/[stage_schema]/[marker_sets]
-섹션으로 데이터셋별 덮어쓰기가 가능하다 — 스키마는 docs/profile-schema.md 참고.
+가격표·분류표는 어느 도메인에나 통하는 범용 기본값을 갖는다. 반면 마커 이름·단계
+체계·marker_sets는 **선언 없이는 아무 의미도 없는 빈 기본값**이다(완전 범용화
+③④ — generalization REQ-004b/005) — 특정 실험의 단계 이름·마커 프로토콜을 다른
+데이터셋에 강요하지 않는다. 프로파일이 [stage_schema]/[marker_sets]를 생략하면
+그 뷰는 "미선언" 사유와 함께 정직하게 생략된다. 프로파일 TOML의
+[pricing]/[markers]/[classify]/[stage_schema]/[marker_sets] 섹션으로 데이터셋별
+선언·덮어쓰기가 가능하다 — 스키마는 docs/profile-schema.md 참고.
 """
 import re
 from dataclasses import dataclass, field
@@ -133,17 +136,33 @@ def classifier_from_toml(raw: dict | None, default: Classifier) -> Classifier:
 
 # ---------------------------------------------------------------- 마커 (①)
 
-# 타깃은 모델에 따라 따옴표로 감싸거나(\"GET ...\") 그대로 emit — 둘 다 허용
+# target 문법은 중립화돼 있다 — HTTP 메서드(GET|POST|…) 접두만 매칭하던 옛 문법은
+# REST 실험에 결합돼 있었다(generalization REQ-004). 지금은 비-개행 임의 토큰열
+# 또는 GLOBAL을 허용한다 — HTTP 형태 target도 여전히 이 문법으로 매칭된다(하위호환).
+# 타깃은 모델에 따라 따옴표로 감싸거나(\"GET ...\") 그대로 emit — 둘 다 허용.
 DEFAULT_MARKER_PATTERN = (
-    r'LEGACY_STAGE_BEGIN\s+(\w+)\s+\\?"?((?:GET|POST|PUT|DELETE|PATCH)\s+[^"\\\n]+|GLOBAL)')
+    r'STAGE_BEGIN\s+(\w+)\s+\\?"?((?:\S[^"\\\n]*)|GLOBAL)')
 DEFAULT_MARKER_RE = re.compile(DEFAULT_MARKER_PATTERN)
-DEFAULT_MARKER_NAME = "LEGACY_STAGE_BEGIN"  # 리포트 머리말 표기용
+DEFAULT_MARKER_NAME = "STAGE_BEGIN"  # 리포트 머리말 표기용
+
+# [markers]가 허용하는 키. ep_ref는 generalization REQ-007(Task 4)에서 값을
+# 소비하지만, 키 허용 자체는 여기서 열어 둔다 — 그래야 [markers] 섹션을 한 번만
+# 파싱하는 이 원자 커밋 이후 Task 4가 값 배선만 추가하면 된다.
+_MARKER_ALLOWED_KEYS = {"name", "regex", "ep_ref"}
 
 
 def marker_from_toml(raw: dict | None) -> tuple[re.Pattern, str]:
-    """(compiled regex, 표기 이름). 정규식은 (stage, target) 2개 그룹 계약."""
+    """(compiled regex, 표기 이름). 정규식은 (stage, target) 2개 그룹 계약.
+
+    [markers]는 모르는 키를 거부한다(experiment.toml [markers]의 REQ-014 규칙과
+    대칭) — 오타(예: `ep_re`)가 조용히 기본값으로 폴백하는 것을 막는다.
+    """
     if not raw:
         return DEFAULT_MARKER_RE, DEFAULT_MARKER_NAME
+    unknown = sorted(set(raw) - _MARKER_ALLOWED_KEYS)
+    if unknown:
+        raise DomainConfigError(
+            f"[markers] 모르는 키: {unknown} — 허용된 키: {sorted(_MARKER_ALLOWED_KEYS)}")
     pattern = raw.get("regex", DEFAULT_MARKER_PATTERN)
     try:
         compiled = re.compile(pattern)
@@ -207,30 +226,13 @@ class StageSchema:
         return self.alias.get(stage, stage)
 
 
-DEFAULT_STAGE_SCHEMA = StageSchema(
-    stages=(
-        StageDef("prestep", "legacy-exp-prestep", "환경/스키마 파악", "테스트 환경 구성(1회)",
-                 ("artifacts/test-env/*",), ("setup-test-env",)),
-        StageDef("step1", "legacy-exp-step1", "스택 탐지", "스택 탐지(1회)",
-                 ("artifacts/dev-stack/*",), ("detect-dev-stack",)),
-        StageDef("step0", "legacy-exp-step0", "사전 확인", "dep-tree 확인",
-                 ("artifacts/dep-tree/*", "artifacts/dependency-tree/*"), ("dependency-tree",)),
-        StageDef("step2", "legacy-exp-step2", "정상 케이스 설계", "테스트 플랜",
-                 ("artifacts/test-plan/*",), ("generate-test-plan",)),
-        StageDef("step2b", "legacy-exp-step2b", "변조 케이스 설계", "VTC 변조 플랜",
-                 ("artifacts/vtc*/*",), ("generate-vtc-from-red-params",)),
-        StageDef("step3", "legacy-exp-step3", "분석(+SQL/스텁)", "분석+SQL+스텁",
-                 ("**/sql/*.sql", "artifacts/analyze-*/*"),
-                 ("analyze-auth-flow", "detect-external-calls", "analyze-test-data")),
-        StageDef("step4", "legacy-exp-step4", "코드/spec 생성+렌더", "테스트 코드 생성",
-                 ("**/*Test*.java", "artifacts/../.legacy-exp/specs/*", "specs/*"),
-                 ("template-render",)),
-        StageDef("step5", "legacy-exp-step5", "검증", "정적 검증",
-                 ("artifacts/validation/*",), ("validate-test-code",)),
-    ),
-    alias={"step3a": "step3", "step3b": "step3", "step3c": "step3", "step3d": "step3"},
-    analysis_stages=frozenset({"step0", "step1", "step2", "step2b", "step3"}),
-)
+# 빈 기본 — 특정 실험의 단계 이름·역할·증거 글롭·스킬 매핑을 다른 데이터셋에
+# 강요하지 않는다(generalization REQ-005). [stage_schema]를 선언하지 않은
+# 프로파일은 스키마 의존 뷰(stage-stats A′/대사, token-stats 뷰 A 단계 표)가
+# "단계 체계 미선언" 사유와 함께 정직하게 생략된다 — stage/parse.py는 빈
+# 스키마에서 필터링 없이 모든 단계명을 통과시킨다(kiro-stats처럼 스키마 없이도
+# 마커 실측만으로 렌더하는 소비자를 위해, REQ-006).
+DEFAULT_STAGE_SCHEMA = StageSchema(stages=())
 
 
 def stage_schema_from_toml(raw: dict | None) -> StageSchema:
@@ -247,7 +249,9 @@ def stage_schema_from_toml(raw: dict | None) -> StageSchema:
                                      f"[stage_schema] {s['id']}.evidence_globs"),
             skills=_str_list(s.get("skills", []), f"[stage_schema] {s['id']}.skills")))
     if not stages:
-        raise DomainConfigError("[stage_schema] stages가 비어 있습니다 — 섹션을 생략하면 기본 체계를 씁니다.")
+        raise DomainConfigError(
+            "[stage_schema] stages가 비어 있습니다 — 섹션 자체를 생략하면 빈 기본 "
+            "스키마(스키마 의존 뷰 정직한 생략)로 처리됩니다.")
     ids = [s.id for s in stages]
     if len(set(ids)) != len(ids):
         raise DomainConfigError(f"[stage_schema] 단계 id가 중복됩니다: {ids}")
@@ -294,35 +298,12 @@ class MarkerSet:
     order: tuple
 
 
-_FLAT_UNITS = DEFAULT_STAGE_SCHEMA.units
-
-DEFAULT_MARKER_SETS = {
-    "flat": MarkerSet(
-        rules=(
-            MarkerRule("legacy-exp-prestep", cmd_contains=("setup-test-env",)),
-            MarkerRule("legacy-exp-step1", cmd_contains=("detect-dev-stack",)),
-            MarkerRule("legacy-exp-step0", cmd_contains=("dependency-tree",)),
-            MarkerRule("legacy-exp-step2", cmd_contains=("generate-test-plan",),
-                       path_contains=("test-plan",)),
-            MarkerRule("legacy-exp-step2b", cmd_contains=("generate-vtc",),
-                       path_contains=("vtc",)),
-            MarkerRule("legacy-exp-step3",
-                       cmd_contains=("analyze-auth-flow", "detect-external-calls",
-                                     "analyze-test-data"),
-                       path_contains=("/analyze-", "external-calls"),
-                       path_suffix=(".sql",)),
-            MarkerRule("legacy-exp-step4", path_regex=r"(Test\w*\.java|src/(test|integrationtest)/)"),
-            MarkerRule("legacy-exp-step5", cmd_contains=("validate-test-code",)),
-        ),
-        order=tuple(_FLAT_UNITS)),
-    "template": MarkerSet(
-        rules=(
-            MarkerRule("스키마 학습", cmd_contains=("spec-schema",), path_contains=("spec-schema",)),
-            MarkerRule("spec 작성", path_contains=(".legacy-exp/specs/",)),
-            MarkerRule("렌더 실행", cmd_contains=("template-render",)),
-        ),
-        order=("스키마 학습", "spec 작성", "렌더 실행")),
-}
+# 빈 기본 — 특정 실험의 도구 호출 규칙(cmd_contains 등)을 다른 데이터셋에
+# 강요하지 않는다(generalization REQ-004b). [marker_sets] 미선언이면 뷰 A의
+# 마커셋 귀속(view_groups.A가 참조하는 marker_sets 이름)이 "정의되지 않음" 사유와
+# 함께 생략된다(views/a_stage.py의 기존 미정의-마커셋 생략 경로가 이 빈 기본에서도
+# 그대로 동작한다). 데이터셋은 프로파일의 [marker_sets.<이름>]으로 직접 선언한다.
+DEFAULT_MARKER_SETS = {}
 
 
 def marker_sets_from_toml(raw: dict | None) -> dict:

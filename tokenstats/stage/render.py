@@ -86,52 +86,58 @@ def render(data, reps, version_note, profile: Profile, ms,
          "> 생성: `stage-stats` CLI (`tokenstats/cli_stage.py`).", ""]
 
     # A′
-    L += ["## A′. 단계별 비용 — 4셀 비교", "",
-          "셀 값은 `비용 (그 run 총비용 대비 비중)`. "
-          + ("**1회차(rep4) 단일 측정 — 3회 완료 후 중앙값으로 갱신 예정.**"
-             if len(reps) == 1 else f"{len(reps)}회 중앙값."), "",
-          "| 단계 | 역할 | " + " | ".join(c.label for c in cells) + " |",
-          "|" + "---|" * (len(cells) + 2)]
-    for st in all_stages:
-        row, any_val = [], False
+    L += ["## A′. 단계별 비용 — 4셀 비교", ""]
+    if not schema.stages:
+        L += [f"> **생략** — {_STAGE_SCHEMA_REASON}", ""]
+    else:
+        L += ["셀 값은 `비용 (그 run 총비용 대비 비중)`. "
+              + ("**1회차(rep4) 단일 측정 — 3회 완료 후 중앙값으로 갱신 예정.**"
+                 if len(reps) == 1 else f"{len(reps)}회 중앙값."), "",
+              "| 단계 | 역할 | " + " | ".join(c.label for c in cells) + " |",
+              "|" + "---|" * (len(cells) + 2)]
+        for st in all_stages:
+            row, any_val = [], False
+            for cell in cells:
+                label = cell.label
+                cs = [data[label][r]["stage"][st][0] for r in reps
+                      if label in data and r in data[label] and st in data[label][r]["stage"]]
+                tot = med([data[label][r]["total"] for r in reps
+                           if label in data and r in data[label]])
+                if cs:
+                    any_val = True
+                    c = med(cs)
+                    row.append(f"${c:.2f} ({c/tot:.0%})" if tot else f"${c:.2f}")
+                else:
+                    row.append("—")
+            if any_val:
+                L.append(f"| {st} | {stage_role.get(st, '')} | " + " | ".join(row) + " |")
+        tot_row = []
         for cell in cells:
             label = cell.label
-            cs = [data[label][r]["stage"][st][0] for r in reps
-                  if label in data and r in data[label] and st in data[label][r]["stage"]]
-            tot = med([data[label][r]["total"] for r in reps
-                       if label in data and r in data[label]])
-            if cs:
-                any_val = True
-                c = med(cs)
-                row.append(f"${c:.2f} ({c/tot:.0%})" if tot else f"${c:.2f}")
-            else:
-                row.append("—")
-        if any_val:
-            L.append(f"| {st} | {stage_role.get(st, '')} | " + " | ".join(row) + " |")
-    tot_row = []
-    for cell in cells:
-        label = cell.label
-        ts = [data[label][r]["total"] for r in reps if label in data and r in data[label]]
-        tot_row.append(f"**${med(ts):.2f}**" if ts else "—")
-    L += ["| **합계** | | " + " | ".join(tot_row) + " |", ""]
+            ts = [data[label][r]["total"] for r in reps if label in data and r in data[label]]
+            tot_row.append(f"**${med(ts):.2f}**" if ts else "—")
+        L += ["| **합계** | | " + " | ".join(tot_row) + " |", ""]
 
     # 대사
-    L += ["## 대사(Reconciliation): 마커 vs 실행·산출물 증거", "",
-          "마커는 '단계를 시작했다는 선언'일 뿐이므로, 스킬 실행 횟수와 산출물 존재로 실제",
-          "수행 여부를 교차 검증한다. **⚠️는 마커는 찍었으나 작업 증거가 없는 단계** —",
-          "게이트(커버리지·컴파일)가 잡지 못하는 조용한 생략의 탐지기다.", ""]
-    for cell in cells:
-        label = cell.label
-        if label not in data:
-            continue
-        rep0 = reps[0]
-        if rep0 not in data[label] or not data[label][rep0]["recon"]:
-            continue
-        L += [f"### {label} (rep{rep0})", "",
-              "| 단계 | 마커 | 스킬 실행 | 산출물 증거 | 판정 |", "|---|---|---|---|---|"]
-        for st, mk, sk, ar, verdict in data[label][rep0]["recon"]:
-            L.append(f"| {st} | {mk} | {sk} | {ar} | {verdict} |")
-        L.append("")
+    L += ["## 대사(Reconciliation): 마커 vs 실행·산출물 증거", ""]
+    if not schema.stages:
+        L += [f"> **생략** — {_STAGE_SCHEMA_REASON}", ""]
+    else:
+        L += ["마커는 '단계를 시작했다는 선언'일 뿐이므로, 스킬 실행 횟수와 산출물 존재로 실제",
+              "수행 여부를 교차 검증한다. **⚠️는 마커는 찍었으나 작업 증거가 없는 단계** —",
+              "게이트(커버리지·컴파일)가 잡지 못하는 조용한 생략의 탐지기다.", ""]
+        for cell in cells:
+            label = cell.label
+            if label not in data:
+                continue
+            rep0 = reps[0]
+            if rep0 not in data[label] or not data[label][rep0]["recon"]:
+                continue
+            L += [f"### {label} (rep{rep0})", "",
+                  "| 단계 | 마커 | 스킬 실행 | 산출물 증거 | 판정 |", "|---|---|---|---|---|"]
+            for st, mk, sk, ar, verdict in data[label][rep0]["recon"]:
+                L.append(f"| {st} | {mk} | {sk} | {ar} | {verdict} |")
+            L.append("")
 
     # B′
     L += ["## B′. 산출물 유형별 + 추론/탐색의 단계 귀속", "",
@@ -203,6 +209,10 @@ def render(data, reps, version_note, profile: Profile, ms,
 _CELL_NOT_MEASURED = "선언된 셀이나 runs/원장에 데이터가 없습니다 (측정 의도는 있었으나 미측정)."
 _C_PRIME_NO_INPUT = ("--sut/--endpoints 미지정 — 메소드 크기 w_m 을 잴 수 없습니다. "
                      "A′/대사/B′에는 필요하지 않은 입력입니다")
+# generalization REQ-005: [stage_schema] 미선언(빈 기본) → 스키마 의존 뷰(A′/대사)를
+# 정직한 사유와 함께 생략한다. B′는 "초기(마커 이전)" 버킷만으로도 의미가 있어
+# (마커 이전/이후 구분 없이도 산출물 유형별 집계는 성립) 이 생략 대상이 아니다.
+_STAGE_SCHEMA_REASON = "단계 체계 미선언 — 프로파일 [stage_schema] 필요"
 
 
 def _stats_views(data, reps, cells, ms, schema, ms_reason=None) -> dict:
@@ -219,6 +229,9 @@ def _stats_views(data, reps, cells, ms, schema, ms_reason=None) -> dict:
     """
     stage_role = schema.role_map
     all_stages = schema.ids + ["초기(마커 이전)"]
+    # generalization REQ-005: [stage_schema] 미선언(빈 기본) → A_prime/reconciliation
+    # 자체를 사유와 함께 생략한다 (C_prime의 `if not ms:` 최상위 생략과 같은 패턴).
+    schema_declared = bool(schema.stages)
 
     a_cells = []
     for cell in cells:
@@ -276,11 +289,16 @@ def _stats_views(data, reps, cells, ms, schema, ms_reason=None) -> dict:
                      "share": reason_map[st] / grand} for st in all_stages if st in reason_map]
         b_cells.append({"label": label, "rendered": True, "kinds": kinds, "reasoning": reasoning})
 
+    a_prime_view = ({"rendered": True, "cells": a_cells} if schema_declared
+                    else {"rendered": False, "skipped_reason": _STAGE_SCHEMA_REASON})
+    recon_view = ({"rendered": True, "cells": recon_cells} if schema_declared
+                  else {"rendered": False, "skipped_reason": _STAGE_SCHEMA_REASON})
+
     keys = list(ms)
     if not ms:
         return {
-            "A_prime": {"rendered": True, "cells": a_cells},
-            "reconciliation": {"rendered": True, "cells": recon_cells},
+            "A_prime": a_prime_view,
+            "reconciliation": recon_view,
             "B_prime": {"rendered": True, "cells": b_cells},
             "C_prime": {"rendered": False,
                         "skipped_reason": ms_reason or _C_PRIME_NO_INPUT},
@@ -318,8 +336,8 @@ def _stats_views(data, reps, cells, ms, schema, ms_reason=None) -> dict:
                         "elasticity": {"alpha": beta, "r": r, "n": n}})
 
     return {
-        "A_prime": {"rendered": True, "cells": a_cells},
-        "reconciliation": {"rendered": True, "cells": recon_cells},
+        "A_prime": a_prime_view,
+        "reconciliation": recon_view,
         "B_prime": {"rendered": True, "cells": b_cells},
         "C_prime": {"rendered": True, "cells": c_cells},
     }

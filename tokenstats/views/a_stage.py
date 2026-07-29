@@ -3,9 +3,8 @@
 서브에이전트 암은 스테이지가 별도 유닛으로 분리되어 원장에서 실측 그대로 집계되고,
 flat 계열은 단일 세션이라 도구 호출 마커로 구간을 휴리스틱 귀속한다.
 
-표의 **수치**는 legacy `tools/token_stats.py`와 동일해야 한다(tests/test_golden.py의
-표 수치 순서열 게이트). 정적 해석 산문은 P3에서 제거됐으므로 byte-identical은 더 이상
-성립하지 않는다 — 계산되지 않는 결론을 이 모듈에 다시 넣지 않는다.
+표의 **수치**는 골든(tests/golden/)의 표 수치 순서열 게이트로 고정한다. 정적 해석
+산문은 여기 없다 — 계산되지 않는 결론을 이 모듈에 넣지 않는다.
 """
 import re
 from collections import defaultdict
@@ -17,7 +16,9 @@ from tokenstats.core.transcript import load_sequence
 
 # 단계 순서·역할 라벨·마커셋(구간 귀속 규칙)의 정본은 core/domain.py의 기본값과
 # 프로파일 TOML([stage_schema]/[marker_sets])이다 — 이 모듈은 profile에서 받아 쓴다
-# (범용화 ②). 기본값은 legacy-exp 실험의 예전 모듈 상수와 동일하다.
+# (범용화 ②). 기본값은 빈 스키마/빈 마커셋이다 — [stage_schema] 미선언이면 서브에이전트
+# 단계 표가, [marker_sets] 미선언이면 마커셋 귀속이 각각 사유와 함께 생략된다.
+_STAGE_SCHEMA_REASON = "단계 체계 미선언 — 프로파일 [stage_schema] 필요"
 
 
 def _segment_session(runs: Path, run_id: str, rules, pricing,
@@ -78,12 +79,12 @@ def _flat_stage_section(runs: Path, label, run_ids, rules, order_hint, attributi
     total = sum(v[0] for v in meds.values()) or 1
     stages_data = []
     for st, (c, o) in meds.items():
-        name = display_map.get(st, st.replace("legacy-exp-", ""))
+        name = display_map.get(st, st)
         role = role_map.get(st, "")
         out.append(f"| {name}{(' — ' + role) if role else ''} | ${c:.2f} | {c/total:.0%} | {o/1000:.1f}K |")
         stages_data.append({"stage": st, "role": role, "cost_usd": c, "share": c / total,
                             "output_tokens": o})
-    missing = [display_map.get(s, s.replace("legacy-exp-", "")) for s in order_hint if s not in meds]
+    missing = [display_map.get(s, s) for s in order_hint if s not in meds]
     out += ["", "> 주의: 단일 세션이라 유닛 분리가 없어, 도구 호출 마커(스킬 실행 명령·산출물"
                 " write 경로)로 턴을 구간에 귀속한 **휴리스틱**이다. 마커 없는 턴(코드 읽기·추론)은"
                 " 다음 마커 구간에 전방 귀속했다 — 각 구간이 자기 준비 턴을 포함한다."
@@ -126,17 +127,26 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> tuple[list[str], d
            "**읽는 법**: '비중'이 그 run 총비용에서 해당 단계가 차지하는 몫. cache_read가"
            " 크면 '큰 컨텍스트를 여러 턴 물고 돈' 단계, output이 크면 '많이 써낸' 단계다.", ""]
     schema = profile.stage_schema
-    stage_order = schema.units             # 원장 유닛 이름 순서 (기본: legacy-exp-*)
+    stage_order = schema.units             # 원장 유닛 이름 순서 — [stage_schema] 선언 순
     unit_role = schema.unit_role_map
     display = schema.unit_display_map
     groups: list[dict] = []
     for cell in profile.cells:
         if cell.topology != "subagent":
             continue
+        matched = [r for r in rows if r["variant"] == cell.arm and r.get("n") == profile.n
+                  and r["role"] == "subagent"]
+        if not matched:
+            continue
+        if not schema.stages:
+            # generalization REQ-005: [stage_schema] 미선언 → 이 데이터가 있어도
+            # 단계 표를 정직한 사유와 함께 생략한다(조용한 빈 표 대신).
+            out += [f"### {cell.label}", "", f"- **생략** — {_STAGE_SCHEMA_REASON}", ""]
+            groups.append({"label": cell.label, "arm": cell.arm, "topology": cell.topology,
+                           "rendered": False, "skipped_reason": _STAGE_SCHEMA_REASON})
+            continue
         per_stage = defaultdict(lambda: defaultdict(list))
-        for r in rows:
-            if r["variant"] != cell.arm or r.get("n") != profile.n or r["role"] != "subagent":
-                continue
+        for r in matched:
             st = re.sub(r"#\d+$", "", r["unit"])
             if st not in stage_order:
                 continue
@@ -195,7 +205,7 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> tuple[list[str], d
         stages_data = []
         for r in sorted(sd, key=lambda x: stage_order.index(x["unit"])
                         if x["unit"] in stage_order else 99):
-            out.append(f"| {display.get(r['unit'], r['unit'].replace('legacy-exp-',''))} "
+            out.append(f"| {display.get(r['unit'], r['unit'])} "
                        f"| ${r['cost_usd']:.2f} "
                        f"| {r['output_tokens']/1000:.1f}K | {r['cache_read_tokens']/1e6:.1f}M |")
             stages_data.append({"stage": r["unit"], "cost_usd": r["cost_usd"],

@@ -31,6 +31,50 @@ def test_gen_req002_artifacts_removed():
         assert not (REPO / gone).exists(), gone
 
 
+def _stage(tmp_path, extra):
+    return subprocess.run([PY, "-m", "tokenstats.cli_stage",
+                           "--runs", str(REPO / "examples" / "demo" / "runs"),
+                           "--out", str(tmp_path / "s.md"), *extra],
+                          cwd=tmp_path, capture_output=True, text=True)
+
+
+def test_gen_req004_default_marker_neutral_target(tmp_path):
+    """generalization REQ-004: 기본 마커 STAGE_BEGIN + 비-HTTP target 매칭."""
+    # demo 데이터는 STAGE_BEGIN 마커 — [markers] 미선언 프로파일로도 귀속돼야 한다.
+    prof = tmp_path / "nomarker.toml"
+    prof.write_text((REPO / "tokenstats" / "profiles" / "demo.toml").read_text()
+                    .replace("[markers]", "[x_removed_markers]", 1)
+                    .replace('name = "STAGE_BEGIN"', 'x_name = "STAGE_BEGIN"', 1)
+                    .replace("regex = ", "x_regex = ", 1))
+    p = _stage(tmp_path, ["--profile", str(prof), "--reps", "1", "2"])
+    assert p.returncode == 0, p.stderr
+    assert "계획" in (tmp_path / "s.md").read_text()  # plan 단계 귀속됨
+
+
+def test_gen_req005_no_schema_honest_skip(tmp_path):
+    """generalization REQ-005: [stage_schema] 미선언 → 3면 노출 생략, exit 0."""
+    prof = tmp_path / "noschema.toml"
+    # demo.toml에서 stage_schema 블록 전체 제거한 사본
+    text = (REPO / "tokenstats" / "profiles" / "demo.toml").read_text()
+    head, _, tail = text.partition("[stage_schema]")
+    _, _, after = tail.partition("[view_groups]")
+    prof.write_text(head + "[view_groups]" + after)
+    p = _stage(tmp_path, ["--profile", str(prof), "--reps", "1", "2",
+                          "--json", str(tmp_path / "s.json")])
+    assert p.returncode == 0, p.stderr
+    assert "단계 체계 미선언" in (tmp_path / "s.md").read_text()
+    assert "단계 체계 미선언" in p.stderr
+    assert "단계 체계 미선언" in (tmp_path / "s.json").read_text()
+
+
+def test_gen_req004_unknown_marker_key_rejected(tmp_path):
+    prof = tmp_path / "typo.toml"
+    prof.write_text('name = "t"\n[markers]\nep_re = "E(\\\\d+)"\n')
+    p = _stage(tmp_path, ["--profile", str(prof), "--reps", "1"])
+    assert p.returncode == 2
+    assert "ep_re" in p.stderr
+
+
 def test_gen_req017_deterministic_fixtures(tmp_path):
     """generalization REQ-017: generate.py 재실행 = 커밋본과 byte 동일.
 

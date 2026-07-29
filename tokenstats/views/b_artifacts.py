@@ -3,7 +3,7 @@
 주 지표는 콘텐츠 환산 토큰(chars/4). 턴 usage 기반 귀속은 대형 tool input이 턴
 output_tokens에 온전히 기록되지 않는 사례가 있어 참고 열로만 둔다.
 
-출력 문자열은 legacy `tools/token_stats.py`와 byte-identical 해야 한다.
+출력 문자열은 골든(tests/golden/)으로 고정한다.
 """
 from collections import defaultdict
 from pathlib import Path

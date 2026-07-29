@@ -7,19 +7,17 @@
   - cell.template_like (넓음): spec JSON의 VTC_ 케이스를 step2b 증거에 가산
   - cell.pack_based    (좁음): 마커 부재 + 증거 존재 = '프리번들 수행(정상)' 판정
 """
-import json
 from collections import Counter
 from pathlib import Path
 
-from tokenstats.core.domain import DEFAULT_STAGE_SCHEMA
 from tokenstats.core.profile import Cell, Profile
 from tokenstats.stage.parse import load_entries
 
-# pack 기반 암(prebundled/graph_rag/ctx_clear-팩주입)은 분석(step0~3)을 하네스가
-# 프리번들로 수행하므로 마커 부재+증거 존재가 정상이다 (rv2 백서 §5.3, agy R1).
-# 정본은 stage_schema.analysis_stages(프로파일로 덮어쓰기 가능) — 이 상수는
-# 기본 체계의 하위호환 별칭이다.
-ANALYSIS_STAGES = set(DEFAULT_STAGE_SCHEMA.analysis_stages)
+# pack 기반 암(프리번들로 분석 단계를 하네스가 대신 수행하는 토폴로지)은
+# analysis_stages에 속한 단계에서 마커 부재+증거 존재가 정상이다. 정본은
+# profile.stage_schema.analysis_stages(프로파일 [stage_schema] 선언) 하나뿐이다 —
+# reconcile()은 그 값을 인자로 받아 판정한다(generalization REQ-009: 모듈 상수
+# ANALYSIS_STAGES는 잔여 결합이었을 뿐 런타임 판정은 이미 profile 경유였다).
 
 
 def _verdict_for_stage(mk: int, ev: int, cell: Cell, stage: str, analysis_stages: set) -> str:
@@ -84,21 +82,6 @@ def reconcile(runs: Path, run_id: str, cell: Cell, profile: Profile):
                             skills[st] += 1
     snap = Path(runs) / run_id / "snapshot"
     art = {s.id: count_evidence(snap, s.evidence_globs) for s in schema.stages}
-    # step2b 보강: 생성 테스트의 VTC_ 메소드 수 (template은 spec의 VTC 케이스).
-    # 나머지 도메인 훅과 달리 산출물 '내용'을 읽는 로직이라 TOML로 선언화하지
-    # 않는다 — 기본 체계에 step2b가 있을 때만 동작하는 legacy-exp 전용 보강이다.
-    if "step2b" in art:
-        vtc = 0
-        for f in snap.glob("**/*Test*.java"):
-            vtc += f.read_text(errors="replace").count("void VTC_")
-        if cell.template_like:
-            for f in snap.glob("**/specs/*.json"):
-                try:
-                    vtc += sum(1 for t in json.loads(f.read_text()).get("tests", [])
-                               if t.get("name", "").startswith("VTC_"))
-                except Exception:
-                    pass
-        art["step2b"] += vtc
     rows = []
     for st in schema.ids:
         mk, ev = markers.get(st, 0), skills.get(st, 0) + art.get(st, 0)

@@ -48,7 +48,9 @@ class Profile:
     run_id_template: str
     view_groups: dict = field(default_factory=dict)
     paths: dict = field(default_factory=dict)   # usability REQ-009 — [paths] 절대경로
-    # ---- 도메인 설정 (범용화 ①·②) — 생략 시 기본값 = 현행 legacy-exp 상수 (행위 보존) ----
+    # ---- 도메인 설정 (범용화 ①·②) — 생략 시 기본값. 가격표·분류표는 범용 기본값을
+    # 쓰고, 마커·단계 체계·marker_sets는 빈 기본값이다(선언 없이는 그 데이터셋
+    # 전용 뷰가 정직하게 생략된다 — generalization REQ-004b/005) ----
     pricing: domain.Pricing = domain.DEFAULT_PRICING
     marker_re: re.Pattern = domain.DEFAULT_MARKER_RE
     marker_name: str = domain.DEFAULT_MARKER_NAME

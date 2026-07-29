@@ -1,9 +1,11 @@
-"""범용화 ①·② — 도메인 설정(가격표·분류표·마커·단계 체계·마커셋)의 프로파일 외부화.
+"""범용화 ①·②·④ — 도메인 설정(가격표·분류표·마커·단계 체계·마커셋)의 프로파일 외부화.
 
-두 축을 검증한다:
-  1. 기본값 동등성 — 섹션을 생략한 프로파일은 legacy 상수와 동일하게 동작한다
-     (행위 보존 게이트의 유닛 레벨 방어선; E2E는 test_golden.py가 겸한다).
-  2. 덮어쓰기 — TOML 섹션이 실제로 동작을 바꾸고, 잘못된 선언은 ProfileError로
+세 축을 검증한다:
+  1. 기본값 동등성 — 가격표·분류표는 섹션을 생략해도 범용 기본값으로 동작한다.
+  2. 빈 기본값 — 마커 이름·단계 체계·marker_sets는 선언 없이는 빈 기본값이다
+     (generalization REQ-004b/005) — 특정 실험의 단계·규칙을 강요하지 않는다.
+     demo 프로파일은 이 섹션들을 실제로 선언해 빈 기본이 아닌 경로도 검증한다.
+  3. 덮어쓰기 — TOML 섹션이 실제로 동작을 바꾸고, 잘못된 선언은 ProfileError로
      정직하게 실패한다(exit 2 경로).
 """
 import json
@@ -24,50 +26,44 @@ def _load(tmp_path, body: str):
 
 # ---------------------------------------------------------------- 기본값 동등성
 
-def test_default_profile_uses_legacy_domain_constants(tmp_path):
+def test_default_profile_uses_general_pricing_and_classify(tmp_path):
+    """가격표·분류표는 섹션 생략 시 범용 기본값 — 도메인 무관이라 빈 기본이 아니다."""
     p = _load(tmp_path, "")
     assert p.pricing is domain.DEFAULT_PRICING
-    assert p.marker_re is domain.DEFAULT_MARKER_RE
     assert p.classify_token is domain.DEFAULT_TOKEN_CLASSIFY
     assert p.classify_stage is domain.DEFAULT_STAGE_CLASSIFY
+
+
+def test_default_profile_has_empty_marker_stage_domain(tmp_path):
+    """generalization REQ-004b/005: 마커 이름·단계 체계·marker_sets는 빈 기본값 —
+    특정 실험의 단계 이름·규칙을 다른 데이터셋에 강요하지 않는다."""
+    p = _load(tmp_path, "")
+    assert p.marker_re is domain.DEFAULT_MARKER_RE
+    assert p.marker_name == domain.DEFAULT_MARKER_NAME == "STAGE_BEGIN"
     assert p.stage_schema is domain.DEFAULT_STAGE_SCHEMA
-    assert set(p.marker_sets) == {"flat", "template"}
+    assert p.stage_schema.stages == ()
+    assert p.marker_sets == {} == domain.DEFAULT_MARKER_SETS
 
 
-def test_builtin_profiles_keep_legacy_domain(tmp_path):
-    for name in ("rv3", "session1"):
-        p = load_profile(name)
-        assert p.pricing is domain.DEFAULT_PRICING
-        assert p.stage_schema is domain.DEFAULT_STAGE_SCHEMA
-        assert p.classify_token is domain.DEFAULT_TOKEN_CLASSIFY
-        assert p.classify_stage is domain.DEFAULT_STAGE_CLASSIFY
-        assert p.marker_re is domain.DEFAULT_MARKER_RE
-        assert p.marker_sets == domain.DEFAULT_MARKER_SETS
-
-
-def test_default_stage_schema_matches_legacy_constants():
+def test_default_stage_schema_is_empty():
     s = domain.DEFAULT_STAGE_SCHEMA
-    assert s.ids == ["prestep", "step1", "step0", "step2", "step2b", "step3", "step4", "step5"]
-    assert s.units == [f"legacy-exp-{i}" for i in s.ids]
-    assert s.skill_stage["generate-vtc-from-red-params"] == "step2b"
-    assert s.skill_stage["template-render"] == "step4"
-    assert s.norm("step3b") == "step3"
-    assert s.analysis_stages == frozenset({"step0", "step1", "step2", "step2b", "step3"})
+    assert s.ids == []
+    assert s.units == []
+    assert s.skill_stage == {}
+    assert s.analysis_stages == frozenset()
 
 
-def test_default_marker_rules_match_legacy_lambdas():
-    flat = {r.stage: r for r in domain.DEFAULT_MARKER_SETS["flat"].rules}
-    # legacy lambda: "generate-test-plan" in cmd or "test-plan" in path
-    assert flat["legacy-exp-step2"].matches("run generate-test-plan", "")
-    assert flat["legacy-exp-step2"].matches("", "artifacts/test-plan/x.json")
-    assert not flat["legacy-exp-step2"].matches("other", "other")
-    # legacy lambda: analyze 스킬 3종 or *.sql or /analyze- or external-calls
-    assert flat["legacy-exp-step3"].matches("analyze-test-data", "")
-    assert flat["legacy-exp-step3"].matches("", "sql/insert.sql")
-    assert flat["legacy-exp-step3"].matches("", "artifacts/analyze-auth/x")
-    # legacy lambda: path regex
-    assert flat["legacy-exp-step4"].matches("", "src/test/java/FooTest.java")
-    assert not flat["legacy-exp-step4"].matches("", "src/main/java/Foo.java")
+def test_demo_profile_declares_marker_sets_and_stage_schema():
+    """generalization REQ-004b: [marker_sets] 선언이 실제로 뷰 A 마커셋 귀속에
+    쓰인다는 계약 — demo 프로파일의 'demo' 마커셋과 [stage_schema]가 실측 기준."""
+    p = load_profile("demo")
+    assert p.stage_schema.ids == ["plan", "build", "verify"]
+    assert p.stage_schema.analysis_stages == frozenset({"plan"})
+    assert set(p.marker_sets) == {"demo"}
+    rules = {r.stage: r for r in p.marker_sets["demo"].rules}
+    assert rules["plan"].matches("echo STAGE_BEGIN plan GLOBAL", "")
+    assert not rules["plan"].matches("echo STAGE_BEGIN build GLOBAL", "")
+    assert list(p.marker_sets["demo"].order) == ["plan", "build", "verify"]
 
 
 # ---------------------------------------------------------------- [pricing]

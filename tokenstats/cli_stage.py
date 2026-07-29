@@ -49,7 +49,7 @@ def _autodetect_profile(runs: Path, reps: list[int]) -> Profile:
 def _parse_args(argv):
     ap = argparse.ArgumentParser(
         prog="stage-stats",
-        description="명시적 단계 구분자(LEGACY_STAGE_BEGIN) 기반 단계별 토큰 통계 + 마커-증거 대사")
+        description="명시적 단계 구분자(마커) 기반 단계별 토큰 통계 + 마커-증거 대사")
     ap.add_argument("--version", action="version",
                     version=f"%(prog)s {tokenstats_version()}")
     ap.add_argument("--runs", type=Path, default=None, help="run 디렉터리들의 부모")
@@ -123,6 +123,13 @@ def main(argv=None) -> int:
     report, warnings, views = build_report(
         runs=args.runs, endpoints=args.endpoints, sut=args.sut,
         profile=profile, reps=reps)
+    # generalization REQ-005: 조용한 생략 금지 — 본문에 남긴 "생략" 사유를 stderr에도
+    # 반향한다(3면 노출: 리포트·stderr·stats.json). autodetect 노트를 붙이기 *전에*
+    # 스캔해야 노트 산문이 스킵 사유와 섞이지 않는다(cli_token.py와 같은 순서).
+    # 굵게 표시된 "**생략**"만 매칭한다 — 대사(reconciliation) 표의 판정 문구
+    # "⚠️ 마커만 — 작업 생략 의심"처럼 평문 "생략"이 데이터 행에도 등장하므로,
+    # 느슨한 부분문자열 매칭은 그 행까지 스킵 사유로 오분류한다.
+    skip_lines = [line.strip() for line in report.splitlines() if "**생략**" in line]
     if autodetect_mode:
         report = _AUTODETECT_NOTE + report
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -130,6 +137,10 @@ def main(argv=None) -> int:
     print(f"written: {args.out}")
     if warnings:
         print("WARNING missing:", warnings, file=sys.stderr)
+    if skip_lines:
+        print("생략된 항목:", file=sys.stderr)
+        for line in skip_lines:
+            print(f"  {line}", file=sys.stderr)
     if args.json:
         stats = {
             "schema_version": 1,
@@ -139,7 +150,8 @@ def main(argv=None) -> int:
                        "profile": profile.name},
             "selection": {"arms": [c.arm for c in profile.cells], "reps": reps, "n": profile.n},
             "views": views,
-            "warnings": [f"{label} rep{rep} 구분자 파싱 실패/미실행" for label, rep in warnings],
+            "warnings": [f"{label} rep{rep} 구분자 파싱 실패/미실행"
+                        for label, rep in warnings] + skip_lines,
             "limits": limits_text(),
         }
         args.json.parent.mkdir(parents=True, exist_ok=True)

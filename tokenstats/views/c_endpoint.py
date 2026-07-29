@@ -3,9 +3,8 @@
 이 뷰만 kn_estimator(정적 슬라이스 w)에 의존한다. EP별 비용 귀속 자체는
 `_ep_attribution`이 담당하며 kn_estimator와 무관하다 — 뷰 D가 그것을 공유한다.
 
-표의 **수치**는 legacy `tools/token_stats.py`와 동일해야 한다(tests/test_golden.py의
-표 수치 순서열 게이트). 정적 해석 산문은 P3에서 제거됐으므로 byte-identical은 더 이상
-성립하지 않는다 — 계산되지 않는 결론을 이 모듈에 다시 넣지 않는다.
+표의 **수치**는 골든(tests/golden/)의 표 수치 순서열 게이트로 고정한다. 정적 해석
+산문은 여기 없다 — 계산되지 않는 결론을 이 모듈에 넣지 않는다.
 """
 from pathlib import Path
 

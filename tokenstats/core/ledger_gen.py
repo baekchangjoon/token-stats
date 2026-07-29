@@ -1,7 +1,6 @@
 """run 원장(run_ledger.jsonl) 생성 — Claude Code 세션 트랜스크립트 → 유닛별 토큰 회계.
 
-원 실험 하네스(legacy-repo-rv/harness/{ledger,parse_transcript}.py)의 회계 규칙을
-이식한 것이다 (REQ-037). 규칙:
+원 실험 하네스의 회계 규칙을 이식한 것이다 (REQ-037). 규칙:
   - assistant 항목은 content 블록별로 중복 기재되므로 message.id 기준 usage dedup.
   - 유닛은 서브에이전트 파일별 분리 — meta.json의 agentType을 ts_first 순으로
     `{agentType}#<n>` 넘버링. meta 없는 파일은 `unknown-<파일명>` 귀속 + 비율 기록.

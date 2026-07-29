@@ -370,17 +370,17 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟡 (게이트 작성·실행 완료, red — 코드 잔재 42파일, Task 3~9가 정리. 목록은 task-2-report.md) |
+| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟡 (게이트 작성·실행 완료, red — Task 3에서 domain.py/reconcile.py/render.py/views 4파일 등 정리로 42→22파일로 축소. 잔여는 kiro 프로덕션 모듈(core/kiro.py, kiro/marker_view.py, runner/prompt_builder.py, stage/marker.py, cli_kiro_run.py)·kn_estimator(GUIDE.md/estimate.py)·endpoints.py LegacySUT 유틸·kiro 픽스처/테스트 7파일 — Task 5~8·11이 정리) |
 | REQ-002 | legacy-exp 산물 삭제 | tests/e2e/test_generalization.py::test_gen_req002_artifacts_removed | E2E | 🟢 |
 | REQ-003 | 죽은 참조 정리 | REQ-001 게이트 + 전체 스위트 | E2E | 🔴 planned |
-| REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker | E2E | 🔴 planned |
-| REQ-004b | 기본 marker_sets 비움 | tests/e2e/test_generalization.py::test_gen_req004b_* + tests/unit/test_domain_config.py | E2E+unit | 🔴 planned |
-| REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🔴 planned |
+| REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker_neutral_target, test_gen_req004_unknown_marker_key_rejected | E2E | 🟢 |
+| REQ-004b | 기본 marker_sets 비움 | tests/unit/test_domain_config.py::test_default_profile_has_empty_marker_stage_domain, test_demo_profile_declares_marker_sets_and_stage_schema | unit | 🟢 |
+| REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🟢 |
 | REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🔴 planned |
 | REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_attribution.py | E2E+unit | 🔴 planned |
 | REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🔴 planned |
-| REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + 0건 수집 가드) | unit | 🔴 planned |
-| REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 골든 | unit | 🔴 planned |
+| REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + test_demo_analysis_stages_nonempty 0건 수집 가드) | unit | 🟢 |
+| REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 연속성 diff(byte 동일) | unit | 🟢 |
 | REQ-011 | TestCode 다국어 | tests/unit/test_classify_multilang.py | unit | 🔴 planned |
 | REQ-012 | kiro 도메인 섹션 적용 | tests/e2e/test_generalization.py::test_gen_req012_* | E2E | 🔴 planned |
 | REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🔴 planned |
@@ -389,7 +389,7 @@
 | REQ-016 | 합성 SUT 5분기 | 신규: tests/unit/test_kn_estimator_branches.py (5분기 단언 — 기존 스위트에 분기별 단언 부재, 신규 작성) | integration | 🔴 planned (SUT 픽스처는 Task 1에서 5분기 실측 확인 완료 — 상시 테스트 작성은 Task 8) |
 | REQ-017 | 생성 결정성 | tests/e2e/test_generalization.py::test_gen_req017_deterministic_fixtures | E2E | 🟢 |
 | REQ-018 | 골든 3종 재구축 | tests/test_golden.py (demo 기준) | golden | 🔴 planned |
-| REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🟡 (① 중립화 전 스냅샷 채취 완료 — .superpowers/snapshots/pre-neutral/, git 미추적. ②③ diff는 Task 3에서) |
+| REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🟢 (①②③ 전부 완료 — .superpowers/snapshots/pre-neutral/의 stage.md/token.md/token.json 3파일이 중립화 후 재실행 출력과 byte 동일. 기록: docs/superpowers/plans/2026-07-29-full-generalization.md "연속성 diff 기록") |
 | REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) | E2E | 🔴 planned |
 | REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현 + docs check | docs+E2E | 🔴 planned |
 | REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🔴 planned |
@@ -397,7 +397,7 @@
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 
-Coverage: 3/26 green (12%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
+Coverage: 9/26 green (35%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
 
 ## 커버리지 규칙
 

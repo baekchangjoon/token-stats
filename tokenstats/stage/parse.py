@@ -54,8 +54,14 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
     """캐논 시퀀스(load_sequence 형태)를 턴 목록으로. 파일 IO와 무관 —
     다른 소스(예: Kiro SQLite)가 같은 형태의 seq를 만들면 이 로직을 그대로 재사용한다.
 
-    profile 생략 시 도메인 기본값(현행 legacy-exp 상수 = 마커/단계/분류/단가)을 쓴다 —
-    프로파일이 없는 소비자(Kiro 등)용. parse_run은 자신의 profile을 넘긴다."""
+    profile 생략 시 도메인 기본값(마커/단계/분류/단가의 범용 기본값 — 단계 체계는
+    빈 기본)을 쓴다 — 프로파일이 없는 소비자(Kiro 등)용. parse_run은 자신의
+    profile을 넘긴다.
+
+    스키마가 비어 있으면(단계 체계 미선언) 마커 회수를 필터링하지 않는다 — 등장하는
+    단계명을 전부 통과시킨다(generalization REQ-006 "kiro-stats는 스키마 없이도
+    마커 실측 기반으로 렌더"의 전제). 스키마가 선언된 경우의 기존 필터(선언된 단계
+    id만 통과)는 그대로다."""
     if profile is None:
         schema, marker_re = domain.DEFAULT_STAGE_SCHEMA, domain.DEFAULT_MARKER_RE
         classify_stage, pricing = domain.DEFAULT_STAGE_CLASSIFY, domain.DEFAULT_PRICING
@@ -63,11 +69,12 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
         schema, marker_re = profile.stage_schema, profile.marker_re
         classify_stage, pricing = profile.classify_stage, profile.pricing
     stage_ids, norm_stage = set(schema.ids), schema.norm
+    schema_declared = bool(stage_ids)
     turns, stage, target, n_markers = [], "초기(마커 이전)", "GLOBAL", 0
     for e in seq:
         if e["kind"] == "r":  # 루프 echo의 런타임 마커 — 이후 턴에 적용
             mks = [(norm_stage(s), t.strip()) for s, t in marker_re.findall(e["text"])
-                   if norm_stage(s) in stage_ids]
+                   if not schema_declared or norm_stage(s) in stage_ids]
             if mks:
                 n_markers += len(mks)
                 # 직전 assistant 턴(배치 실행)을 소급 재귀속: (첫 마커, batch)
@@ -83,7 +90,7 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
             inp = b.get("input", {})
             if b.get("name") == "Bash":
                 mk = marker_re.search(inp.get("command", "") or "")
-                if mk and norm_stage(mk.group(1)) in stage_ids:
+                if mk and (not schema_declared or norm_stage(mk.group(1)) in stage_ids):
                     literal_marker = (norm_stage(mk.group(1)), mk.group(2).strip())
                     n_markers += 1
             elif b.get("name") in ("Write", "Edit"):

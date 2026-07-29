@@ -25,11 +25,27 @@ tests/unit/test_profile.py도 이 오류를 못 잡는다 — 그 파일은 Cell
 마커=0, 증거>0인 분석 단계에서 직접 호출해, 판정이 pack_based로만 갈리고
 template_like와는 무관함을 못박는다. test_profile.py와 중복이라 여겨 지우지
 말 것 — 검증 대상(선언 vs 사용)이 다르다.
+
+generalization REQ-009: reconcile()의 런타임 판정은 이미 profile 경유
+(schema.analysis_stages)였다 — 잔여 결합은 이 파일이 모듈 상수 ANALYSIS_STAGES를
+직접 import하던 것뿐이었다. 그 상수를 제거하고 demo 프로파일의
+analysis_stages로 parametrize한다. 아래 0건 수집 방지 가드가 없으면, demo
+프로파일이 언젠가 analysis_stages를 빈 채로 선언해도 parametrize가 조용히
+0건을 수집해 이 테스트 전체가 무의미하게 통과(vacuously green)한다 — 그 사고를
+구조적으로 막는다.
 """
 import pytest
 
-from tokenstats.core.profile import Cell
-from tokenstats.stage.reconcile import ANALYSIS_STAGES, _verdict_for_stage
+from tokenstats.core.profile import Cell, load_profile
+from tokenstats.stage.reconcile import _verdict_for_stage
+
+DEMO_ANALYSIS = sorted(load_profile("demo").stage_schema.analysis_stages)
+
+
+def test_demo_analysis_stages_nonempty():
+    """generalization REQ-009: parametrize 0건 수집(조용한 소멸) 방지 가드."""
+    assert DEMO_ANALYSIS, "demo 프로파일의 analysis 단계가 비어 있으면 아래 parametrize가 무의미"
+
 
 # flat_template류: template_like=True, pack_based=False (rv3 profile.toml과 동일 모양)
 _FLAT_TEMPLATE_CELL = Cell(
@@ -44,22 +60,22 @@ _PREBUNDLED_CELL = Cell(
 )
 
 
-@pytest.mark.parametrize("stage", sorted(ANALYSIS_STAGES))
+@pytest.mark.parametrize("stage", DEMO_ANALYSIS)
 def test_pack_based_false_with_zero_marker_and_evidence_is_evidence_only(stage):
     """template_like=True, pack_based=False (flat_template류): 마커 0 + 증거>0
     → '△ 증거만 — 마커 누락'. pack_based가 template_like로 바뀌면 이 케이스가
     '△ 프리번들 수행(정상)'으로 오판정된다."""
     verdict = _verdict_for_stage(mk=0, ev=1, cell=_FLAT_TEMPLATE_CELL,
-                                  stage=stage, analysis_stages=ANALYSIS_STAGES)
+                                  stage=stage, analysis_stages=set(DEMO_ANALYSIS))
     assert verdict == "△ 증거만 — 마커 누락"
 
 
-@pytest.mark.parametrize("stage", sorted(ANALYSIS_STAGES))
+@pytest.mark.parametrize("stage", DEMO_ANALYSIS)
 def test_pack_based_true_with_zero_marker_and_evidence_is_prebundled_ok(stage):
     """template_like=True, pack_based=True (prebundled류): 마커 0 + 증거>0
     → '△ 프리번들 수행(정상)'. 두 predicate가 이 조합에서는 같은 값이므로
     이 케이스만으로는 mutation을 못 잡는다 — 위 evidence-only 케이스와
     짝을 이뤄야 pack_based 단독 사용을 못박는다."""
     verdict = _verdict_for_stage(mk=0, ev=1, cell=_PREBUNDLED_CELL,
-                                  stage=stage, analysis_stages=ANALYSIS_STAGES)
+                                  stage=stage, analysis_stages=set(DEMO_ANALYSIS))
     assert verdict == "△ 프리번들 수행(정상)"
