@@ -66,7 +66,10 @@
 - Produces: run 3개(`solo-n3-r1`, `solo-n3-r2` — 단일 arm; `team-n3-r1` — 서브에이전트 arm), demo 프로파일 이름 `demo`(이름 조회), 마커 `STAGE_BEGIN <stage> <EP|GLOBAL>`, 단계 `plan/build/verify`(analysis=`plan`), EP 3개 `GET /items`·`POST /items`·`GET /items/{id}`.
 - 이후 모든 태스크가 이 데이터·프로파일을 소비한다.
 
-- [ ] **Step 1: 형식 계약 학습** — `tokenstats/core/ledger_gen.py`(transcript.jsonl이 소비되는 필드: type/timestamp/message.id/model/usage, `transcript/subagents/agent-*.jsonl`+`.meta.json`)와 `tokenstats/stage/parse.py`(마커가 어떤 텍스트 위치에서 회수되는지), `tests/test_ledger_gen.py`의 기존 합성 라인 예시를 읽고, 합성 트랜스크립트가 다음을 만족하도록 설계한다: 각 run에 STAGE_BEGIN 마커 ≥3(plan/build/verify 각 1+), Write 도구 호출로 산출물 4종(테스트코드 .java·SQL·문서 .md·기타), 서브에이전트 run은 `E1`~`E3` 설명의 agent 3개.
+- [ ] **Step 1: 형식 계약 학습** — `tokenstats/core/ledger_gen.py`(transcript.jsonl이 소비되는 필드: type/timestamp/message.id/model/usage, `transcript/subagents/agent-*.jsonl`+`.meta.json`)와 `tokenstats/stage/parse.py`(마커가 어떤 텍스트 위치에서 회수되는지), `tests/test_ledger_gen.py`의 기존 합성 라인 예시를 읽고, 합성 트랜스크립트가 다음을 만족하도록 설계한다: 각 run에 STAGE_BEGIN 마커 ≥3(plan/build/verify 각 1+), Write 도구 호출로 산출물 4종(테스트코드 .java·SQL·문서 .md·기타), 서브에이전트 run은 `E1`~`E3` 설명의 agent 3개. **마커 임베딩 컨벤션(실전 정본)**:
+  마커는 Bash tool_use의 `command` 리터럴(`echo "STAGE_BEGIN plan GLOBAL"`)로 넣는다 —
+  Task 6의 kiro 픽스처 패턴과 동일. (Task 2 삭제 전이라 results/runs/*/transcript.jsonl에서
+  실물 예시를 참조할 수 있다.)
 
 - [ ] **Step 2: generate.py 작성** — 시드 고정 결정성:
 
@@ -125,32 +128,40 @@ name = "STAGE_BEGIN"
 regex = 'STAGE_BEGIN\s+(\w+)\s+\\?"?((?:\S[^"\\\n]*)|GLOBAL)'
 
 [stage_schema]
+analysis_stages = ["plan"]          # 평면 키 — 파서는 raw.get("analysis_stages")를 읽는다
 [[stage_schema.stages]]
 id = "plan"
-label = "계획"
+role = "계획"                        # 표시 텍스트 필드는 label이 아니라 role(파서 정본)
 [[stage_schema.stages]]
 id = "build"
-label = "구현"
+role = "구현"
 [[stage_schema.stages]]
 id = "verify"
-label = "검증"
-[stage_schema.analysis]
-stages = ["plan"]
+role = "검증"
 
 [view_groups]
+[[view_groups.A]]                    # marker_sets를 실제로 소비하는 유일 경로(a_stage.py 루프)
+label = "solo"
+markers = "demo"
+run_ids = ["solo-n3-r1", "solo-n3-r2"]
 [[view_groups.B]]
 name = "solo"
 run_ids = ["solo-n3-r1", "solo-n3-r2"]
-[[view_groups.C]]
+[view_groups.C]                      # 단일 테이블 — cli_token.py는 .get("C", {}).get("run_ids")로 dict 기대
 run_ids = ["team-n3-r1"]
 
 [marker_sets.demo]
-# 뷰 A 단일 세션 구간 귀속 — 3단계 데모 규칙 (Task 3에서 스키마 확정 시 형식 대조)
+# 주의: 빈 테이블은 DomainConfigError("rules가 비어 있습니다") — 반드시 rules를 채운다.
+# rules 항목의 정확한 키는 domain.marker_sets_from_toml 검증과 views/a_stage.py의
+# group["markers"] 소비 코드가 정본 — plan/build/verify 3단계 각 1규칙을 선언한다.
+rules = []  # ← 구현 시 파서 정본 형식으로 3규칙 작성(빈 채로 커밋 금지)
 ```
 
-주의: `[stage_schema]`/`[marker_sets]`의 정확한 하위 형식은 `tokenstats/core/domain.py`의
-`stage_schema_from_toml`/`marker_sets_from_toml` 파서 시그니처를 읽고 맞춘다(analysis
-필드명 포함 — 위는 초안이며 파서가 정본).
+주의: 위 스케치는 파서 실검증을 이미 반영했다(analysis_stages 평면 키·role 필드·
+view_groups.C 단일 테이블·view_groups.A 경유 marker_sets 소비). 그래도 커밋 전
+`load_profile("demo")` 1회 실행으로 로드 성공을 확인하는 스텝을 지켜라.
+
+- [ ] **Step 4b: 프로파일 로드 검증** — `.venv/bin/python -c "from tokenstats.core.profile import load_profile; p=load_profile('demo'); assert p.stage_schema.analysis_stages and p.marker_sets and p.view_groups['A']"` 성공 확인(파서 불일치 조기 검출).
 
 - [ ] **Step 5: 결정성 테스트(red→green)** — `tests/e2e/test_generalization.py` 신설:
 
@@ -302,6 +313,8 @@ def test_gen_req004_unknown_marker_key_rejected(tmp_path):
 ```
 
 - [ ] **Step 2: domain.py 중립화** — DEFAULT_MARKER_NAME/RE 교체, `DEFAULT_STAGE_SCHEMA = StageSchema(stages=())`, `DEFAULT_MARKER_SETS = {}`, StageDef legacy-exp alias 정의부·`artifacts/*` 경로 패턴 삭제, `marker_from_toml`에 허용 키 집합(`{"name", "regex", "ep_ref"}` — ep_ref는 Task 4에서 소비하지만 키 허용은 지금 넣어 원자 커밋 후 Task 4가 값만 배선) 밖 키 거부 추가, HANDOFF 주석 제거.
+- [ ] **Step 3-pre: parse의 빈 스키마 통과 규칙** — `tokenstats/stage/parse.py`가 스키마에 없는 단계 마커를 거르는 지점을 확인하고, **스키마가 비어 있으면 필터링 없이 모든 단계명을 통과**시키도록 수정한다(REQ-006 "kiro-stats는 스키마 없이 렌더"의 전제 — 이 수정 없이는 빈 기본 스키마에서 kiro 단계 표가 공집합이 된다). 스키마가 선언된 경우의 기존 필터 동작은 불변.
+
 - [ ] **Step 3: 빈 스키마 생략 경로 구현** — stage-stats(A′/대사)와 token-stats 뷰 A: `if not profile.stage_schema.stages:` → "단계 체계 미선언 — 프로파일 [stage_schema] 필요" 사유로 생략(기존 뷰 생략 관례와 동일하게 리포트+stderr 반향+JSON `skipped_reason`). marker_sets 빈 기본의 뷰 A 마커셋 귀속 생략도 동일 패턴.
 - [ ] **Step 4: reconcile 정리** — `ANALYSIS_STAGES` 상수 삭제, step2b VTC 블록 삭제. test_reconcile_predicates.py를 `load_profile("demo").stage_schema.analysis_stages` 기반 parametrize로 교체 + 가드:
 
@@ -316,7 +329,7 @@ def test_demo_analysis_stages_nonempty():
 
 - [ ] **Step 5: 인벤토리 #11·#12 승계** — test_profile.py(내장 이름 demo 기준), test_domain_config.py(marker_sets 빈 기본/선언 계약).
 - [ ] **Step 6: 연속성 diff(REQ-019②③)** — Task 1 스냅샷과 동일 명령 재실행 → `diff .superpowers/snapshots/pre-neutral/stage.md <새 출력>` 등 3파일 byte 동일 확인. 결과(동일/차이 명세)를 이 plan 파일 하단 "연속성 diff 기록" 절에 추기하고 커밋에 포함.
-- [ ] **Step 7: legacy-exp 언급 코드 주석·독스트링 전수 정리** — `git grep -li legacy-exp -- 'tokenstats/**' 'tests/**'` 잔여 전부(단, kiro 픽스처·RUN_ID·ep 관련은 Task 4~6 담당분 제외 가능 — 남긴 것은 커밋 메시지에 열거).
+- [ ] **Step 7: 내부 식별자 코드 주석·독스트링 전수 정리** — `git grep -liE 'legacy-exp|legacy-sut|legacy-repo|tools/token_stats' -- 'tokenstats/**' 'tests/**'` 잔여 전부(4토큰 전부 — 예: ledger_gen.py의 legacy-repo 언급, views/a_stage.py·b_artifacts.py·c_endpoint.py·d_external.py의 legacy byte-identical 문구, cli_token.py 리포트 헤더). 단, kiro 픽스처·RUN_ID·prompt_builder는 Task 5~7 담당분 제외 가능 — 남긴 것은 커밋 메시지에 열거.
 - [ ] **Step 8: 원자 커밋** — REQ-004/004b/005/009/010 한 커밋 + 매트릭스 갱신(해당 REQ 🟢, REQ-019 🟢 + plan 기록).
 
 ---
@@ -327,7 +340,7 @@ def test_demo_analysis_stages_nonempty():
 
 **Interfaces:** Produces: `Profile.ep_ref: re.Pattern`(기본 `re.compile(r"E(\d+)\b")`), `DomainConfigError` on `groups != 1`.
 
-- [ ] Step 1 red(unit: E10 meta 픽스처 귀속·커스텀 패턴·2그룹 거부) → Step 2 구현 → Step 3 green → Step 4 커밋(+매트릭스 REQ-007 🟢).
+- [ ] Step 1 red(unit: E10 meta 픽스처 귀속·커스텀 패턴·2그룹 거부) → Step 2 구현 → Step 3 green(`pytest tests/unit/test_ep_attribution.py tests/e2e/test_generalization.py -k req007 -q` — 전체 스위트는 Task 9 전까지 red 예상) → Step 4 커밋(+매트릭스 REQ-007 🟢).
 
 ---
 
@@ -374,22 +387,30 @@ _STAGE_PLAN = [
 
 ### Task 7: kiro-run [markers] (REQ-014)
 
-**Files:** Modify: `tokenstats/runner/experiment.py`(`Experiment.markers: Markers` — name/stages, 모르는 키 거부), `tokenstats/runner/prompt_builder.py`(`_STAGES` 상수 제거 — experiment.markers 사용). Test: `tests/e2e/test_kiro_run.py`::test_gen_req014_*(커스텀 마커·단계 주입 / 모르는 키 exit 2), `tests/unit/test_runner_experiment.py`·`test_runner_prompt.py` 확장.
+**Files:** Modify: `tokenstats/runner/experiment.py`(`Experiment.markers: Markers` — name/stages, 모르는 키 거부), `tokenstats/runner/prompt_builder.py`(`_STAGES` 상수 제거 — experiment.markers 사용; **추가로 이 파일의 나머지 LEGACY 리터럴 3곳 — 마커 echo `LEGACY_STAGE_BEGIN`(→markers.name), 헤더 `# LEGACY 실행 지시`, 모듈 독스트링 — 을 이 태스크에서 중립화**). Test: `tests/e2e/test_kiro_run.py`::test_gen_req014_*(커스텀 마커·단계 주입 / 모르는 키 exit 2), `tests/unit/test_runner_experiment.py`·`test_runner_prompt.py` 확장.
 
-- [ ] Step 1 red → Step 2 구현 → Step 3 green → Step 4 커밋(+REQ-014 🟢).
+- [ ] Step 1 red → Step 2 구현 → Step 3 green(`pytest tests/unit/test_runner_experiment.py tests/unit/test_runner_prompt.py tests/e2e/test_kiro_run.py -q` — 전체 스위트는 Task 9 전까지 red 예상) → Step 4 커밋(+REQ-014 🟢).
 
 ---
 
 ### Task 8: 합성 SUT 분기 테스트 + legacy-sut 잔재 제거 (REQ-003/016)
 
 **Files:**
+- Modify: `tokenstats/vendor/kn_estimator/scan.py`(external_call 판정을 SPRING_INFRA 필터와 독립으로 — 분기⑤ 도달 가능화)
 - Create: `tests/unit/test_kn_estimator_branches.py` — examples/demo/sut 대상 5분기 각 1단언:
 
 ```python
-"""generalization REQ-016 — kn_estimator 5분기, 합성 SUT 상시 실행."""
+"""generalization REQ-016 — kn_estimator 5분기, 합성 SUT 상시 실행.
+
+주의: scan.py는 `import endpoints`(구 harness 경로) 의존이라 직접 import하면
+ModuleNotFoundError — 기존 어댑터를 쓴다(c_endpoint.load_build_slices와 동일 shim).
+"""
 from pathlib import Path
 
-from tokenstats.vendor.kn_estimator.scan import build_slices
+from tokenstats.views.c_endpoint import load_build_slices
+
+build_slices, _reason = load_build_slices()
+assert build_slices is not None, _reason
 
 SUT = Path(__file__).resolve().parent.parent.parent / "examples" / "demo" / "sut"
 EPS = [...]  # examples/demo/endpoints.json 로드
@@ -402,19 +423,27 @@ def test_branch4_unresolved_median(): ...         # 미해석 타입 → 중앙�
 def test_branch5_external_call_flag(): ...        # RestTemplate → ext_flag True
 ```
 
-(단언 값은 build_slices 실산출을 읽고 고정 — 구현 시 실값 확인 후 assert에 박는다.
-"실행해보고 나온 값 복붙"이 아니라, 각 분기의 **관계 단언**을 우선한다: 예)
-Impl 포함 크기 > 컨트롤러 단독 크기, 감쇠 반영 크기 < 미감쇠 합.)
+(단언 값은 build_slices 실산출을 읽고 고정 — 각 분기의 **관계 단언**을 우선하되
+비교 대상 필드를 정확히 지정한다: 분기①은 "Impl 해석 후 w_tokens > 핸들러 span
+단독(handler_tok)" — 컨트롤러 파일 전체 크기(controller_shared_tokens)와 비교하지
+말 것(보장 안 됨). 분기④의 중앙값 보정은 `unresolved and w_tokens < med`일 때만
+발화하므로 **미해석 핸들러의 자체 코드 크기를 다른 EP들의 중앙값보다 작게 설계**해야
+한다 — SUT 작성 시 이 제약을 지켜라.)
 - Modify: `tests/conftest.py`(legacy-sut fixture → `sut = examples/demo/sut` 상시 fixture, 스킵 제거), `tokenstats/core/endpoints.py`(인벤토리 유틸 삭제 — `load_endpoints`/`EndpointsFormatError`만 유지), `tokenstats/vendor/kn_estimator/estimate.py`(LegacySUT 문자열 → "단일 프로젝트 실측 기반"), `vendor/kn_estimator/GUIDE.md` 정리.
 - Delete: (Task 2에서 못 지운 경우) vendor test_kn.py.
 
-- [ ] Step 1 red(5분기) → Step 2 sut 보강(분기 미달 시 Task 1 generate.py 수정 — 결정성 테스트 재생성 포함) → Step 3 잔재 제거 → Step 4 green + 커밋(+REQ-003/016 🟢).
+- [ ] Step 1 red(5분기) → Step 2 scan.py external_call 수정 + sut 보강(분기 미달 시 Task 1 generate.py 수정 — 결정성 테스트 재생성 포함) → Step 3 잔재 제거 → Step 4 green(`pytest tests/unit/test_kn_estimator_branches.py tests/e2e/test_generalization.py -q` — 전체 스위트는 Task 9 전까지 red 예상) + 커밋(+REQ-003/016 🟢).
 
 ---
 
 ### Task 9: 테스트 인벤토리 대승계 + 골든 3종 (REQ-018/020/024 + 인벤토리 ①)
 
 **Files:** 인벤토리 #1~10, #15, #17(비-kiro 부분), #18 전부. Create: `tests/golden/stage-stats.demo.md`, `tests/golden/token-stats.demo.md`, `tests/golden/kiro-stats.demo.md`, `tests/fixtures/mismatch.toml`(demo와 어긋나는 run_id — REQ-020).
+
+**SDD 태스크 크기 예외(의도적)**: 이 태스크의 파일들은 demo 데이터·골든·conftest에
+공통 의존해 분리 착지 시 스위트가 중간 상태로 남는다 — 한 구현자가 인벤토리 순서로
+순차 커밋(파일/그룹당 1커밋)하고 태스크 리뷰는 누적 diff 1회로 본다(plan 헤더의
+SDD 관례에 대한 명시적 예외).
 
 **계약 승계 규칙(각 파일 공통):** 원 테스트가 지키던 계약(독스트링의 REQ 참조 포함)을 demo 데이터로 재표현한다. 데이터 값 단언은 demo 실산출 기준으로 갱신하되, **관계 단언(합계=부분합, 생략 사유 존재, exit 코드)** 은 그대로 유지. 삭제되는 단언은 폐기 사유를 커밋 메시지에 열거.
 
@@ -438,13 +467,15 @@ Impl 포함 크기 > 컨트롤러 단독 크기, 감쇠 반영 크기 < 미감�
 
 **Files:** Modify: `README.md`(전면 재작성 — 범용 포지셔닝·demo 첫 실행·프로파일 선언 절차·kiro 절), `docs/guide.md`, `docs/profile-schema.md`, `docs/stats-json-contract.md`, `docs/kn-estimator-contract.md`, `docs/ledger-contract.md`, `.claude/skills/token-stats/SKILL.md`, `.claude/skills/kiro-stats/SKILL.md`, `CLAUDE.md`. Test: test_generalization.py::test_gen_req022_docs_synced(요구사항 REQ-022의 문서별 substring 단언 목록 그대로) + README 첫 실행 재현(test_usability.py::test_req007 계열의 demo 갱신).
 
-**README 첫 실행 블록(정본)**:
+**README 첫 실행 블록(정본)** — 기존 test_req007 불변식(`--sut` 없는 기본 블록 ≥2)을
+**유지**한다: "## 첫 실행"의 기본 2블록은 `--sut` 없이(뷰 C는 사유와 함께 생략),
+그 아래 "### 전체 뷰(동봉 SUT 포함)" 소절에 `--sut examples/demo/sut`를 더한 동일
+명령 2개를 둔다(demo SUT는 동봉이므로 이 소절도 복붙 가능):
 
 ```bash
 .venv/bin/stage-stats \
   --runs examples/demo/runs \
   --endpoints examples/demo/endpoints.json \
-  --sut examples/demo/sut \
   --profile demo --reps 1 2 \
   --out out/stage-stats.md
 ```
@@ -454,7 +485,6 @@ Impl 포함 크기 > 컨트롤러 단독 크기, 감쇠 반영 크기 < 미감�
   --ledger examples/demo/run_ledger.jsonl \
   --runs examples/demo/runs \
   --endpoints examples/demo/endpoints.json \
-  --sut examples/demo/sut \
   --profile demo \
   --out out/token-stats.md --json out/token-stats.json
 ```

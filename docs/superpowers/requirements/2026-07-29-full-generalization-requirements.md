@@ -337,7 +337,7 @@
   +수집 실패+개인 경로 하드코딩, REQ-016 신규 분기 테스트가 커버 승계).
   각 행에 승계/폐기 사유. 폐기는 계약 소멸이 사유일 때만.
 - 수용기준:
-  - Given plan, When 인벤토리 표를 검토하면, Then 위 4범주가 전부 있고 각 행에
+  - Given plan, When 인벤토리 표를 검토하면, Then 위 5범주가 전부 있고 각 행에
     사유가 있으며, 최종 스위트에서 승계 대상 계약이 전부 green이다.
 - 검증 레벨: plan 검토 + 전체 스위트
 
@@ -377,7 +377,7 @@
 | REQ-004b | 기본 marker_sets 비움 | tests/e2e/test_generalization.py::test_gen_req004b_* + tests/unit/test_domain_config.py | E2E+unit | 🔴 planned |
 | REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🔴 planned |
 | REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🔴 planned |
-| REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_ref.py | E2E+unit | 🔴 planned |
+| REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_attribution.py | E2E+unit | 🔴 planned |
 | REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🔴 planned |
 | REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + 0건 수집 가드) | unit | 🔴 planned |
 | REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 골든 | unit | 🔴 planned |
