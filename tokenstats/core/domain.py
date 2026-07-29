@@ -102,7 +102,7 @@ DEFAULT_TOKEN_CLASSIFY = Classifier([
     ("Stub(WireMock)", re.compile(r"(wiremock|stub).*\.json$|/stubs?/.*\.json$", re.I)),
     ("TestCode", re.compile(
         r"(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java"
-        r"|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
+        r"|(^|/)test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
     ("Spec(template)", re.compile(r"\.agent/specs/.*\.json$")),
     ("분석 산출물(.agent)", re.compile(r"\.agent/artifacts/")),
     ("환경(docker 등)", re.compile(r"(docker|Dockerfile|\.yml$|\.properties$)")),
@@ -114,7 +114,7 @@ DEFAULT_STAGE_CLASSIFY = Classifier([
     ("Stub(WireMock)", re.compile(r"(wiremock|stub).*\.json$", re.I)),
     ("TestCode", re.compile(
         r"(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java"
-        r"|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
+        r"|(^|/)test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
     ("Spec(template)", re.compile(r"\.agent/specs/.*\.json$")),
     ("분석 산출물(.agent)", re.compile(r"\.agent/artifacts/")),
     ("환경/기타 파일", re.compile(r".")),

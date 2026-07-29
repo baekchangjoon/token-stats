@@ -127,7 +127,7 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
     # E1이 r1에서만, E2가 r3에서만 나왔다면 실제로는 EP당 단일 run median인데도
     # 합집합 크기(2)가 "2 run 중앙값"이라고 주장하게 된다. 대신 EP별 기여 run 수의
     # 최댓값을 쓴다 — 어떤 median도 실제 표본 수 이상으로 부풀려 보이지 않는다.
-    # session1은 EP 귀속이 사실상 단일 run(r3)에서만 나와(§_header 문서 참고) 이
+    # 골든 데이터셋은 EP 귀속이 사실상 단일 run에서만 나와(§_header 문서 참고) 이
     # 값이 여전히 1이다 — 즉 이 변경으로 골든의 수치는 움직이지 않는다.
     contributing_runs = max((len(per_ep[key]) for key in keys if per_ep[key]), default=0)
     out = _header(contributing_runs)
@@ -149,8 +149,8 @@ def render(sut: Path, keys: list[str], eps: list[dict], per_ep, per_ep_out):
         elasticity = {"alpha": beta, "r": r, "n": n, "w_span": w_span, "c_span": c_span}
         # 아래는 전부 실측값 보간이거나 α의 정의다 — 데이터가 바뀌면 값도 바뀐다.
         # 여기 있던 고정 결론("사실상 **무상관**이다", 1·2·3 항목, kn-estimator 함의)은
-        # 세션1 데이터의 해석을 소스에 타이핑한 것이라 제거했다. 그 해석은
-        # docs/reports/2026-07-16-session1-token-stats-해설.md 에 보존돼 있다.
+        # 특정 실험 데이터셋의 해석을 소스에 타이핑한 것이라 제거했다(REQ-015/025) —
+        # 도구는 수치·표만 낸다. 해석 산문은 도구 밖 문서가 담당한다.
         out += ["", "### 코드 크기(w) 대비 비용 탄성", "",
                 f"위 표에서 w 배수는 최대 **{w_span:.0f}x**까지 벌어지지만 비용 배수는"
                 f" **{c_span:.1f}x** 안에 머문다. 이를 정량화한 것이 log-log 탄성 α다:", "",

@@ -5,8 +5,11 @@ runs/에도 없지만 골든은 그 열을 빈 값으로 렌더한다. '측정�
 사실은 데이터의 부재로부터 유도할 수 없다 — 실험 설계자만 아는 정보다.
 
 두 술어(template_like / pack_based)는 독립 필드다. 하나에서 파생시키면 안 된다:
-  - template_like (넓음): spec JSON의 VTC_ 케이스를 step2b 증거에 가산
-  - pack_based   (좁음): 마커 부재 + 증거 존재 = 정상 판정
+  - template_like (넓음): 선언 전용 필드 — 현재 어떤 판정에도 쓰이지 않는다(spec
+    JSON의 VTC_ 케이스를 step2b 증거에 가산하던 옛 legacy 동작은 REQ-010으로
+    계약이 소멸했다). 존치 여부는 후속 REQ 대상.
+  - pack_based   (좁음): 마커 부재 + 증거 존재 = 정상 판정 — reconcile()이 실제로
+    읽는 유일한 술어.
 차이는 flat_template 계열 — template_like=True 이지만 pack_based=False 다.
 """
 import re

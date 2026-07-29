@@ -4,8 +4,11 @@
 수행 여부를 교차 검증한다.
 
 두 술어를 구분해 쓴다 — 하나로 합치면 수치가 조용히 바뀐다:
-  - cell.template_like (넓음): spec JSON의 VTC_ 케이스를 step2b 증거에 가산
+  - cell.template_like (넓음): 선언 전용 필드 — 현재 어떤 판정에도 쓰이지 않는다
+    (spec JSON의 VTC_ 케이스를 step2b 증거에 가산하는 옛 legacy 동작은 REQ-010으로
+    소멸했고, count_step2b_artifacts는 죽은 코드였다 — F4). 존치 여부는 후속 REQ.
   - cell.pack_based    (좁음): 마커 부재 + 증거 존재 = '프리번들 수행(정상)' 판정
+    — reconcile()이 실제로 읽는 유일한 술어.
 """
 from collections import Counter
 from pathlib import Path
@@ -34,16 +37,6 @@ def _verdict_for_stage(mk: int, ev: int, cell: Cell, stage: str, analysis_stages
             "△ 증거만 — 마커 누락" if ev else "—")
 
 
-def count_step2b_artifacts(snap: Path) -> int:
-    """vtc-* 디렉터리의 산출물 수.
-
-    legacy는 `vtc-red/*` + `vtc*/*` 를 더했는데, 후자가 전자를 포함하므로
-    vtc-red 안의 파일이 두 번 세졌다 (세션1 batched-n8-r3에서 8건 실측 — 버그가
-    있으면 16으로 이중집계됨). set으로 합집합을 취한다.
-    """
-    return count_evidence(snap, ("artifacts/vtc*/*",))
-
-
 def count_evidence(snap: Path, globs) -> int:
     """증거 글롭들의 산출물 수 — resolve 합집합.
 
@@ -52,7 +45,7 @@ def count_evidence(snap: Path, globs) -> int:
     겹치면 이중집계였다 — 예: step4의 `**/*Test*.java`와 `specs/*`는
     `snapshot/specs/FooTest.java` 같은 병리적 레이아웃에서 겹칠 수 있다. 그런
     레이아웃에서 legacy보다 작은(=정확한) 값이 나오는 것은 **의도된 수리**다.
-    골든 데이터셋(rv3/session1)에는 겹침이 없어 골든 무영향(테스트로 확인).
+    골든 데이터셋에는 겹침이 없어 골든 무영향(테스트로 확인).
     """
     return len({p.resolve() for g in globs for p in snap.glob(g)})
 

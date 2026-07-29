@@ -215,8 +215,9 @@ def render(rows: list[dict], runs: Path, profile: Profile) -> tuple[list[str], d
         groups.append({"label": cell.label, "arm": cell.arm, "topology": cell.topology,
                        "attribution": "measured", "stages": stages_data,
                        "total_usd": sum(r["cost_usd"] for r in sd)})
-    # '뷰 A 종합 해설' 블록은 여기 있었다. 계산값이 아니라 세션1 데이터를 사람이 읽고
-    # 소스에 타이핑한 문자열이라, 어떤 데이터셋을 물리든 그대로 출력됐다 — batched도
-    # per_endpoint도 없는 rv3 원장에서도 그 arm들의 수치를 단언했다. 도구는 수치·표만
-    # 낸다. 원 해석은 docs/reports/2026-07-16-session1-token-stats-해설.md 로 이관했다.
+    # '뷰 A 종합 해설' 블록은 여기 있었다. 계산값이 아니라 특정 실험 데이터셋을 사람이
+    # 읽고 소스에 타이핑한 문자열이라, 어떤 데이터셋을 물리든 그대로 출력됐다 —
+    # 그 문자열이 가정한 토폴로지(batched/per_endpoint)가 없는 다른 원장에서도 그
+    # arm들의 수치를 그대로 단언했다. 도구는 수치·표만 낸다(REQ-015/025) — 해석
+    # 산문은 도구 밖 문서가 담당한다.
     return out, {"rendered": True, "groups": groups}

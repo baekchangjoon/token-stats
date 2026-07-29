@@ -85,7 +85,7 @@ stage-stats --runs runs/ --reps 1 2 3 --out stage-report.md
 데이터만으로 알 수 없다. TOML 파일 하나로 선언한다:
 
 ```toml
-schema_version = 2
+schema_version = 1
 name = "my-experiment"
 default_reps = [1, 2, 3]
 n = 8

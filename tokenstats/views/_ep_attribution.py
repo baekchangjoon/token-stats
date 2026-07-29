@@ -12,11 +12,6 @@ from pathlib import Path
 
 from tokenstats.core.domain import DEFAULT_EP_REF, DEFAULT_PRICING
 
-# generalization REQ-007 이전의 모듈 상수 자리 — 이제 기본값은 domain.py의
-# DEFAULT_EP_REF가 정본이다. 이 별칭은 하위호환(외부에서 _DESC_RE를 참조하는
-# 코드가 있다면 깨지지 않도록)으로만 남긴다.
-_DESC_RE = DEFAULT_EP_REF
-
 
 def per_endpoint_costs(runs: Path, keys: list[str], run_ids: list[str],
                        pricing=DEFAULT_PRICING, ep_ref=None):

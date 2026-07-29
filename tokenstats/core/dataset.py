@@ -5,9 +5,9 @@
 1. **선택 0건 가드** (`check_selection`/`SelectionEmpty`) — 프로파일이 기대하는
    run_id와 `--runs`에 실재하는 run_id의 교집합이 비면, 원인 모를 빈 리포트나
    div/0류 크래시 대신 exit 2 + 진단을 낸다. **진단은 run_id 수준으로 낸다** —
-   arm은 두 프로파일이 겹칠 수 있다(예: rv3 ∩ session1 실측 runs/ 는 모두
-   `flat`/`flat_template` arm을 담고 있다). 비어 있는 것은 run_id 조합(arm×rep)이지
-   arm 자체가 아니므로 "arm 교집합 0"이라고 쓰면 거짓 진단이 된다.
+   arm은 서로 다른 두 프로파일의 실측 runs/ 사이에 겹칠 수 있다(예: 두 프로파일
+   모두 `flat`/`flat_template` arm을 담고 있는 경우). 비어 있는 것은 run_id
+   조합(arm×rep)이지 arm 자체가 아니므로 "arm 교집합 0"이라고 쓰면 거짓 진단이 된다.
 2. **자동탐지** (`autodetect`) — `--profile`을 생략했을 때의 폴백. 실재하는
    run_id/variant/role/rep만 데이터에서 유도하고, 데이터로부터 유도할 수 없는
    의미론적 판정(어느 arm이 pack_based인지, 미측정 셀 WARNING, 열 순서·표시

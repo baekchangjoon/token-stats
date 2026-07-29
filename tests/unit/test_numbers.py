@@ -3,9 +3,9 @@
 인벤토리 #10 승계(generalization REQ-024) — rv3/session1 골든(Task 2에서 삭제)의
 특정 라인 번호를 읽어오던 회귀 재현 테스트들은, 그 골든 파일이 담고 있던(P3에서
 소스 코드에서 이미 제거된) 정적 산문 예시를 리터럴 문자열로 인라인해 파일 의존을
-없앤다 — 텍스트 자체는 각 테스트의 원 골든 라인과 동일하다(P3 리뷰 커밋에서 확인된
-문구), extract_table_numbers의 판별 로직만 검증하므로 골든 파일이 실제로 그 문구를
-담고 있는지는 이 유틸의 계약과 무관하다.
+없앤다 — 일부는 원 골든 라인과 완전히 동일하고, 일부는 문장을 줄이거나 다듬은
+paraphrase다(검증 대상 숫자·표시형은 불변). extract_table_numbers의 판별 로직만
+검증하므로 골든 파일이 실제로 그 문구를 담고 있는지는 이 유틸의 계약과 무관하다.
 """
 from tokenstats.core.numbers import extract_table_numbers
 

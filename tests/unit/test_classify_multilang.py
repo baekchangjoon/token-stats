@@ -3,7 +3,9 @@
 DEFAULT_TOKEN_CLASSIFY/DEFAULT_STAGE_CLASSIFY의 TestCode 패턴이 Java 외
 Python/TypeScript/JavaScript/Go의 흔한 테스트 파일명 관례도 잡아내는지
 검증한다. 계약 정본(패턴 문자열)은
-`(Test\\w*\\.java|\\w*Test\\.java|src/(test|integrationtest)/.*\\.java|test_[^/]+\\.py|[^/]+_test\\.py|[^/]+\\.spec\\.(ts|js)|[^/]+_test\\.go)$`.
+`(Test\\w*\\.java|\\w*Test\\.java|src/(test|integrationtest)/.*\\.java|(^|/)test_[^/]+\\.py|[^/]+_test\\.py|[^/]+\\.spec\\.(ts|js)|[^/]+_test\\.go)$`
+(F1: `test_` 접두는 경로 시작 또는 `/` 뒤에서만 매칭 — `latest_snapshot.py`/`contest_runner.py`
+같은 부분문자열 오탐을 막는다).
 """
 import pytest
 
@@ -26,6 +28,10 @@ NEGATIVE_PATHS = [
     "app/foo.py",       # 일반 Python 소스 — 테스트 아님
     "src/foo.ts",       # 일반 TS 소스 — 테스트 아님
     "src/contest.java",  # "test"를 포함하지만 테스트 파일명 관례가 아님
+    "src/main/python/latest_snapshot.py",  # "latest_snapshot.py"가 "test_...py"로
+                                            # 부분매칭되는 오분류 (F1, 3벤더 리뷰)
+    "app/contest_runner.py",               # "contest_runner.py"가 "test_runner.py"로
+                                            # 부분매칭되는 오분류 (F1, 3벤더 리뷰)
 ]
 
 
