@@ -144,11 +144,11 @@ def test_e2e_flat_partial_link_failure_consumed_by_analyzer(tmp_path):
     linked_invoker = fake_invoker(db)
 
     def invoker(cmd, cwd, timeout_s):
-        run_id = re.search(r"LEGACY_RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
+        run_id = re.search(r"RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
         if run_id.endswith("r0"):
             return linked_invoker(cmd, cwd, timeout_s)
         # r1: 대화를 fixture SQLite에 write하지 않음 → 링크 실패
-        return InvokerResult(f"LEGACY_RUN_ID {run_id}\n", " ▸ Credits: 0.05 • Time: 1s",
+        return InvokerResult(f"RUN_ID {run_id}\n", " ▸ Credits: 0.05 • Time: 1s",
                              0, False)
 
     bundle = run_experiment(exp, ["GET /e0"], str(db), str(sut), str(tmp_path / "work"),
@@ -240,7 +240,7 @@ def test_e2e_link_content_match(tmp_path):
     cwd_key = os.path.realpath(str(sut))
     con = sqlite3.connect(str(db))
     con.execute("INSERT INTO conversations_v2 VALUES (?,?,?,?,?)",
-                (cwd_key, "cid-decoy", json.dumps({"run_marker": "LEGACY_RUN_ID flat-9-r9"}),
+                (cwd_key, "cid-decoy", json.dumps({"run_marker": "RUN_ID flat-9-r9"}),
                  1, 1))
     con.commit(); con.close()
     exp = Experiment("exp", [Arm("flat", "flat")], execution="sequential")
@@ -255,8 +255,8 @@ def test_e2e_link_missing(tmp_path):
     sut = tmp_path / "sut"; sut.mkdir()
 
     def invoker(cmd, cwd, timeout_s):
-        run_id = re.search(r"LEGACY_RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
-        return InvokerResult(f"LEGACY_RUN_ID {run_id}\n", " ▸ Credits: 0.05 • Time: 1s",
+        run_id = re.search(r"RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
+        return InvokerResult(f"RUN_ID {run_id}\n", " ▸ Credits: 0.05 • Time: 1s",
                              0, False)
 
     exp = Experiment("exp", [Arm("flat", "flat")], execution="sequential")
@@ -479,7 +479,7 @@ def test_e2e_parallel_isolation(tmp_path):
     state = {"active": 0, "max_active": 0, "cwds": []}
 
     def invoker(cmd, cwd, timeout_s):
-        run_id = re.search(r"LEGACY_RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
+        run_id = re.search(r"RUN_ID\s+([A-Za-z0-9_-]+)", cmd[2]).group(1)
         with lock:
             state["active"] += 1
             state["max_active"] = max(state["max_active"], state["active"])
@@ -500,13 +500,13 @@ def test_e2e_parallel_isolation(tmp_path):
                      "cache_read_input_tokens": None, "cache_write_input_tokens": None,
                      "model_id": "auto"}}]
         value = json.dumps({"model_info": {"model_id": "auto", "rate_unit": "Credit"},
-                            "history": hist, "run_marker": f"LEGACY_RUN_ID {run_id}"})
+                            "history": hist, "run_marker": f"RUN_ID {run_id}"})
         with lock:                              # 전역 SQLite 동시 write 경합 회피(테스트 단순화)
             con = sqlite3.connect(str(db))
             con.execute("INSERT INTO conversations_v2 VALUES (?,?,?,?,?)",
                         (cwd, f"cid-{run_id}", value, 1000 + idx, 1000 + idx))
             con.commit(); con.close()
-        return InvokerResult(f"LEGACY_RUN_ID {run_id}\n", " ▸ Credits: 0.01 • Time: 1s",
+        return InvokerResult(f"RUN_ID {run_id}\n", " ▸ Credits: 0.01 • Time: 1s",
                              0, False)
 
     exp = Experiment("exp", [Arm(f"flat{i}", "flat") for i in range(4)],

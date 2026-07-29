@@ -4,7 +4,7 @@ from tokenstats.runner.prompt_builder import build_prompt
 
 def test_build_prompt_has_run_id_and_stage_markers():
     bp = build_prompt(Arm("flat", "flat"), ["GET /users"], "flat-0-r0")
-    assert 'LEGACY_RUN_ID flat-0-r0' in bp.text
+    assert 'RUN_ID flat-0-r0' in bp.text
     assert 'LEGACY_STAGE_BEGIN' in bp.text
     assert "GET /users" in bp.text
 

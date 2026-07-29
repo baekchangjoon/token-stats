@@ -40,7 +40,7 @@ def _compose(arm: Arm, ep_lines: str, run_id: str, sut_hint: str) -> str:
 - 런 시작 직후, Bash로 정확히 아래 한 줄을 실행하라(대화 식별용):
 
 ```
-echo "LEGACY_RUN_ID {run_id}"
+echo "RUN_ID {run_id}"
 ```
 
 - 각 단계 작업을 시작하기 직전, Bash로 정확히 아래 한 줄을 실행하라:

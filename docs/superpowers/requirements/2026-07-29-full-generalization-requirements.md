@@ -378,7 +378,7 @@
 | REQ-005 | 빈 기본 스키마 정직 생략 | tests/e2e/test_generalization.py::test_gen_req005_no_schema_honest_skip | E2E | 🟢 |
 | REQ-006 | kiro 표 스키마 무관 렌더 | tests/e2e/test_generalization.py::test_gen_req006_kiro_renders_without_schema | E2E | 🔴 planned |
 | REQ-007 | ep_ref 키+E10 수정 | tests/e2e/test_generalization.py::test_gen_req007_* + tests/unit/test_ep_attribution.py | E2E+unit | 🟢 |
-| REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🔴 planned |
+| REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🟢 |
 | REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + test_demo_analysis_stages_nonempty 0건 수집 가드) | unit | 🟢 |
 | REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 연속성 diff(byte 동일) | unit | 🟢 |
 | REQ-011 | TestCode 다국어 | tests/unit/test_classify_multilang.py | unit | 🔴 planned |

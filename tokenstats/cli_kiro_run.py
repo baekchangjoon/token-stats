@@ -16,8 +16,8 @@ from tokenstats.runner.ledger_writer import write_ledger, DEFAULT_LEDGER_NAME
 
 def _fake_invoker(cmd, cwd, timeout_s):
     """--dry-run: 마커+크레딧 없이 최소 응답(크레딧 0, 실제 호출 없음)."""
-    run_id = next((a.split()[-1] for a in [cmd[2]] if "LEGACY_RUN_ID" in a), "dry")
-    return InvokerResult(f"LEGACY_RUN_ID {run_id}\ndry-run\n", "", 0, False)
+    run_id = next((a.split()[-1] for a in [cmd[2]] if "RUN_ID" in a), "dry")
+    return InvokerResult(f"RUN_ID {run_id}\ndry-run\n", "", 0, False)
 
 
 def main(argv=None) -> int:

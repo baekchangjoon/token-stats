@@ -16,7 +16,7 @@ def _seq_invoker(record):
     def inv(cmd, cwd, timeout_s):
         with lock:
             active["n"] += 1; active["max"] = max(active["max"], active["n"])
-        # run_id는 프롬프트(cmd[2])에 LEGACY_RUN_ID로 들어있음 → 가짜 SQLite write
+        # run_id는 프롬프트(cmd[2])에 RUN_ID로 들어있음 → 가짜 SQLite write
         record(cmd[2], cwd)
         time.sleep(0.02)
         with lock:

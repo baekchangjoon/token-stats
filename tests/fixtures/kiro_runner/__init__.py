@@ -1,7 +1,7 @@
 """Task 11 E2E 전용 가짜 kiro-cli invoker + fixture SQLite 빌더.
 
 기존 `tests/fixtures/kiro/build.py`(서브프로젝트 1 분석기 fixture)와는 목적이 다르다 —
-이쪽은 **러너(오케스트레이터)를 실제로 구동**해 (a) 프롬프트의 LEGACY_RUN_ID를 회수,
+이쪽은 **러너(오케스트레이터)를 실제로 구동**해 (a) 프롬프트의 RUN_ID를 회수,
 (b) `▸ Credits` stderr 방출, (c) 그 run_id를 담은 대화를 fixture SQLite에 write 하는
 크레딧 0 가짜 invoker다. 이 세 가지가 갖춰져야 orchestrator→ledger_writer가 만든
 `kiro_run_ledger.jsonl`을 서브프로젝트 1 `kiro-stats`가 그대로 소비할 수 있다(E2E-1).
@@ -43,13 +43,13 @@ def fake_invoker(db_path, *, credits="0.05", markers=3, with_write=True, rc=0):
 
     def inv(cmd, cwd, timeout_s):
         prompt = cmd[2]
-        # NOTE(구현자 교정 — 브리프 원문 정규식 버그): 브리프의 r"LEGACY_RUN_ID (\S+)"는
-        # 실제 build_prompt 산출물(`echo "LEGACY_RUN_ID <run_id>"` — run_id 뒤에 공백 없이
+        # NOTE(구현자 교정 — 브리프 원문 정규식 버그): 브리프의 r"RUN_ID (\S+)"는
+        # 실제 build_prompt 산출물(`echo "RUN_ID <run_id>"` — run_id 뒤에 공백 없이
         # 바로 닫는 큰따옴표)에 대해 \S+가 그 닫는 따옴표까지 욕심껏 삼켜
         # run_id가 `flat-0-r0"`처럼 오염된다(대화 키/링크는 부분문자열 포함검사라 우연히
         # 동작하지만, echo/검증에는 오염된 값이 그대로 샌다). run_id 문자집합
         # ([A-Za-z0-9_-]+, prompt_builder의 `{arm}-{n}-r{rep}` 형식)으로 제한해 교정한다.
-        run_id = re.search(r"LEGACY_RUN_ID\s+([A-Za-z0-9_-]+)", prompt).group(1)
+        run_id = re.search(r"RUN_ID\s+([A-Za-z0-9_-]+)", prompt).group(1)
         # 마커 echo + fs_write를 담은 캐논 대화(서브프로젝트 1 리더가 파싱)
         hist = []
         stages = [("prestep", "GLOBAL", None), ("step3", "GET /e0", "a.sql"),
@@ -68,14 +68,14 @@ def fake_invoker(db_path, *, credits="0.05", markers=3, with_write=True, rc=0):
                     "cache_read_input_tokens": None, "cache_write_input_tokens": None,
                     "model_id": "auto"}})
         value = json.dumps({"model_info": {"model_id": "auto", "rate_unit": "Credit"},
-                            "history": hist, "run_marker": f"LEGACY_RUN_ID {run_id}"})
+                            "history": hist, "run_marker": f"RUN_ID {run_id}"})
         counter["n"] += 1
         con = sqlite3.connect(str(db_path))
         con.execute("INSERT INTO conversations_v2 VALUES (?,?,?,?,?)",
                     (cwd, f"cid-{run_id}", value, 1000 + counter["n"], 1000 + counter["n"]))
         con.commit()
         con.close()
-        stdout = f'LEGACY_RUN_ID {run_id}\n' + "".join(
+        stdout = f'RUN_ID {run_id}\n' + "".join(
             f'LEGACY_STAGE_BEGIN {s} {t}\n' for s, t, _ in stages)
         stderr = f" ▸ Credits: {credits} • Time: 1s" if credits else ""
         return InvokerResult(stdout, stderr, rc, False)
