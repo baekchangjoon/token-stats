@@ -1,7 +1,7 @@
 # token-stats 완전 범용화 요구사항명세
 
 > 출처(design spec): docs/superpowers/specs/2026-07-29-full-generalization-design.md
-> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트를 가짐 (대상 매트릭스 전부 green)
+> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트를 가짐 (대상 매트릭스 전부 green — 단 REQ-019·023은 커버리지 규칙 절의 수동 기록 확인으로 대체)
 > REQ-ID 인용 규약: 코드/테스트 주석에는 `generalization REQ-0xx` 슬러그 병기 (타 문서 REQ와 충돌 방지)
 
 ## 요구사항 목록
@@ -10,12 +10,15 @@
 
 - 유형: Non-functional
 - 우선순위: Must
-- 설명: 작업본에서 `legacy-exp`·`legacy-sut`·`legacy-repo`(대소문자 무시) 그렙 0건.
-  제외: 이번 미션 문서 3개(design/requirements/plan)와 게이트 테스트 자신, git
-  히스토리.
+- 설명: 작업본에서 `legacy-exp`·`legacy-sut`·`legacy-repo`·`tools/token_stats`
+  (대소문자 무시) 그렙 0건 — 마지막 토큰은 legacy 리포트 헤더·독스트링 잔재
+  (cli_token.py:70, views/4파일)의 제거를 게이트로 잠그기 위함. **게이트 메커니즘
+  (명시)**: `git grep -liE '<pattern>' -- . ':!docs/superpowers/specs/2026-07-29-full-generalization-design.md' ':!docs/superpowers/requirements/2026-07-29-full-generalization-requirements.md' ':!docs/superpowers/plans/2026-07-29-full-generalization.md' ':!tests/e2e/test_generalization.py'`
+  — `git grep`은 추적 작업본만 보므로 git 히스토리 제외가 자동이며, plan 파일명은
+  위 경로로 **고정**한다.
 - 수용기준:
-  - Given 작업본, When 제외 규칙을 적용한 재귀 그렙을 실행하면, Then 매치 0건이다
-    (게이트 테스트가 상시 단언).
+  - Given 작업본, When 위 명령을 실행하면, Then 매치 0건이다(게이트 테스트가 상시
+    단언).
 - 검증 레벨: E2E (게이트 테스트)
 
 ### REQ-002 — legacy-exp 산물 삭제
@@ -45,17 +48,37 @@
     않고, When 전체 스위트를 돌리면, Then import/참조 오류가 없다.
 - 검증 레벨: E2E
 
-### REQ-004 — 기본 마커 중립화 (STAGE_BEGIN)
+### REQ-004 — 기본 마커 중립화 (STAGE_BEGIN, target 문법 개방)
 
 - 유형: Functional
 - 우선순위: Must
-- 설명: 기본 마커 이름 `STAGE_BEGIN`, 기본 정규식은 `STAGE_BEGIN <stage>
-  <target|GLOBAL>` 형식(기존 형식 유지, 이름만 중립). `[markers]` 선언 시 기존처럼
-  덮어쓴다.
+- 설명: 기본 마커 이름 `STAGE_BEGIN`. **기본 정규식의 target 문법도 중립화한다**
+  — 현행은 HTTP 메서드(GET|POST|…) 접두 문자열 또는 GLOBAL만 매칭해 REST 실험에
+  결합돼 있으므로, 임의 비-개행 토큰열 또는 GLOBAL을 허용하도록 개방한다(HTTP
+  형태 target도 자연히 매칭 — 하위호환). `[markers]` 선언 시 기존처럼 덮어쓰고,
+  **`[markers]` 섹션은 모르는 키를 거부한다**(experiment.toml [markers]의 REQ-014
+  규칙과 대칭 — 오타 `ep_re` 류가 조용히 기본값으로 폴백하는 것 방지).
 - 수용기준:
-  - Given [markers] 미선언 프로파일과 STAGE_BEGIN 마커 데이터, When stage-stats를
-    실행하면, Then 단계가 귀속된다.
+  - Given [markers] 미선언 프로파일과 `STAGE_BEGIN plan MYTASK-42` 형태(비-HTTP
+    target) 마커 데이터, When stage-stats를 실행하면, Then 단계가 귀속된다.
+  - Given [markers]에 모르는 키, When 프로파일 로드하면, Then exit 2 + 진단.
 - 검증 레벨: E2E black-box
+
+### REQ-004b — 기본 marker_sets 비움
+
+- 유형: Functional
+- 우선순위: Must
+- 설명: `DEFAULT_MARKER_SETS`(뷰 A 단일 세션 구간 귀속 — 규칙 id가 `legacy-exp-*`,
+  `.legacy-exp/specs/` 경로 매칭)를 **빈 기본**으로 바꾼다(REQ-005의 "선언 우선, 빈
+  기본" 철학과 일관). `[marker_sets]` 미선언이면 뷰 A의 마커셋 귀속이 사유와 함께
+  생략된다. demo 프로파일이 자체 마커셋을 선언한다. 소비 테스트
+  (tests/test_stats_json.py, tests/unit/test_domain_config.py)는 demo 선언 기준으로
+  승계(REQ-023 인벤토리 포함).
+- 수용기준:
+  - Given [marker_sets] 미선언, When 뷰 A를 렌더하면, Then 마커셋 귀속이 사유와
+    함께 생략된다. Given demo 프로파일, When 렌더하면, Then 선언된 마커셋으로
+    귀속된다.
+- 검증 레벨: E2E + unit
 
 ### REQ-005 — 빈 기본 단계 체계와 정직한 생략
 
@@ -88,7 +111,8 @@
 - 설명: `[markers] ep_ref`로 서브에이전트 EP 참조 패턴을 선언한다. 기본
   `E(\d+)\b` — 현행 `E(\d)`의 E10+ 미매칭을 고치는 **의도적 행위 변경**. 컴파일
   패턴의 캡처그룹이 정확히 1개가 아니면 `DomainConfigError`(exit 2).
-  `per_endpoint_costs(..., ep_ref=None)` 확장 — None이면 기본.
+  `per_endpoint_costs(..., ep_ref=None)` 확장 — None이면 기본. Profile에는
+  `ep_ref: re.Pattern` 필드로 노출되어 `cli_token.py`가 전달한다.
 - 수용기준:
   - Given E10 설명을 가진 서브에이전트 픽스처 + 기본 패턴, When 귀속하면, Then
     E10이 10번째 EP로 귀속된다.
@@ -112,10 +136,12 @@
 
 - 유형: Functional
 - 우선순위: Must
-- 설명: `reconcile.py`의 모듈 상수 `ANALYSIS_STAGES`(DEFAULT_STAGE_SCHEMA 파생)를
-  프로파일 경유(함수 인자)로 바꾼다. 승계 테스트는 demo 스키마의 선언된 analysis
-  단계로 parametrize하며, **파라미터 0건 수집이 되지 않음을 구조적으로 보장**한다
-  (빈 목록이면 테스트 자체가 실패하는 가드 단언 포함).
+- 설명: `reconcile()`의 런타임 판정은 **이미 profile 경유**(schema.analysis_stages)
+  다 — 잔여 결합은 test_reconcile_predicates.py가 직접 import하는 모듈 상수
+  `ANALYSIS_STAGES`뿐이다. 그 상수를 제거하고 테스트를 demo 프로파일 기반
+  parametrize로 교체하며, **파라미터 0건 수집이 되지 않음을 구조적으로 보장**한다
+  (빈 목록이면 테스트 자체가 실패하는 가드 단언 포함). reconcile() 알고리즘은
+  리팩터하지 않는다.
 - 수용기준:
   - Given demo 스키마, When 승계 테스트를 수집하면, Then parametrize 케이스가 ≥1건
     이고 전부 통과한다.
@@ -189,8 +215,13 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: `examples/demo/`(합성 run 3개: 단일 arm 2 rep + 서브에이전트 arm 1 rep,
-  endpoints.json 3 EP, 합성 sut/, run_ledger.jsonl)와 내장 `demo.toml`(3단계
-  plan/build/verify + analysis 선언, STAGE_BEGIN, 산출물 그룹)을 신설한다. README
+  endpoints.json 3 EP, 합성 sut/, run_ledger.jsonl)와 demo 프로파일을 신설한다.
+  **배치 확정**: demo.toml은 `tokenstats/profiles/demo.toml`에 두어 이름 조회
+  (`--profile demo`)를 지원한다 — rv3/session1 삭제 후에도 `builtin_names()`가
+  비지 않는다. examples/demo/에는 데이터만 둔다. test_profile.py의 내장 이름
+  오류 메시지 계약("내장 프로파일: ...")은 demo 기준으로 승계한다. 프로파일
+  내용: 3단계 plan/build/verify + analysis 선언, STAGE_BEGIN, 산출물 그룹,
+  [marker_sets] 선언(REQ-004b). README
   첫 실행이 이 데이터 복붙으로 exit 0
   (tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable 계약
   승계).
@@ -205,8 +236,8 @@
 - 우선순위: Must
 - 설명: 합성 sut/는 ① 인터페이스→`*Impl` 폴백 ② MyBatis XML 네임스페이스 조인
   ③ depth-2 주입 순회(0.5 감쇠) ④ 미해석→중앙값 보정 ⑤ RestTemplate/WebClient
-  external_call 플래그를 각각 ≥1회 밟고, 각 분기당 단언 ≥1개를 갖는다(구 legacy-sut
-  스킵 32건의 상시 실행 승계).
+  external_call 플래그를 각각 ≥1회 밟고, 각 분기당 단언 ≥1개를 갖는다(구 legacy-sut 게이트
+  스킵 31건의 상시 실행 승계 — 나머지 1건은 LLM 환경 스킵으로 잔존).
 - 수용기준:
   - Given 합성 sut, When 뷰 C/kn_estimator 테스트를 돌리면, Then 5분기 각각의
     단언이 스킵 없이 통과한다.
@@ -246,7 +277,8 @@
 - 수용기준:
   - Given 중립화 전 스냅샷, When 중립화 후 재실행과 diff하면, Then byte 동일이고
     그 기록이 plan에 있다.
-- 검증 레벨: 수동 1회 + plan 기록 (구조상 자동화 불가 — 커밋 순서 의존)
+- 검증 레벨: 수동 1회 + plan 기록 (자동화 가능하나 1회성 검증이라 이번
+  범위에서는 수동 수행 — 재발 위험 낮음)
 
 ### REQ-020 — 교집합 가드 승계 (불일치 픽스처)
 
@@ -280,17 +312,30 @@
   2종(token-stats/kiro-stats SKILL.md), CLAUDE.md(골든 조항 교체·데이터셋 언급
   교체)를 현행화한다.
 - 수용기준:
-  - Given 갱신 문서들, When REQ-001 게이트와 docs-check 단언을 돌리면, Then
-    통과하고 문서 기술이 구현 행위와 일치한다.
+  - Given 갱신 문서들, When docs-check 테스트를 돌리면, Then 문서별 최소 단언이
+    통과한다 — README: examples/demo 경로 언급+첫 실행 명령 재현, guide.md:
+    demo 흐름+kiro 마커 전달 흐름, profile-schema.md: 빈 기본 스키마·ep_ref·
+    marker_sets 빈 기본·kiro [pricing] 범위 밖 명시, stats-json-contract.md:
+    스키마 의존 뷰 생략 사유 필드, SKILL.md 2종: demo 경로·중립 마커,
+    CLAUDE.md: 새 골든 역할 문구(구 문구 부재). 각 단언은 substring 수준으로
+    plan에 고정한다.
 - 검증 레벨: docs check
 
 ### REQ-023 — 마이그레이션 인벤토리 (조용한 커버리지 축소 금지)
 
 - 유형: Non-functional
 - 우선순위: Must
-- 설명: plan에 전수 인벤토리 표 — rv3/session1 참조 테스트, kiro 픽스처
-  리터럴 소비자(usability REQ-001~004 계열), RUN_ID 참조 7파일, ANALYSIS_STAGES
-  소비자 — 각 행에 승계/폐기 사유. 폐기는 계약 소멸이 사유일 때만.
+- 설명: plan에 전수 인벤토리 표 — 범주(문서명 병기): ① rv3/session1/results/
+  참조 테스트 전체(test_guards.py 10개 함수 단위 포함, test_no_false_claims.py,
+  test_stats_json.py, test_optional_inputs.py, test_summary_view.py,
+  test_golden.py, test_ledger_gen.py, tests/unit/test_profile.py,
+  tests/unit/test_domain_config.py, tests/unit/test_view_d_decoupled.py,
+  tests/conftest.py sut fixture) ② kiro 픽스처 마커·단계 리터럴 소비자
+  (2026-07-26 usability REQ-001~004 계열 테스트) ③ RUN_ID 리터럴 7파일
+  ④ ANALYSIS_STAGES·DEFAULT_MARKER_SETS 소비자 ⑤ 고아 파일
+  tokenstats/vendor/kn_estimator/tests/test_kn.py — **삭제 처분**(testpaths 밖
+  +수집 실패+개인 경로 하드코딩, REQ-016 신규 분기 테스트가 커버 승계).
+  각 행에 승계/폐기 사유. 폐기는 계약 소멸이 사유일 때만.
 - 수용기준:
   - Given plan, When 인벤토리 표를 검토하면, Then 위 4범주가 전부 있고 각 행에
     사유가 있으며, 최종 스위트에서 승계 대상 계약이 전부 green이다.
@@ -300,9 +345,12 @@
 
 - 유형: Functional
 - 우선순위: Must
-- 설명: 기존 오류 계약(usability/dogfood: 경로 부재·스키마 불일치·출력 디렉터리·
-  빈 원장·[paths]·--version 등) 테스트가 demo 데이터 기준으로 포팅되어 전부
-  green이다.
+- 설명: 기존 오류·행위 계약 테스트가 demo 데이터 기준으로 포팅되어 전부
+  green이다. 범위(문서명 병기): 2026-07-26 usability REQ-007/011~020 및
+  dogfood REQ-023~028 계열(test_usability.py, test_dogfood_fixes.py) **그리고
+  REQ-023 인벤토리 범주 ①의 rv3/session1/results 의존 계약 전체**(ZeroDivision
+  생존·조용한 생략 금지 3면 노출·종료코드 매트릭스·자동탐지 등). 책임 분담:
+  개별 포팅의 green은 이 REQ가, 전수 누락 감시는 REQ-023 인벤토리가 게이트한다.
 - 수용기준:
   - Given 포팅된 오류 계약 테스트, When 전체 스위트를 돌리면, Then 실패 0.
 - 검증 레벨: E2E
@@ -311,8 +359,8 @@
 
 - 유형: Non-functional
 - 우선순위: Must
-- 설명: 전체 스위트 실패 0. 구 legacy-sut 스킵 32건은 합성 SUT로 상시 실행 전환 —
-  잔여 스킵은 LLM E2E(환경 의존) 등 명시 사유만.
+- 설명: 전체 스위트 실패 0. 구 legacy-sut 게이트 스킵 31건은 합성 SUT로 상시 실행 전환 —
+  잔여 스킵은 LLM E2E(환경 의존) 1건 등 명시 사유만.
 - 수용기준:
   - Given 완료 브랜치, When 전체 스위트를 돌리면, Then 실패 0이고 스킵 사유가
     전부 환경 의존(LLM 등)으로 명시돼 있다.
@@ -337,10 +385,10 @@
 | REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🔴 planned |
 | REQ-014 | kiro-run [markers] | tests/e2e/test_kiro_run.py::test_gen_req014_* | E2E | 🔴 planned |
 | REQ-015 | demo 데이터셋+README 첫 실행 | tests/e2e/test_usability.py::test_req007_readme_first_run_copy_pastable (demo 승계) | E2E | 🔴 planned |
-| REQ-016 | 합성 SUT 5분기 | tests/test_golden.py·test_guards.py 승계(분기별 단언) | integration | 🔴 planned |
+| REQ-016 | 합성 SUT 5분기 | 신규: tests/unit/test_kn_estimator_branches.py (5분기 단언 — 기존 스위트에 분기별 단언 부재, 신규 작성) | integration | 🔴 planned |
 | REQ-017 | 생성 결정성 | tests/e2e/test_generalization.py::test_gen_req017_deterministic_fixtures | E2E | 🔴 planned |
 | REQ-018 | 골든 3종 재구축 | tests/test_golden.py (demo 기준) | golden | 🔴 planned |
-| REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (자동화 불가 — 커밋 순서 의존) | manual | 🔴 planned |
+| REQ-019 | 연속성 diff | 수동 1회 + plan 기록 (1회성 — 수동 수행) | manual | 🔴 planned |
 | REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) | E2E | 🔴 planned |
 | REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현 + docs check | docs+E2E | 🔴 planned |
 | REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🔴 planned |

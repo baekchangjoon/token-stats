@@ -50,12 +50,15 @@ token-stats는 2026-07-17 범용화 ①·②로 코어 CLI 2종(token-stats/stag
 - **과거 미션 문서 삭제**: `docs/superpowers/{specs,plans,requirements}/`의
   2026-07-16~07-26 문서 전부(이번 미션 3개 문서만 잔존). 살아있는 REQ 매트릭스는
   이번 요구사항명세의 "승계 계약" 절로 통합.
+- **고아 vendor 테스트 삭제**: `tokenstats/vendor/kn_estimator/tests/test_kn.py`
+  — testpaths 밖·수집 실패 상태·개인 경로(legacy-repo) 하드코딩. REQ-016 신규
+  분기 테스트가 커버를 승계한다.
 - **legacy-sut 잔재 제거**: `tokenstats/core/endpoints.py`의 LegacySUT 인벤토리
   생성 유틸(레거시 실험 전용 — `load_endpoints`만 남기고 삭제),
   `tokenstats/vendor/kn_estimator/estimate.py`의 "단일 프로젝트(LegacySUT) 실측
   기반" 렌더 문자열 중립화, `vendor/kn_estimator/GUIDE.md` 정리,
-  `tests/conftest.py`의 legacy-sut sut fixture(합성 SUT로 대체 — 관련 스킵 32건이
-  상시 실행으로 전환되는 커버리지 순증).
+  `tests/conftest.py`의 legacy-sut sut fixture(합성 SUT로 대체 — 관련 게이트 스킵 31건이
+  상시 실행으로 전환되는 커버리지 순증(총 스킵 32건 중 1건은 LLM 환경 스킵으로 잔존)).
 - 이 산물들을 참조하던 테스트(rv3/session1 의존 E2E·가드·골든 테스트)는 합성
   데이터셋 기준으로 **대체**한다(무단 삭제로 커버리지를 줄이지 않는다 — 각 테스트가
   지키던 계약을 새 데이터로 승계).
@@ -66,8 +69,10 @@ token-stats는 2026-07-17 범용화 ①·②로 코어 CLI 2종(token-stats/stag
 ### 2. 코어 중립화 ("선언 우선, 빈 기본")
 
 - `domain.py`:
-  - 기본 마커 이름 `STAGE_BEGIN`, 기본 마커 정규식도 그에 맞춰 중립화(형식은 기존과
-    동일: `STAGE_BEGIN <stage> <target|GLOBAL>`).
+  - 기본 마커 이름 `STAGE_BEGIN`. 기본 정규식의 target 문법도 개방한다 —
+    현행은 HTTP 메서드 접두 문자열|GLOBAL만 매칭(REST 결합)하므로 임의 비-개행
+    토큰열|GLOBAL로 중립화(HTTP 형태도 자연 매칭 — 하위호환). [markers] 섹션은
+    모르는 키를 거부한다(오타의 조용한 폴백 방지).
   - **기본 단계 체계 = 빈 스키마**. `[stage_schema]` 선언이 없으면 **스키마 의존**
     단계 귀속 뷰(stage-stats의 A′/대사, token-stats 뷰 A의 단계 표)는 "단계 체계
     미선언 — 프로파일 [stage_schema] 필요" 사유와 함께 생략(exit 0, 조용한 생략
@@ -75,7 +80,9 @@ token-stats는 2026-07-17 범용화 ①·②로 코어 CLI 2종(token-stats/stag
     실측 기반이라 스키마 없이도 렌더된다** — 스키마는 행 정렬에만 쓰이며, 빈
     스키마면 등장순 정렬로 동작(기존 "체계 밖 단계는 등장순" 규칙의 자연 확장).
   - `legacy-exp-*` alias·`prestep/step0~5` 기본 정의·legacy-exp 산출물 경로 패턴
-    (`artifacts/*`) 제거. 범용 분류 패턴(테스트코드/SQL/문서 등 언어 중립 패턴)과
+    (`artifacts/*`) 제거. **`DEFAULT_MARKER_SETS`(뷰 A 마커셋 — 규칙 id가
+    legacy-exp-*, `.legacy-exp/specs/` 경로 매칭)도 빈 기본으로 전환**하고 demo
+    프로파일이 [marker_sets]를 선언한다(소비 테스트 승계는 인벤토리 포함). 범용 분류 패턴(테스트코드/SQL/문서 등 언어 중립 패턴)과
     가격표 기본(Claude 모델 단가 — 실험 무관 일반 상수)은 유지.
   - 서브에이전트 EP 참조 규약 일반화: `_ep_attribution._DESC_RE`를
     `[markers] ep_ref` 프로파일 키로 노출. 기본값 `E(\d+)\b` — **주의: 현행은
@@ -133,14 +140,15 @@ token-stats는 2026-07-17 범용화 ①·②로 코어 CLI 2종(token-stats/stag
 - `examples/demo/` 신설: Claude Code 세션 JSONL **형식**의 합성 트랜스크립트로 구성한
   run 3개(단일 arm 2 rep + 서브에이전트 arm 1 rep), `endpoints.json`(합성 3 EP,
   file/handler 포함한 가짜 Java 경로), 합성 `sut/`, `run_ledger.jsonl`,
-  `demo.toml` 프로파일(데모 단계 체계 3단계: plan/build/verify + analysis 단계
-  선언, 마커 STAGE_BEGIN, 산출물 그룹 선언).
+  demo 프로파일(**`tokenstats/profiles/demo.toml`에 배치 — 이름 조회 `--profile demo` 지원,
+  builtin_names() 비지 않음**; 데모 단계 체계 3단계: plan/build/verify + analysis
+  선언, 마커 STAGE_BEGIN, 산출물 그룹, [marker_sets] 선언).
 - **합성 SUT의 커버 계약**: 뷰 C/kn_estimator의 5개 분기를 각각 ≥1회 밟도록
   구성한다 — ① 인터페이스→`*Impl` 해석 폴백 ② MyBatis XML 네임스페이스 조인
   ③ depth-2 주입 타입 순회(0.5 감쇠) ④ 미해석 의존→프로젝트 중앙값 보정
   ⑤ RestTemplate/WebClient external_call 플래그. 각 분기당 단언 ≥1개 —
-  legacy-sut 스킵 32건 삭제가 조용한 커버리지 손실이 아니라 상시 실행 순증이
-  되도록(현재 그 테스트들은 사설 클론 없는 환경에서 전부 skip).
+  legacy-sut 게이트 스킵 31건 삭제가 조용한 커버리지 손실이 아니라 상시 실행
+  순증이 되도록(현재 그 테스트들은 사설 클론 없는 환경에서 전부 skip).
 - **교집합 가드 승계용 불일치 픽스처**: `check_selection`의 run_id 교집합 0건
   진단(구 test_guards의 "rv3 데이터 + session1 프로파일" 계약)을 승계하기 위해,
   demo 데이터와 의도적으로 어긋나는 최소 테스트 전용 프로파일(mismatch)을
@@ -190,7 +198,7 @@ token-stats는 2026-07-17 범용화 ①·②로 코어 CLI 2종(token-stats/stag
 | G-6 | kiro-run experiment.toml 커스텀 마커 → dry-run 프롬프트에 반영 | 마커 문자열 주입 확인 |
 | G-7 | `[markers] ep_ref` 커스텀 패턴으로 EP 귀속 + 기본 패턴의 E10+ 매칭(의도적 수정 회귀) | 커스텀 패턴·E10 둘 다 귀속 확인 |
 | G-8 | examples/demo/generate.py 재실행 | 커밋된 픽스처와 byte 동일(결정성) |
-| G-9 | 기존 오류 계약 전체(REQ-011~028 테스트) | demo 기준으로 승계 green |
+| G-9 | 기존 오류·행위 계약 전체(2026-07-26 usability REQ-007/011~020 + dogfood REQ-023~028 + rv3/session1 의존 계약 — requirements REQ-023/024 참조) | demo 기준으로 승계 green |
 
 ## 리스크와 완화
 
