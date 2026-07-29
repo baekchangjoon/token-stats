@@ -413,7 +413,7 @@
 | REQ-020 | 교집합 가드 승계 | tests/test_guards.py (mismatch 프로파일 승계) + tests/fixtures/mismatch.toml | E2E | 🟢 (Task 9 — demo와 arm은 겹치되 n/rep 대역이 다른 전용 프로파일로 0건 교집합 재현) |
 | REQ-021 | README 재작성 | REQ-001 게이트 + REQ-015 재현 + docs check | docs+E2E | 🔴 planned |
 | REQ-022 | 부속 문서·스킬 현행화 | tests/e2e/test_generalization.py::test_gen_req022_docs_synced | docs | 🔴 planned |
-| REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🟢 (Task 9 — 인벤토리 22행 전 행 처분 완료: #1~10·#15·#17(비-kiro)·#18 승계, #21(vtc_glob) 폐기 사유 명시, 나머지 행은 Task 1~8이 이미 처분) |
+| REQ-023 | 마이그레이션 인벤토리 | plan 검토 + 전체 스위트 | manual+E2E | 🟢 (Task 9 — 인벤토리 22행 전 행 처분 완료: #1~10·#15·#17(비-kiro)·#18 승계, #15 부속(vtc_glob) 폐기 사유 명시(#21 test_kn.py는 Task 8에서 기폐기), #15 중 3파일(view_a_attribution_sentence·view_b_zero_denom·view_d_cost_comparison)은 합성 픽스처만 사용해 마이그레이션 불요(무변경 처분), 나머지 행은 Task 1~8이 이미 처분) |
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🟢 (Task 9 — test_guards/test_usability/test_dogfood_fixes 전부 green, README 재현 1건(test_req007)만 Task 11에서 승계) |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 | REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
