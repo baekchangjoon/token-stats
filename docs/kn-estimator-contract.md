@@ -17,12 +17,12 @@ build_slices(root: str, eps: list[dict]) -> list[dict]
   "path", "handler", "json"}` 형태의 dict(엔드포인트 인벤토리 원본, `endpoints.json`의
   `"n8"` 배열에서 그대로 옴)
 
-반환값은 `eps`와 같은 길이의 리스트다. 각 원소(2026-07-16 실측):
+반환값은 `eps`와 같은 길이의 리스트다. 각 원소(형태 예시 — 값은 `examples/demo/sut` 기준):
 
 ```python
 {
-    "endpoint": {"controller": "ItemController", "file": "src/main/java/.../ItemController.java",
-                 "method": "GET", "path": "/items/sync", "handler": "sync", "json": True},
+    "endpoint": {"controller": "ItemController", "file": "src/main/java/demo/ItemController.java",
+                 "method": "GET", "path": "/items", "handler": "listItems", "json": True},
     "w_tokens": 7655,               # 이 엔드포인트를 처리할 때 LLM이 읽을 코드량 근사
     "handler_tokens": 443,          # 핸들러 메서드 본문만
     "controller_shared_tokens": 6497,  # 컨트롤러 파일 전체(핸들러 여럿이 공유)
