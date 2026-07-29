@@ -12,7 +12,7 @@ from tests.fixtures.kiro import build
 
 REPO = Path(__file__).resolve().parent.parent.parent
 PY = str(REPO / ".venv" / "bin" / "python")
-SESSION1 = REPO / "results" / "prior-e44fa24"
+DEMO = REPO / "examples" / "demo"
 
 
 def _run(mod, args, cwd):
@@ -75,8 +75,8 @@ def test_req004_empty_stages_omitted_with_reason(tmp_path):
 
 
 def _paths_profile(tmp_path, extra="", name="p.toml"):
-    body = (f'[paths]\nledger = "{SESSION1}/run_ledger.jsonl"\n'
-            f'runs = "{SESSION1}/runs"\n'
+    body = (f'[paths]\nledger = "{DEMO}/run_ledger.jsonl"\n'
+            f'runs = "{DEMO}/runs"\n'
             'out = "out/r.md"\njson = "out/r.json"\n' + extra)
     f = tmp_path / name
     f.write_text(body)
@@ -123,8 +123,8 @@ def test_req013_autodetect_regression(tmp_path):
     """usability REQ-013 AC2: --profile 생략 + 직접 인자 = 기존 자동탐지 그대로."""
     out = tmp_path / "r.md"
     p = _run("tokenstats.cli_token",
-             ["--ledger", str(SESSION1 / "run_ledger.jsonl"),
-              "--runs", str(SESSION1 / "runs"), "--out", str(out)], cwd=tmp_path)
+             ["--ledger", str(DEMO / "run_ledger.jsonl"),
+              "--runs", str(DEMO / "runs"), "--out", str(out)], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     assert "자동탐지 모드" in out.read_text()
 
@@ -138,7 +138,7 @@ def test_req014_stage_and_kiro_use_paths(tmp_path):
         conversation_id=conv["conversation_id"])])
     f = tmp_path / "mixed.toml"
     f.write_text(f'''[paths]
-runs = "{REPO}/results/runs"
+runs = "{DEMO}/runs"
 db = "{db}"
 ledger = "{led}"
 out = "out/r.md"
@@ -215,11 +215,11 @@ def test_req018_transcript_only_no_notice(tmp_path):
     assert "main/total" not in p.stderr
 
 
-def test_req018_session1_parity_no_notice(tmp_path):
-    """usability REQ-018: 세션1 계약 안 run 도 안내 없음 (parity 불변은 기존 REQ-037 테스트가 잠금)."""
+def test_req018_demo_parity_no_notice(tmp_path):
+    """usability REQ-018: demo 계약 안 run 도 안내 없음 (parity 불변은 기존 REQ-037 테스트가 잠금)."""
     led = tmp_path / "l.jsonl"
     p = _run("tokenstats.cli_ledger",
-             ["--run", str(SESSION1 / "runs" / "batched-n1-r1"),
+             ["--run", str(DEMO / "runs" / "team-n3-r1"),
               "--out", str(led)], cwd=tmp_path)
     assert p.returncode == 0, p.stderr
     assert "main/total" not in p.stderr
