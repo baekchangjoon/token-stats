@@ -370,8 +370,8 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🔴 planned |
-| REQ-002 | legacy-exp 산물 삭제 | tests/e2e/test_generalization.py::test_gen_req002_artifacts_removed | E2E | 🔴 planned |
+| REQ-001 | 내부 식별자 0건 게이트 | tests/e2e/test_generalization.py::test_gen_req001_no_internal_identifiers | E2E | 🟡 (게이트 작성·실행 완료, red — 코드 잔재 42파일, Task 3~9가 정리. 목록은 task-2-report.md) |
+| REQ-002 | legacy-exp 산물 삭제 | tests/e2e/test_generalization.py::test_gen_req002_artifacts_removed | E2E | 🟢 |
 | REQ-003 | 죽은 참조 정리 | REQ-001 게이트 + 전체 스위트 | E2E | 🔴 planned |
 | REQ-004 | 기본 마커 STAGE_BEGIN | tests/e2e/test_generalization.py::test_gen_req004_default_marker | E2E | 🔴 planned |
 | REQ-004b | 기본 marker_sets 비움 | tests/e2e/test_generalization.py::test_gen_req004b_* + tests/unit/test_domain_config.py | E2E+unit | 🔴 planned |
@@ -397,7 +397,7 @@
 | REQ-024 | 오류 계약 승계 | 포팅된 usability/dogfood 스위트 전체 | E2E | 🔴 planned |
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 
-Coverage: 2/26 green (8%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011))
+Coverage: 3/26 green (12%) — target 100% (대상: Must 25(REQ-004b 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외.
 
 ## 커버리지 규칙
 
