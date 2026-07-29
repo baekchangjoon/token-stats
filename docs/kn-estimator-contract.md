@@ -76,9 +76,12 @@ def load_build_slices():
 자체는 한 글자도 고치지 않는다.
 
 이 어댑터가 성립하려면 전제가 하나 있다: **`tokenstats.core.endpoints`가
-`harness.endpoints`와 같은 공개 API(`_methods`, `scan`, `select_n8` 등)를 그대로
-제공해야 한다.** `token-stats` 독립화 작업(P1)에서 이 모듈을 이관할 때 API를 바꾸지
-않은 이유가 이것이다 — 바꾸면 vendored `scan.py`가 그 함수를 못 찾아 조용히 깨진다.
+vendored `scan.py`가 실제로 참조하는 API(`scan` — `inventory()`가 호출,
+`_methods` — `_handler_span_tokens()`가 호출)를 그대로 제공해야 한다.**
+`token-stats` 독립화 작업(P1)에서 이 모듈을 이관할 때 이 두 함수의 시그니처를
+바꾸지 않은 이유가 이것이다 — 바꾸면 vendored `scan.py`가 그 함수를 못 찾아
+조용히 깨진다. (`select_n8`/`N1`은 특정 실험 전용 N=8 선정 유틸이라 vendored
+`scan.py`가 참조하지 않는다 — generalization Task 8에서 죽은 코드로 삭제됐다.)
 
 ## 실패 시 동작 — optional import
 
