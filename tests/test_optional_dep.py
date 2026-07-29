@@ -6,7 +6,7 @@ from conftest import PY
 
 def test_req013_view_c_skipped_without_kn_estimator(repo, sut, tmp_path):
     """kn_estimator를 import 불가로 만들어도 뷰 C만 생략되고 나머지는 정상."""
-    prior = repo / "results" / "prior-e44fa24"
+    demo = repo / "examples" / "demo"
     out = tmp_path / "r.md"
     # sitecustomize로 vendored kn_estimator import를 차단한 환경에서 실행
     #
@@ -26,10 +26,10 @@ def test_req013_view_c_skipped_without_kn_estimator(repo, sut, tmp_path):
     env = {"PYTHONPATH": str(tmp_path)}
     p = subprocess.run(
         [PY, "-m", "tokenstats.cli_token",
-         "--ledger", str(prior / "run_ledger.jsonl"),
-         "--runs", str(prior / "runs"),
-         "--endpoints", str(prior / "endpoints.json"),
-         "--sut", str(sut), "--profile", "session1",
+         "--ledger", str(demo / "run_ledger.jsonl"),
+         "--runs", str(demo / "runs"),
+         "--endpoints", str(demo / "endpoints.json"),
+         "--sut", str(sut), "--profile", "demo",
          "--out", str(out)],
         cwd=repo, capture_output=True, text=True,
         env={**dict(__import__("os").environ), **env})

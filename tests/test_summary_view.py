@@ -28,12 +28,13 @@ def test_summary_without_run_total_is_skipped_with_reason():
 
 
 def test_req040_e2e_summary_in_report_and_stats_json(repo, sut, tmp_path):
+    demo = repo / "examples" / "demo"
     out, js = tmp_path / "r.md", tmp_path / "r.json"
     p = run(["-m", "tokenstats.cli_token",
-             "--ledger", str(repo / "results" / "prior-e44fa24" / "run_ledger.jsonl"),
-             "--runs", str(repo / "results" / "prior-e44fa24" / "runs"),
-             "--endpoints", str(repo / "results" / "prior-e44fa24" / "endpoints.json"),
-             "--sut", str(sut), "--profile", "session1",
+             "--ledger", str(demo / "run_ledger.jsonl"),
+             "--runs", str(demo / "runs"),
+             "--endpoints", str(demo / "endpoints.json"),
+             "--sut", str(sut), "--profile", "demo",
              "--out", str(out), "--json", str(js)], cwd=repo)
     assert p.returncode == 0, p.stderr
     assert "## 총계 (원장 run_total 기준)" in out.read_text()
