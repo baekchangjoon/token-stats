@@ -8,12 +8,23 @@ PY = str(REPO / ".venv" / "bin" / "python")
 
 
 def test_gen_req017_deterministic_fixtures(tmp_path):
-    """generalization REQ-017: generate.py 재실행 = 커밋본과 byte 동일."""
+    """generalization REQ-017: generate.py 재실행 = 커밋본과 byte 동일.
+
+    파일셋 동등성을 먼저 단언한다 — byte 비교 루프는 tmp_path(재생성분) 기준으로만
+    순회하므로, 재생성 쪽에서 파일이 누락되는 퇴행(예: run 하나가 안 써짐)은 그
+    루프만으로는 절대 걸리지 않는다(순회 대상 자체가 줄어드니 '전부 일치'로 보인다).
+    generate.py 자신과 README.md는 generate()가 쓰는 산출물이 아니므로(수동 저작
+    문서 — generate.py 독스트링 참고) 커밋본 쪽 집합에서 제외한다.
+    """
     p = subprocess.run([PY, str(REPO / "examples" / "demo" / "generate.py"),
                         "--out", str(tmp_path)], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     committed = REPO / "examples" / "demo"
-    for f in sorted(tmp_path.rglob("*")):
-        if f.is_file():
-            rel = f.relative_to(tmp_path)
-            assert (committed / rel).read_bytes() == f.read_bytes(), rel
+    regenerated_rel = {f.relative_to(tmp_path) for f in tmp_path.rglob("*") if f.is_file()}
+    committed_rel = {f.relative_to(committed) for f in committed.rglob("*")
+                     if f.is_file() and f.name not in ("generate.py", "README.md")}
+    assert regenerated_rel == committed_rel, (
+        f"파일셋 불일치 — 커밋본에만: {sorted(committed_rel - regenerated_rel)}, "
+        f"재생성분에만: {sorted(regenerated_rel - committed_rel)}")
+    for rel in sorted(regenerated_rel):
+        assert (committed / rel).read_bytes() == (tmp_path / rel).read_bytes(), rel
