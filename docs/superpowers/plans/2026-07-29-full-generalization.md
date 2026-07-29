@@ -459,7 +459,7 @@ SDD 관례에 대한 명시적 예외).
 
 **Files:** Modify: `tokenstats/core/domain.py`(DEFAULT_TOKEN_CLASSIFY/STAGE_CLASSIFY TestCode 패턴: `(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$`). Test: Create `tests/unit/test_classify_multilang.py`(test_foo.py·foo.spec.ts·foo_test.go·기존 Java 전부 TestCode 단언).
 
-- [ ] red → 구현 → green → 커밋(+REQ-011 🟢).
+- [x] red → 구현 → green → 커밋(+REQ-011 🟢). 전후 전체 집계: 374 passed/2 failed/1 skipped → 396 passed/2 failed(불변, Task 11 소관)/1 skipped — 회귀 0.
 
 ---
 

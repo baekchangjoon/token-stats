@@ -100,7 +100,9 @@ def pricing_from_toml(raw: dict | None) -> Pricing:
 DEFAULT_TOKEN_CLASSIFY = Classifier([
     ("SQL", re.compile(r"\.sql$")),
     ("Stub(WireMock)", re.compile(r"(wiremock|stub).*\.json$|/stubs?/.*\.json$", re.I)),
-    ("TestCode", re.compile(r"(Test\w*\.java|src/(test|integrationtest)/.*\.java)$")),
+    ("TestCode", re.compile(
+        r"(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java"
+        r"|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
     ("Spec(template)", re.compile(r"\.legacy-exp/specs/.*\.json$")),
     ("분석 산출물(.legacy-exp)", re.compile(r"\.legacy-exp/artifacts/")),
     ("환경(docker 등)", re.compile(r"(docker|Dockerfile|\.yml$|\.properties$)")),
@@ -110,7 +112,9 @@ DEFAULT_TOKEN_CLASSIFY = Classifier([
 DEFAULT_STAGE_CLASSIFY = Classifier([
     ("SQL", re.compile(r"\.sql$")),
     ("Stub(WireMock)", re.compile(r"(wiremock|stub).*\.json$", re.I)),
-    ("TestCode", re.compile(r"(Test\w*\.java|src/(test|integrationtest)/.*\.java)$")),
+    ("TestCode", re.compile(
+        r"(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java"
+        r"|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$")),
     ("Spec(template)", re.compile(r"\.legacy-exp/specs/.*\.json$")),
     ("분석 산출물(.legacy-exp)", re.compile(r"\.legacy-exp/artifacts/")),
     ("환경/기타 파일", re.compile(r".")),

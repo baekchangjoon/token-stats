@@ -227,6 +227,11 @@ name = "MYPROJ_PHASE"                    # 리포트 머리말 표기용
 두 도구의 분류표는 catch-all이 달라 **의도적으로 분리**돼 있다(`core/classify.py`).
 한쪽만 덮어쓰면 다른 쪽은 기본표를 유지한다.
 
+기본 `TestCode` 패턴은 Java/Python/TypeScript/JavaScript/Go의 흔한 테스트 파일명
+관례(`FooTest.java`/`TestFoo.java`, `test_foo.py`/`foo_test.py`, `foo.spec.ts`/
+`foo.spec.js`, `foo_test.go`)를 포괄하지만, 그 외 언어·관례(예: `*_spec.rb`)를 쓰는
+프로젝트라면 `[classify]` 선언을 권장한다.
+
 ```toml
 [classify.token_stats]     # 뷰 B의 분류표
 fallback = "기타"

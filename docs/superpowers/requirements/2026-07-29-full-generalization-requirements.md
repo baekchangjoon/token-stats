@@ -401,7 +401,7 @@
 | REQ-008 | RUN_ID 중립화 | tests/e2e/test_kiro_run.py 승계 스위트 | E2E | 🟢 |
 | REQ-009 | ANALYSIS_STAGES 전환 | tests/unit/test_reconcile_predicates.py (demo 스키마 승계 + test_demo_analysis_stages_nonempty 0건 수집 가드) | unit | 🟢 |
 | REQ-010 | VTC 보강 제거 | tests/unit/test_reconcile_predicates.py + 연속성 diff(byte 동일) | unit | 🟢 |
-| REQ-011 | TestCode 다국어 | tests/unit/test_classify_multilang.py | unit | 🔴 planned |
+| REQ-011 | TestCode 다국어 | tests/unit/test_classify_multilang.py | unit | 🟢 (Task 10 — DEFAULT_TOKEN_CLASSIFY/DEFAULT_STAGE_CLASSIFY의 TestCode 패턴을 `(Test\w*\.java|\w*Test\.java|src/(test|integrationtest)/.*\.java|test_[^/]+\.py|[^/]+_test\.py|[^/]+\.spec\.(ts|js)|[^/]+_test\.go)$`로 확장. 골든 불변(demo SUT는 .java 테스트뿐이라 분류 결과 무변경) — docs/profile-schema.md에 `[classify]` 선언 권장 문구 추가) |
 | REQ-012 | kiro 도메인 섹션 적용 | tests/e2e/test_generalization.py::test_gen_req012_* | E2E | 🟢 |
 | REQ-013 | 커스텀 마커 kiro 분석 | tests/e2e/test_generalization.py::test_gen_req013_custom_marker_kiro | E2E | 🟢 |
 | REQ-014 | kiro-run [markers] | tests/e2e/test_kiro_run.py::test_gen_req014_* + tests/unit/test_runner_experiment.py + tests/unit/test_runner_prompt.py | E2E+unit | 🟢 |
@@ -418,7 +418,7 @@
 | REQ-025 | 상시 green·스킵 전환 | 전체 스위트 (실패 0, 스킵 사유 검사) | regression | 🔴 planned |
 | REQ-026 | 스키마-데이터 불일치 공시 | tests/e2e/test_generalization.py::test_gen_req026_schema_mismatch_disclosed | E2E | 🟢 |
 
-Coverage: 22/27 green (81%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외. 잔여 red: REQ-011(Task 10), REQ-021/022(Task 11), REQ-025(전체 스위트 완결 — Task 10~11 후 재확인).
+Coverage: 23/27 green (85%) — target 100% (대상: Must 26(REQ-004b·026 포함) + 미연기 Should 1(REQ-011)). REQ-001은 게이트 자체는 완성이지만 코드 잔재로 아직 red(🟡)라 이 카운트에서 제외. 잔여 red: REQ-021/022(Task 11), REQ-025(전체 스위트 완결 — Task 10~11 후 재확인).
 
 ## 커버리지 규칙
 
