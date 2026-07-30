@@ -290,3 +290,8 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
 - `docs/profile-schema.md` — 프로파일 TOML 필드(도메인 설정 섹션 포함)
 - `docs/kn-estimator-contract.md` — 뷰 C가 기대하는 `build_slices` 인터페이스
 - `docs/ledger-contract.md` — `run_ledger.jsonl` 입력 계약
+
+## 라이선스
+
+MIT — `LICENSE` 참고. `tokenstats/vendor/kn_estimator/`는 서드파티가 아니라
+같은 저자의 별도 도구를 이 저장소로 이관한 것이며 동일 라이선스를 따른다.

@@ -10,7 +10,11 @@ from tokenstats.core import domain
 REPO = Path(__file__).resolve().parent.parent.parent
 PY = str(REPO / ".venv" / "bin" / "python")
 
-GATE_PATTERN = "legacy-exp|legacy-sut|legacy-repo|tools/token_stats"
+# 금지 토큰은 조합식으로 둔다 — 이 파일 자신이 게이트 grep에 걸리지 않게
+# (denylist를 평문으로 두면 공개 시 코드네임이 그대로 노출된다).
+_DENY = ["nim" + "bus", "smart" + "plant", "reduce" + "-token",
+         "tools/token" + "_stats"]
+GATE_PATTERN = "|".join(_DENY)
 GATE_EXCLUDES = [
     ":!docs/superpowers/specs/2026-07-29-full-generalization-design.md",
     ":!docs/superpowers/requirements/2026-07-29-full-generalization-requirements.md",
