@@ -84,16 +84,24 @@ def _parse_run_llm(runs: Path, run_id: str, ep_keys, profile: Profile):
     return turns_from_segments(seq, segments, ep_keys, profile), None
 
 
+def labels_from_segments(seq, segments) -> list:
+    """boundaries.json에서 얻은 Segment 리스트 → 캐논 턴별 stage 라벨 스트림
+    (길이 = len(seq), 구간 밖 턴은 None=미귀속). `turns_from_segments`와
+    kiro-stats의 approx 층(`kiro/approx_view.py::_labels_for`)이 공유하는
+    구간→라벨 전개 로직(segmentation REQ-007/016) — 중복 구현 방지."""
+    labels = [None] * len(seq)
+    for seg in segments:
+        for i in range(seg.start_turn, seg.end_turn + 1):
+            labels[i - 1] = seg.stage
+    return labels
+
+
 def turns_from_segments(seq, segments, ep_keys, profile: Profile):
     """boundaries.json에서 얻은 Segment 리스트 → 5-튜플 턴 목록(llm 모드 공유
     헬퍼 — stage-stats의 `_parse_run_llm`과 kiro-stats의 `kiro/marker_view.py
     ::build`가 함께 쓴다). 구간 밖 턴은 '미귀속'(parse_sequence_rules와 동일
     관례)."""
-    labels = [None] * len(seq)
-    for seg in segments:
-        for i in range(seg.start_turn, seg.end_turn + 1):
-            labels[i - 1] = seg.stage
-    return _turns_from_labels(seq, labels, ep_keys, profile)
+    return _turns_from_labels(seq, labels_from_segments(seq, segments), ep_keys, profile)
 
 
 def parse_sequence(seq, ep_keys, profile: Profile | None = None, with_indices: bool = False):

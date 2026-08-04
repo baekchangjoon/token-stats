@@ -37,7 +37,24 @@ def _labels_for(conv, seq, ep_keys, profile):
     if mode == "rules":
         from tokenstats.segment.rules import label_turns
         return label_turns(seq, profile.marker_sets[profile.segmentation.marker_set])
-    # mode="llm"은 Task 8(REQ-016)에서 배선 — 그 전까지 markers 경로로 폴백(의도적 임시).
+    if mode == "llm":
+        # segmentation REQ-016: boundaries.json이 대화 하나만 겨냥한다 — cid가
+        # target.id와 다르면(대상 아님) kiro의 llm 소비 생략 의미론과 일치하게
+        # 전 턴 None(미귀속)으로 돌려보낸다(marker_view.build의 skipped와 동일
+        # 판정, peek_target_id로 값싸게 먼저 거른다). 대상 대화만
+        # load_boundaries로 정식 재검증한 뒤 구간을 라벨 스트림으로 펼친다
+        # (turns_from_segments와 동일 로직 — stage/parse.labels_from_segments
+        # 공유 헬퍼). BoundariesError는 그대로 전파해 cli_kiro의 exit 1
+        # 경로가 잡는다(marker_view와 동일 계약).
+        from tokenstats.segment.consume import load_boundaries, peek_target_id
+        from tokenstats.stage.parse import labels_from_segments
+        cid = conv.get("_conversation_id")
+        boundaries_path = profile.segmentation.boundaries
+        target_id = peek_target_id(boundaries_path)
+        if target_id != cid:
+            return [None] * len(seq)
+        segments = load_boundaries(boundaries_path, seq, cid, profile.stage_schema.ids)
+        return labels_from_segments(seq, segments)
     # markers(기본): with_indices 턴에서 라벨 스트림 복원(마커<3이면 전부 미귀속).
     # r 턴 위치는 직전 stage로 전방 귀속한다 — 마커 의미론(마커는 등장부터 상태
     # 전환)과 일치하고, 안 하면 rle_segments가 같은 stage 연속 구간을 r 턴마다

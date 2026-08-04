@@ -356,3 +356,43 @@ def test_seg_req023_cost_separation_stderr(tmp_path):
 
     assert p.returncode == 0, p.stderr
     assert "측정 대상 비용과 무관하며 합산되지 않습니다" in p.stderr
+
+
+# ---------------------------------------------------------------- I-1: --db 오류 경로
+
+def test_seg_i1_missing_db_exit2_no_file_created(tmp_path):
+    """존재하지 않는 --db 경로 → exit 2 + 사유(sqlite3 트레이스백 아님), 그리고
+    sqlite3.connect()가 부작용으로 0바이트 DB 파일을 만들지 않았음을 확인한다
+    (수정 전: 존재 검사 없이 바로 연결 → OperationalError 트레이스백 + exit 1 +
+    빈 --db 파일 생성)."""
+    missing_db = tmp_path / "nope.sqlite3"
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+
+    p = subprocess.run(
+        [str(BIN), "--db", str(missing_db), "--conversation-id", "any-id",
+         "--profile", str(profile), "--out", str(out)],
+        capture_output=True, text=True)
+
+    assert p.returncode == 2
+    assert "--db" in p.stderr and str(missing_db) in p.stderr
+    assert "Traceback" not in p.stderr
+    assert not missing_db.exists(), "존재하지 않던 --db 경로에 파일이 생기면 안 된다"
+    assert not out.exists()
+
+
+def test_seg_i1_missing_conversation_id_exit2(tmp_path):
+    """실존 --db + 존재하지 않는 --conversation-id → exit 2 + 사유(기존 동작
+    확인 — --db 존재 검사 추가가 이 경로를 깨지 않았음을 못박는다)."""
+    db, _cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+
+    p = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", "no-such-conversation",
+         "--profile", str(profile), "--out", str(out)],
+        capture_output=True, text=True)
+
+    assert p.returncode == 2
+    assert "no-such-conversation" in p.stderr
+    assert not out.exists()

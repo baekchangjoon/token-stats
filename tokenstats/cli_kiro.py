@@ -170,7 +170,13 @@ def main(argv=None) -> int:
     # 공유한다(fix round 1, Important 2 — 중복 제거).
     av = None
     if any(approx_view.is_plan_like(c) for c in convs):
-        av = approx_view.build(convs, profile=profile, ep_keys=ep_keys)
+        try:
+            av = approx_view.build(convs, profile=profile, ep_keys=ep_keys)
+        except BoundariesError as e:
+            # segmentation REQ-007/016: approx 층도 mode=llm이면 boundaries.json을
+            # 재검증한다(marker_view와 동일 계약) — 실패는 보수적으로 exit 1.
+            print(f"kiro-stats: boundaries 재검증 실패 — {e}", file=sys.stderr)
+            return 1
         if not av.get("rendered"):
             print(f"근사 토큰 생략: {av['reason']}", file=sys.stderr)
 
