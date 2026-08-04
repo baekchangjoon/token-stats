@@ -50,7 +50,7 @@ def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
     return parse_sequence(seq, ep_keys, profile)
 
 
-def parse_sequence(seq, ep_keys, profile: Profile | None = None):
+def parse_sequence(seq, ep_keys, profile: Profile | None = None, with_indices: bool = False):
     """캐논 시퀀스(load_sequence 형태)를 턴 목록으로. 파일 IO와 무관 —
     다른 소스(예: Kiro SQLite)가 같은 형태의 seq를 만들면 이 로직을 그대로 재사용한다.
 
@@ -61,7 +61,11 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
     스키마가 비어 있으면(단계 체계 미선언) 마커 회수를 필터링하지 않는다 — 등장하는
     단계명을 전부 통과시킨다(generalization REQ-006 "kiro-stats는 스키마 없이도
     마커 실측 기반으로 렌더"의 전제). 스키마가 선언된 경우의 기존 필터(선언된 단계
-    id만 통과)는 그대로다."""
+    id만 통과)는 그대로다.
+
+    segmentation REQ-001/002: with_indices=True면 각 튜플 끝에 캐논 시퀀스
+    1-기준 인덱스(kind:'r' 포함해 센 위치)를 덧붙인다(옵트인 — 기존 호출부
+    무파괴)."""
     if profile is None:
         schema, marker_re = domain.DEFAULT_STAGE_SCHEMA, domain.DEFAULT_MARKER_RE
         classify_stage, pricing = domain.DEFAULT_STAGE_CLASSIFY, domain.DEFAULT_PRICING
@@ -71,7 +75,7 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
     stage_ids, norm_stage = set(schema.ids), schema.norm
     schema_declared = bool(stage_ids)
     turns, stage, target, n_markers = [], "초기(마커 이전)", "GLOBAL", 0
-    for e in seq:
+    for turn_idx, e in enumerate(seq, start=1):
         if e["kind"] == "r":  # 루프 echo의 런타임 마커 — 이후 턴에 적용
             mks = [(norm_stage(s), t.strip()) for s, t in marker_re.findall(e["text"])
                    if not schema_declared or norm_stage(s) in stage_ids]
@@ -79,8 +83,8 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
                 n_markers += len(mks)
                 # 직전 assistant 턴(배치 실행)을 소급 재귀속: (첫 마커, batch)
                 if len(mks) > 1 and turns:
-                    _, _, c0, o0, w0 = turns[-1]
-                    turns[-1] = (mks[0][0], "(batch)", c0, o0, w0)
+                    _, _, c0, o0, w0, *rest = turns[-1]
+                    turns[-1] = (mks[0][0], "(batch)", c0, o0, w0, *rest)
                 stage, target = mks[-1]
             continue
         writes, literal_marker = [], None
@@ -108,6 +112,7 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None):
                     t_target = m
                     break
         model = pricing.resolve(e["model"])
-        turns.append((stage, t_target, pricing.msg_cost(e["usage"], model),
-                      e["usage"].get("output_tokens", 0), writes))
+        row = (stage, t_target, pricing.msg_cost(e["usage"], model),
+               e["usage"].get("output_tokens", 0), writes)
+        turns.append(row + (turn_idx,) if with_indices else row)
     return turns if n_markers >= 3 else None
