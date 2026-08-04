@@ -104,6 +104,15 @@ def test_req017_success_path_writes_narration(tmp_path):
     assert "$5.43" in (tmp_path / "c.md").read_text()
 
 
+def test_seg_req027_prompt_covers_approx_and_llm_attribution():
+    """segmentation REQ-027: PROMPT의 attribution 서술 지침이 measured/heuristic
+    뿐 아니라 approx(근사치)·llm(LLM 추정 경계)까지 명시한다 — 정직 게이트의
+    narrate 층 연장."""
+    from tokenstats.cli_narrate import PROMPT
+    assert "approx" in PROMPT and "llm" in PROMPT
+    assert "근사" in PROMPT      # approx 서술 규칙
+
+
 def test_missing_json_path_exits_2(tmp_path):
     p = run(["-m", "tokenstats.cli_narrate", "--json", str(tmp_path / "nope.json"),
              "--out", str(tmp_path / "c.md")], cwd=tmp_path)

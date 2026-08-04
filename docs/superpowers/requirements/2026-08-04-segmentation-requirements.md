@@ -403,15 +403,15 @@
 | REQ-021 | 플랫폼 매칭 러너 | tests/e2e/test_segment_cli.py::test_seg_req021_* | E2E | 🟢 done |
 | REQ-022 | 프롬프트 계약 | tests/unit/test_segment_prompt.py::test_seg_req022_* | integration | 🟢 done |
 | REQ-023 | 라벨링 비용 분리 | tests/e2e/test_segment_cli.py::test_seg_req023_* | E2E | 🟢 done |
-| REQ-024 | 하이브리드 결정성 | tests/e2e/test_segmentation.py::test_seg_req024_* | E2E | 🔴 planned |
+| REQ-024 | 하이브리드 결정성 | tests/e2e/test_segmentation.py::test_seg_req024_* | E2E | 🟢 done |
 | REQ-025 | 문서·계약 동기화 | tests/e2e/test_segmentation.py::test_seg_req025_docs_* | E2E | 🔴 planned |
 | REQ-026 | plan_conv 확장·골든 재생성 | tests/test_golden.py + 전체 스위트 green | E2E | 🟡 partial (plan_conv 확장 완료·가산 안전성 확인 — kiro-stats 골든 재생성은 Task 10에서 리포트 헤더 변경과 함께) |
-| REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
+| REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🟢 done |
 | REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 21/28 green (75%) — REQ-001·REQ-002·REQ-003·REQ-004·REQ-005·REQ-006·
+Coverage: 23/28 green (82%) — REQ-001·REQ-002·REQ-003·REQ-004·REQ-005·REQ-006·
 REQ-007·REQ-008·REQ-009·REQ-010·REQ-011·REQ-012·REQ-013·REQ-015·REQ-017·REQ-018·
-REQ-019·REQ-020·REQ-021·REQ-022·REQ-023 🟢. REQ-014·REQ-016·
+REQ-019·REQ-020·REQ-021·REQ-022·REQ-023·REQ-024·REQ-027 🟢. REQ-014·REQ-016·
 REQ-026은 🟡 partial(Task 1의 REQ-001 선례와 동일 원칙 — 수용기준 전체가 green일
 때만 분자에 넣는다): REQ-014는 Task 4에서 rules 평가 알고리즘(`label_turns`) +
 `parse_sequence_rules` + stage/kiro CLI 소비 분기는 배선했지만, 수용기준 원문의
