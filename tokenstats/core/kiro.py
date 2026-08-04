@@ -10,8 +10,9 @@ value JSON 구조 (실제 DB + 오픈소스 aws/amazon-q-developer-cli로 검증
     assistant      = {Response:{message_id,content}}
                    | {ToolUse:{message_id,content,tool_uses:[{name,args,...}]}}
     request_metadata = {input_tokens|uncached_input_tokens, output_tokens,
-                        cache_read_input_tokens, cache_write_input_tokens, model_id, ...}
-  model_info = {model_id, rate_unit, rate_multiplier, ...}
+                        cache_read_input_tokens, cache_write_input_tokens, model_id,
+                        context_usage_percentage, response_size, ...}
+  model_info = {model_id, rate_unit, rate_multiplier, context_window_tokens, ...}
 
 이 모듈은 위를 core/transcript.load_sequence 와 **동일한 캐논 시퀀스**로 변환한다:
   {kind:"a", usage:{...Claude 필드명...}, model, blocks:[{type:"tool_use",name,input}|{type:"text",text}]}

@@ -376,13 +376,13 @@
 |--------|----------|-------------|-------|--------|
 | REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* + tests/e2e/test_segmentation.py::test_seg_req015_after_turn_boundary_on_r_turn_same_across_paths | integration | 🟢 done |
 | REQ-002 | 캐논 구간·RLE 어댑터 | tests/unit/test_segment_canon.py::test_seg_req002_* + tests/test_golden.py(무회귀) | integration | 🟢 done |
-| REQ-003 | approx 창 크기 소스 | tests/e2e/test_kiro_stats.py::test_seg_req003_* | E2E | 🔴 planned |
-| REQ-004 | approx 증분·음수 Δ | tests/e2e/test_kiro_stats.py::test_seg_req004_* | E2E | 🔴 planned |
-| REQ-005 | response_size 원값 | tests/e2e/test_kiro_stats.py::test_seg_req005_* | E2E | 🔴 planned |
-| REQ-006 | approx 적용 범위·혼재 | tests/e2e/test_kiro_stats.py::test_seg_req006_* | E2E | 🔴 planned |
-| REQ-007 | approx 경계 소스·미귀속 | tests/e2e/test_kiro_stats.py::test_seg_req007_* | E2E | 🔴 planned |
-| REQ-008 | approx 렌더·생략 3면 | tests/e2e/test_kiro_stats.py::test_seg_req008_* | E2E | 🔴 planned |
-| REQ-009 | stats.json approx 분리 | tests/e2e/test_kiro_stats.py::test_seg_req009_* | E2E | 🔴 planned |
+| REQ-003 | approx 창 크기 소스 | tests/e2e/test_kiro_stats.py::test_seg_req003_* | E2E | 🟢 done |
+| REQ-004 | approx 증분·음수 Δ | tests/e2e/test_kiro_stats.py::test_seg_req004_* | E2E | 🟢 done |
+| REQ-005 | response_size 원값 | tests/e2e/test_kiro_stats.py::test_seg_req005_* | E2E | 🟢 done |
+| REQ-006 | approx 적용 범위·혼재 | tests/e2e/test_kiro_stats.py::test_seg_req006_* | E2E | 🟢 done |
+| REQ-007 | approx 경계 소스·미귀속 | tests/e2e/test_kiro_stats.py::test_seg_req007_* | E2E | 🟢 done |
+| REQ-008 | approx 렌더·생략 3면 | tests/e2e/test_kiro_stats.py::test_seg_req008_* | E2E | 🟢 done |
+| REQ-009 | stats.json approx 분리 | tests/e2e/test_kiro_stats.py::test_seg_req009_* | E2E | 🟢 done |
 | REQ-010 | [segmentation] 검증 | tests/e2e/test_segmentation.py::test_seg_req010_* | E2E | 🟢 done |
 | REQ-011 | 생략 하위호환 | tests/e2e/test_segmentation.py::test_seg_req011_* + 기존 골든 | E2E | 🟢 done |
 | REQ-012 | 멤버십 술어 확장 | tests/e2e/test_segmentation.py::test_seg_req012_* | E2E | 🟢 done |
@@ -399,17 +399,21 @@
 | REQ-023 | 라벨링 비용 분리 | tests/e2e/test_segment_cli.py::test_seg_req023_* | E2E | 🔴 planned |
 | REQ-024 | 하이브리드 결정성 | tests/e2e/test_segmentation.py::test_seg_req024_* | E2E | 🔴 planned |
 | REQ-025 | 문서·계약 동기화 | tests/e2e/test_segmentation.py::test_seg_req025_docs_* | E2E | 🔴 planned |
-| REQ-026 | plan_conv 확장·골든 재생성 | tests/test_golden.py + 전체 스위트 green | E2E | 🔴 planned |
+| REQ-026 | plan_conv 확장·골든 재생성 | tests/test_golden.py + 전체 스위트 green | E2E | 🟡 partial (plan_conv 확장 완료·가산 안전성 확인 — kiro-stats 골든 재생성은 Task 10에서 리포트 헤더 변경과 함께) |
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
 | REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 7/28 green (25%) — REQ-001·REQ-002·REQ-010·REQ-011·REQ-012·REQ-013·
-REQ-015 🟢. REQ-014는 🟡 partial(Task 1의 REQ-001 선례와 동일 원칙 — 수용기준
-전체가 green일 때만 분자에 넣는다): Task 4에서 rules 평가 알고리즘
-(`label_turns`) + `parse_sequence_rules` + stage/kiro CLI 소비 분기는 배선했지만,
-REQ-014 수용기준 원문의 "리포트에 `heuristic` 라벨이 병기된다"는 아직 미충족
-(Task 10이 전담) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design
-spec의 비목표 8항은 REQ로 만들지 않았다)
+Coverage: 14/28 green (50%) — REQ-001·REQ-002·REQ-003·REQ-004·REQ-005·REQ-006·
+REQ-007·REQ-008·REQ-009·REQ-010·REQ-011·REQ-012·REQ-013·REQ-015 🟢. REQ-014·
+REQ-026은 🟡 partial(Task 1의 REQ-001 선례와 동일 원칙 — 수용기준 전체가 green일
+때만 분자에 넣는다): REQ-014는 Task 4에서 rules 평가 알고리즘(`label_turns`) +
+`parse_sequence_rules` + stage/kiro CLI 소비 분기는 배선했지만, 수용기준 원문의
+"리포트에 `heuristic` 라벨이 병기된다"는 아직 미충족(Task 10이 전담). REQ-026은
+Task 5에서 `plan_conv()` 가산 확장 + 전체 스위트 green(가산 안전성)까지 완료했지만,
+kiro-stats demo 골든 재생성은 리포트 헤더의 모드/라벨 병기(REQ-028, Task 10)와
+함께 한 번에 하기로 미뤘다(현재 kiro-stats 골든은 bedrock_conv만 써 approx 절이
+생기지 않으므로 이 태스크로 red가 되지 않는다) — target 100% (대상: Must 28 —
+Should/Could/Won't 없음. design spec의 비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙
 

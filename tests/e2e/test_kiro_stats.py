@@ -195,3 +195,174 @@ def test_e2e_total_join_miss_exit2(tmp_path):
     assert p.returncode == 2
     assert "Traceback" not in p.stderr
     assert "0건" in p.stderr
+
+
+# ── segmentation REQ-003~009/026: Kiro approx(근사 토큰) 층 ──────────────────
+
+def _single_run(tmp_path, conv, prefix="s"):
+    """대화 하나를 조인해 kiro-stats --json 실행 → stats dict 반환."""
+    db, led, out, js = (tmp_path/f"{prefix}_k.sqlite3", tmp_path/f"{prefix}_l.jsonl",
+                        tmp_path/f"{prefix}_r.md", tmp_path/f"{prefix}_r.json")
+    build.build_sqlite(db, [(f"/p/{prefix}/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    return json.loads(js.read_text()), out.read_text(), p.stderr
+
+
+def _scan_keys(obj):
+    """dict/list를 재귀 순회하며 모든 dict 키를 모은다(views 서브트리 오염 검증용)."""
+    keys = set()
+    if isinstance(obj, dict):
+        keys |= set(obj.keys())
+        for v in obj.values():
+            keys |= _scan_keys(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            keys |= _scan_keys(v)
+    return keys
+
+
+def test_seg_req003_req004_window_source_and_delta_math(tmp_path):
+    """plan_conv(context_usage=[1.1, 1.2, 1.3]) 1개로 kiro-stats --json 실행.
+    W=1_000_000(model_info) → ctx=[11000,12000,13000], Δ=[11000,1000,1000].
+    단언: approx.total.approx_context_tokens_delta == 13000,
+    assumptions.window_sources == {"model_info": 1, "fallback_constant": 0}."""
+    conv = build.plan_conv(context_usage=[1.1, 1.2, 1.3])
+    stats, _, _ = _single_run(tmp_path, conv, prefix="wm")
+    approx = stats["approx"]
+    assert approx["rendered"] is True
+    assert approx["total"]["approx_context_tokens_delta"] == 13000
+    assert approx["assumptions"]["window_sources"] == {"model_info": 1, "fallback_constant": 0}
+
+
+def test_seg_req004_negative_delta_shrink(tmp_path):
+    """context_usage=[2.0, 1.0, 1.5] → Δ=[20000, -10000, +5000].
+    단언: total.approx_context_tokens_delta == 25000, total.n_context_shrink == 1."""
+    conv = build.plan_conv(context_usage=[2.0, 1.0, 1.5])
+    stats, _, _ = _single_run(tmp_path, conv, prefix="sh")
+    total = stats["approx"]["total"]
+    assert total["approx_context_tokens_delta"] == 25000
+    assert total["n_context_shrink"] == 1
+
+
+def test_seg_req005_response_size_raw_sum_no_token_conversion(tmp_path):
+    """단언: approx.total.response_size_sum == 픽스처 합(40+50+60=150, 3턴 절단 시),
+    JSON 전체에 response_size의 토큰 환산 파생 키("*_tokens" 형태) 없음."""
+    conv = build.plan_conv(context_usage=[1.1, 1.2, 1.3])
+    stats, _, _ = _single_run(tmp_path, conv, prefix="rs")
+    approx = stats["approx"]
+    assert approx["total"]["response_size_sum"] == 150
+    # response_size에서 파생된 토큰 환산 키가 없다 — 각 ROW는 정확히 4개 키만 갖는다.
+    expected_row_keys = {"approx_context_tokens_delta", "response_size_sum",
+                         "n_turns", "n_context_shrink"}
+    for row in list(approx["stages"].values()) + [approx["total"]]:
+        assert set(row.keys()) == expected_row_keys, row
+
+
+def test_seg_req006_bedrock_only_no_approx_block(tmp_path):
+    """bedrock_conv만 → stats.json에 "approx" 키 자체가 없음 + 리포트에 근사 절 없음."""
+    conv = build.bedrock_conv()
+    stats, md, _ = _single_run(tmp_path, conv, prefix="bo")
+    assert "approx" not in stats
+    assert "근사 토큰" not in md
+
+
+def test_seg_req006_mixed_dataset_no_cross_contamination(tmp_path):
+    """bedrock 1 + plan 1 혼재(S-17): measured 층 수치는 bedrock-only 실행과 동일,
+    approx 층 수치는 plan-only 실행과 동일 — 상호 혼입 0.
+
+    measured 층 비교는 billing-mode에 무관한 구조 수치(n_runs·artifact_types)로
+    한다 — cost_usd는 mixed billing 게이트(REQ-006과 무관한 기존 회귀)로 어차피
+    렌더되지 않으므로 비교 대상에서 뺀다. bedrock_conv/plan_conv는 같은
+    _STAGE_PLAN을 공유하므로 산출물 집계가 가산적으로 두 배가 된다."""
+    plan, bed = build.plan_conv(), build.bedrock_conv()
+    plan_only, _, _ = _single_run(tmp_path, plan, prefix="p")
+    bed_only, _, _ = _single_run(tmp_path, bed, prefix="b")
+
+    db, led, out, js = (tmp_path/"mix_k.sqlite3", tmp_path/"mix_l.jsonl",
+                        tmp_path/"mix_r.md", tmp_path/"mix_r.json")
+    build.build_sqlite(db, [("/p/mp/rep1", plan), ("/p/mb/rep1", bed)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=plan["conversation_id"]),
+                             build.ledger_row(conversation_id=bed["conversation_id"])])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    mixed = json.loads(js.read_text())
+
+    # approx 층: mixed는 bedrock 대화를 완전히 배제하므로 plan-only와 정확히 동일.
+    assert mixed["approx"] == plan_only["approx"]
+
+    # measured 층: bedrock의 구조적 측정치(n_runs·artifact_types)가 mixed에서
+    # 훼손/혼입되지 않고 가산적으로 보존됨을 확인한다.
+    mm, bm, pm = (mixed["views"]["marker"], bed_only["views"]["marker"],
+                 plan_only["views"]["marker"])
+    assert mm["n_runs"] == bm["n_runs"] + pm["n_runs"]
+    for kind, d in bm["artifact_types"].items():
+        assert mm["artifact_types"][kind]["count"] == 2 * d["count"]
+        assert mm["artifact_types"][kind]["chars"] == 2 * d["chars"]
+
+
+def test_seg_req008_render_and_omission_3faces(tmp_path):
+    """(a) plan: 리포트에 근사 토큰 절 + 절 안 "$" 0건 + 라벨·창 소스 문구.
+    (b) cup 전부 부재 plan(직접 조립한 conv): exit 0 + 리포트·stderr·JSON 3면 사유."""
+    # (a) 정상 렌더
+    conv = build.plan_conv()
+    stats, md, _ = _single_run(tmp_path, conv, prefix="ra")
+    assert "## 근사 토큰" in md
+    assert "$" not in md
+    assert "model_info" in md and "창 소스" in md
+    approx = stats["approx"]
+    assert approx["rendered"] is True
+
+    # (b) cup 필드 전무 — 직접 조립(post-hoc으로 근거 필드 제거)한 plan 대화.
+    bare = build.plan_conv()
+    for h in bare["history"]:
+        h["request_metadata"].pop("context_usage_percentage", None)
+        h["request_metadata"].pop("response_size", None)
+    db, led, out, js = (tmp_path/"rb_k.sqlite3", tmp_path/"rb_l.jsonl",
+                        tmp_path/"rb_r.md", tmp_path/"rb_r.json")
+    build.build_sqlite(db, [("/p/rb/rep1", bare)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=bare["conversation_id"])])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "근사 토큰 생략" in p.stderr
+    bare_md = out.read_text()
+    assert "근사 토큰 절 생략" in bare_md
+    bare_stats = json.loads(js.read_text())
+    assert bare_stats["approx"]["rendered"] is False
+    assert bare_stats["approx"]["reason"]
+
+
+def test_seg_req009_json_separation_and_attribution(tmp_path):
+    """단언: 최상위 approx 블록, approx["attribution"] == "approx",
+    views.marker/views.ledger 서브트리에 approx_* 키 0건."""
+    conv = build.plan_conv()
+    stats, _, _ = _single_run(tmp_path, conv, prefix="sep")
+    assert "approx" in stats
+    assert stats["approx"]["attribution"] == "approx"
+    views_keys = _scan_keys(stats["views"])
+    assert not any(k.startswith("approx_") or k == "approx" for k in views_keys), views_keys
+
+
+def test_seg_req007_stage_rows_follow_markers_and_unattributed(tmp_path):
+    """plan_conv는 마커 echo 포함 → markers 경계 기준 단계 행(plan/build/verify)
+    생성 + 마커 이전 턴의 approx가 unattributed 행에 합산됨(S-16 기본 경로)."""
+    conv = build.plan_conv(context_usage=[1.1, 1.2, 1.3, 1.4])
+    # 마커 이전(사전) 턴 하나를 history 맨 앞에 수동 삽입 — 마커 없는 assistant 턴.
+    pre_rm = build._rm("plan_credit", "auto", None, None, None, None)
+    pre_rm["context_usage_percentage"] = 0.5
+    pre_rm["response_size"] = 5
+    conv["history"].insert(0, {
+        "user": build._user_prompt("사전 턴"),
+        "assistant": build._assistant_response(build._uuid(), "마커 없는 사전 응답"),
+        "request_metadata": pre_rm,
+    })
+    stats, _, _ = _single_run(tmp_path, conv, prefix="unatt")
+    approx = stats["approx"]
+    assert approx["rendered"] is True
+    assert set(approx["stages"]) == {"plan", "build", "verify"}
+    assert approx["unattributed"]["n_turns"] == 1
+    assert approx["unattributed"]["response_size_sum"] == 5
