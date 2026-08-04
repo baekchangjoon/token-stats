@@ -637,9 +637,15 @@ def _hybrid_rules_profile(tmp_path, after_turn: int) -> Path:
 
 def _stage_table_rows(md: str) -> str:
     """리포트에서 단계 귀속 표 행(| plan | ... / | build | ...)만 추출 — 두
-    리포트를 비교할 때 표와 무관한 헤더 텍스트 차이에 흔들리지 않게 한다."""
-    return "\n".join(line for line in md.splitlines()
-                     if line.startswith("| plan |") or line.startswith("| build |"))
+    리포트를 비교할 때 표와 무관한 헤더 텍스트 차이에 흔들리지 않게 한다.
+
+    코드 리뷰 fix round 1 Important 1: prefix 매칭이 0행이 되면(리포트 형식이
+    바뀌어 "| plan |"/"| build |"로 시작하는 행이 사라지는 경우) 양쪽이 빈
+    문자열끼리 비교돼 거짓 동등으로 조용히 통과할 수 있다 — 여기서 막는다."""
+    rows = [line for line in md.splitlines()
+            if line.startswith("| plan |") or line.startswith("| build |")]
+    assert rows, "단계 표 행을 하나도 못 찾음 — 리포트 형식 변화 의심"
+    return "\n".join(rows)
 
 
 def test_seg_req024_hybrid_llm_to_rules_deterministic(tmp_path):
@@ -696,7 +702,14 @@ def test_seg_req024_hybrid_llm_to_rules_deterministic(tmp_path):
     # 못박는다(턴1의 output_tokens=1 : 턴2+3의 2+3=5 → 1/6=17%, 5/6=83%).
     assert "| plan | 계획 | $0.00 (17%) |" in md1
     assert "| build | 구현 | $0.00 (83%) |" in md1
-    assert _stage_table_rows(md1) == _stage_table_rows(md2)  # 두 rep의 단계 귀속 표 동일
+    rows1, rows2 = _stage_table_rows(md1), _stage_table_rows(md2)
+    # 코드 리뷰 fix round 1 Important 1: 행 수가 기대치와 일치함을 명시적으로
+    # 못박아, 두 표가 우연히 둘 다 비어(또는 형식이 바뀌어 부분적으로만 비어)
+    # 거짓 동등이 되는 경로를 차단한다(_stage_table_rows의 비어있지 않음 가드와
+    # 짝). 리포트 본문에는 "| plan |"/"| build |"로 시작하는 행이 단계 귀속 비용
+    # 표(A′)와 마커-증거 대사 표(대사) 두 곳에 나오므로 선언 단계 수(2)의 2배.
+    assert len(rows1.splitlines()) == 4
+    assert rows1 == rows2  # 두 rep의 단계 귀속 표 동일
 
     # 같은 명령 재실행 → byte 동일 (결정성)
     out1_rerun = tmp_path / "r1_rerun.md"
