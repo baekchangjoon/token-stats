@@ -23,30 +23,34 @@ _STAGE_SCHEMA_REASON = "단계 체계 미선언 — 프로파일 [stage_schema] 
 
 def _segment_session(runs: Path, run_id: str, rules, pricing,
                      initial="탐색/분석(마커 이전)"):
-    """단일 세션 트랜스크립트를 마커 기반으로 구간 귀속. stage -> [cost, out_tokens]."""
+    """단일 세션 트랜스크립트를 마커 기반으로 구간 귀속. stage -> [cost, out_tokens].
+
+    segmentation REQ-001: 시퀀스를 include_tool_results=True(캐논)로 로드해 턴
+    번호가 stage CLI 경로와 같은 물리적 턴을 가리키게 한다. r 엔트리는 집계에서
+    제외한다(기존 행위 불변 — 골든 잠금)."""
     per = defaultdict(lambda: [0.0, 0])
-    seq = load_sequence(Path(runs) / run_id / "transcript.jsonl", include_tool_results=False)
+    seq = load_sequence(Path(runs) / run_id / "transcript.jsonl", include_tool_results=True)
     if seq is None:
         return None
-    # 1패스: 각 메시지의 마커 스테이지 탐지
     marked = []
-    for entry in seq:
+    for turn_idx, entry in enumerate(seq, start=1):
+        # 매 턴 최소 1회 규칙 평가 — tool_use 없는 a 턴·r 턴에서도 경계 술어
+        # (after_turn/subagent_boundary)가 평가돼야 한다. Task 4 label_turns와
+        # 동일 패턴(안 그러면 경계 턴이 r 턴일 때 조용히 미매칭 — 리뷰 F-I1).
         stage = None
-        for block in entry["blocks"]:
-            if block.get("type") != "tool_use":
-                continue
-            inp = block.get("input", {})
-            cmd = inp.get("command", "") or ""
-            path = inp.get("file_path", "") or ""
-            for rule in rules:
-                if rule.matches(cmd, path):
-                    stage = rule.stage
-                    break
-            if stage:
+        calls = [("", "", "")]
+        if entry["kind"] == "a":
+            tool_calls = [(b.get("input", {}).get("command", "") or "",
+                           b.get("input", {}).get("file_path", "") or "",
+                           b.get("name", "") or "")
+                          for b in entry["blocks"] if b.get("type") == "tool_use"]
+            calls = tool_calls or calls
+        for rule in rules:
+            if any(rule.matches(cmd, path, tool_name=tool, turn_idx=turn_idx)
+                   for cmd, path, tool in calls):
+                stage = rule.stage
                 break
         marked.append(stage)
-    # 2패스: 마커 없는 턴은 '다음 마커 구간'에 전방 귀속 (분석·추론은 산출물에 선행하므로
-    # 각 구간이 자기 준비 턴을 포함하게 된다). 마지막 마커 이후 꼬리는 마지막 구간에.
     resolved, nxt = [None] * len(seq), None
     for i in range(len(seq) - 1, -1, -1):
         nxt = marked[i] or nxt
@@ -56,6 +60,8 @@ def _segment_session(runs: Path, run_id: str, rules, pricing,
         resolved[i] = resolved[i] or last
         last = resolved[i]
     for entry, stage in zip(seq, resolved):
+        if entry["kind"] != "a":
+            continue
         model = pricing.resolve(entry["model"])
         per[stage][0] += pricing.msg_cost(entry["usage"], model)
         per[stage][1] += entry["usage"].get("output_tokens", 0)

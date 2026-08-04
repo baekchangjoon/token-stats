@@ -374,7 +374,7 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* | integration | 🟡 partial (뷰 A 통일은 Task 3) |
+| REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* + tests/e2e/test_segmentation.py::test_seg_req015_after_turn_boundary_on_r_turn_same_across_paths | integration | 🟢 done |
 | REQ-002 | 캐논 구간·RLE 어댑터 | tests/unit/test_segment_canon.py::test_seg_req002_* + tests/test_golden.py(무회귀) | integration | 🟢 done |
 | REQ-003 | approx 창 크기 소스 | tests/e2e/test_kiro_stats.py::test_seg_req003_* | E2E | 🔴 planned |
 | REQ-004 | approx 증분·음수 Δ | tests/e2e/test_kiro_stats.py::test_seg_req004_* | E2E | 🔴 planned |
@@ -385,10 +385,10 @@
 | REQ-009 | stats.json approx 분리 | tests/e2e/test_kiro_stats.py::test_seg_req009_* | E2E | 🔴 planned |
 | REQ-010 | [segmentation] 검증 | tests/e2e/test_segmentation.py::test_seg_req010_* | E2E | 🟢 done |
 | REQ-011 | 생략 하위호환 | tests/e2e/test_segmentation.py::test_seg_req011_* + 기존 골든 | E2E | 🟢 done |
-| REQ-012 | 멤버십 술어 확장 | tests/e2e/test_segmentation.py::test_seg_req012_* | E2E | 🔴 planned |
-| REQ-013 | 경계 술어 | tests/e2e/test_segmentation.py::test_seg_req013_* | E2E | 🔴 planned |
+| REQ-012 | 멤버십 술어 확장 | tests/e2e/test_segmentation.py::test_seg_req012_* | E2E | 🟢 done |
+| REQ-013 | 경계 술어 | tests/e2e/test_segmentation.py::test_seg_req013_* | E2E | 🟢 done |
 | REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* | E2E | 🔴 planned |
-| REQ-015 | MarkerRule 행위 보존 | tests/e2e/test_segmentation.py::test_seg_req015_* + 기존 골든 | E2E | 🔴 planned |
+| REQ-015 | MarkerRule 행위 보존 | tests/e2e/test_segmentation.py::test_seg_req015_* + 기존 골든 | E2E | 🟢 done |
 | REQ-016 | llm 소비 재검증 | tests/e2e/test_segmentation.py::test_seg_req016_* | E2E | 🔴 planned |
 | REQ-017 | tokenstats-segment CLI | tests/e2e/test_segment_cli.py::test_seg_req017_* | E2E | 🔴 planned |
 | REQ-018 | 라벨링 가드 | tests/e2e/test_segment_cli.py::test_seg_req018_* | E2E | 🔴 planned |
@@ -403,9 +403,9 @@
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
 | REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 3/28 green (11%) — REQ-002·REQ-010·REQ-011 🟢, REQ-001은 🟡 partial(뷰 A
-통일은 Task 3) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design spec의
-비목표 8항은 REQ로 만들지 않았다)
+Coverage: 7/28 green (25%) — REQ-001·REQ-002·REQ-010·REQ-011·REQ-012·REQ-013·REQ-015
+🟢 (Task 3에서 뷰 A 캐논 통일로 REQ-001의 🟡 partial 해소) — target 100% (대상: Must
+28 — Should/Could/Won't 없음. design spec의 비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙
 

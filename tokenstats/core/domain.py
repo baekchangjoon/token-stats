@@ -300,18 +300,32 @@ def stage_schema_from_toml(raw: dict | None) -> StageSchema:
 
 @dataclass(frozen=True)
 class MarkerRule:
-    """도구 호출(cmd, path) → 구간 귀속 규칙. 나열된 조건 중 하나라도 맞으면 매칭."""
+    """도구 호출 → 구간 귀속 규칙 (segmentation REQ-012/013).
+
+    멤버십 술어(cmd_contains/path_contains/path_suffix/path_regex/tool_names/
+    cmd_regex)는 턴 내용, 경계 술어(subagent_boundary/after_turn)는 턴 위치·
+    이벤트가 근거다. 경계 술어는 경계 턴에서만 참(구간 여는 트리거 — "이후
+    전부"가 아니다). 나열된 술어 중 하나라도 맞으면 매칭(기존 OR 의미 유지)."""
     stage: str
     cmd_contains: tuple = ()
     path_contains: tuple = ()
     path_suffix: tuple = ()
     path_regex: str | None = None
+    tool_names: tuple = ()
+    cmd_regex: str | None = None
+    subagent_boundary: bool = False
+    after_turn: int | None = None
 
-    def matches(self, cmd: str, path: str) -> bool:
+    def matches(self, cmd: str, path: str, tool_name: str = "",
+                turn_idx: int = 0) -> bool:
         return (any(s in cmd for s in self.cmd_contains)
                 or any(s in path for s in self.path_contains)
                 or any(path.endswith(s) for s in self.path_suffix)
-                or bool(self.path_regex and re.search(self.path_regex, path)))
+                or bool(self.path_regex and re.search(self.path_regex, path))
+                or tool_name in self.tool_names
+                or bool(self.cmd_regex and re.search(self.cmd_regex, cmd))
+                or (self.subagent_boundary and tool_name == "Task")
+                or (self.after_turn is not None and turn_idx == self.after_turn + 1))
 
 
 @dataclass(frozen=True)
@@ -342,13 +356,29 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
                 except re.error as e:
                     raise DomainConfigError(
                         f"[marker_sets.{name}] path_regex 컴파일 실패: {e}") from e
+            if r.get("cmd_regex"):
+                try:
+                    re.compile(r["cmd_regex"])
+                except re.error as e:
+                    raise DomainConfigError(
+                        f"[marker_sets.{name}] cmd_regex 컴파일 실패: {e}") from e
+            after_turn = r.get("after_turn")
+            if after_turn is not None and (
+                    not isinstance(after_turn, int) or isinstance(after_turn, bool)
+                    or after_turn < 0):
+                raise DomainConfigError(
+                    f"[marker_sets.{name}] after_turn은 0 이상 정수: {after_turn!r}")
             ctx = f"[marker_sets.{name}] {r['stage']}"
             rules.append(MarkerRule(
                 stage=r["stage"],
                 cmd_contains=_str_list(r.get("cmd_contains", []), f"{ctx}.cmd_contains"),
                 path_contains=_str_list(r.get("path_contains", []), f"{ctx}.path_contains"),
                 path_suffix=_str_list(r.get("path_suffix", []), f"{ctx}.path_suffix"),
-                path_regex=r.get("path_regex")))
+                path_regex=r.get("path_regex"),
+                tool_names=_str_list(r.get("tool_names", []), f"{ctx}.tool_names"),
+                cmd_regex=r.get("cmd_regex"),
+                subagent_boundary=bool(r.get("subagent_boundary", False)),
+                after_turn=after_turn))
         if not rules:
             raise DomainConfigError(f"[marker_sets.{name}] rules가 비어 있습니다.")
         # order 생략 시 규칙 선언 순서에서 유도한다 — 매칭된 구간은 order에 없어도
