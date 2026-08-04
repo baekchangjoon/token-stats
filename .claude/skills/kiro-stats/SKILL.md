@@ -58,10 +58,21 @@ Code 세션용이지만 `tokenstats/profiles/demo.toml`(동봉 `examples/demo/`�
 경로를 넣고 `--profile`만으로 실행할 수 있다. exit 2가 나오면 stderr 진단을
 그대로 보여주고 경로를 고친다.
 
+`--profile`에 `[segmentation]`(`mode = "markers" | "rules" | "llm"`,
+`docs/profile-schema.md` 참고)을 선언하면 단계 귀속 근거를 바꿀 수 있다 —
+미선언이면 항상 `markers`(마커 실측)다. 리포트 머리말의 `- 세그먼테이션:
+mode=… (라벨: …)` 줄과 `stats.json.segmentation`이 항상 어느 모드로 집계됐는지
+알려준다.
+
 ## 4. 결과 전달
 
 - 리포트의 **과금모드**를 먼저 알린다: `plan_credit`(토큰 미저장 — $·토큰
   열이 원래 없음), `bedrock_token`(단계별 USD 렌더), `mixed`/`unknown`(비용
   억제). 없는 열을 "0"이라고 말하지 않는다 — 그건 미측정이다.
+- `plan_credit`이면 "근사 토큰(plan 모드)" 절이 있는지 확인한다 —
+  `context_usage_percentage`/`response_size` 기반 **근사**(`attribution:
+  "approx"`, $ 환산 없음) 규모다. 토큰 열이 비어도 이 절로 대략적인 컨텍스트
+  소비 규모는 전달할 수 있다 — 단 "측정값"이라고 말하지 않는다. 구버전 스키마라
+  이 절도 생략됐으면 그 사유를 그대로 전달한다.
 - 단계 표·산출물 표를 2~4문장으로 요약하고 리포트 파일을 전달한다.
 - `limits` 항목(EP 교차보정 비활성, 리전 서차지 미반영 등)을 한 줄씩 전달한다.

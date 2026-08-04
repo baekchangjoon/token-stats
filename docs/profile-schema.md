@@ -295,3 +295,86 @@ rules = [
   {stage = "building", path_suffix = [".java"], path_regex = 'src/(main|test)/'},
 ]
 ```
+
+**규칙 술어 어휘(segmentation REQ-012/013)** — 한 규칙 안에 여러 술어를 쓰면
+하나라도 맞을 때 매칭이다(OR). 두 부류로 나뉜다:
+
+| 술어 | 부류 | 근거 | 매칭 조건 |
+|---|---|---|---|
+| `cmd_contains` | 멤버십 | 턴 내용 | 명령 문자열이 목록의 어느 부분 문자열을 포함 |
+| `path_contains` | 멤버십 | 턴 내용 | write 대상 경로가 목록의 어느 부분 문자열을 포함 |
+| `path_suffix` | 멤버십 | 턴 내용 | write 대상 경로가 목록의 어느 접미사로 끝남 |
+| `path_regex` | 멤버십 | 턴 내용 | write 대상 경로가 정규식과 매치 |
+| `tool_names` | 멤버십 | 턴 내용 | 도구 호출명이 목록에 있음(Kiro는 캐논 도구명으로 매핑한 뒤 비교) |
+| `cmd_regex` | 멤버십 | 턴 내용 | 명령 문자열이 정규식과 매치 |
+| `subagent_boundary` | 경계 | 턴 위치·이벤트 | 서브에이전트 호출(Task) tool_use 턴에서 **그 턴만** 매칭 |
+| `after_turn` | 경계 | 턴 위치·이벤트 | 턴 번호 `N+1`에서 **1회만** 매칭 |
+
+경계 술어는 "그 이후 전부"가 아니라 **구간을 여는 트리거**다 — `after_turn = 4`는
+턴 5가 열릴 때 1회 매칭되고 이후 턴은 재매칭 없이 전방 귀속으로 이어진다.
+`subagent_boundary = true`도 Task 호출 턴 자체에서만 매칭된다. 여기서 "턴 번호"는
+캐논 시퀀스(`load_sequence`/`to_sequence`)의 1-기준 인덱스이며, assistant(`kind:
+"a"`) 턴뿐 아니라 도구 결과(`kind: "r"`) 턴도 포함해 센다 — `after_turn`이 뷰 A와
+`stage-stats`/`kiro-stats`에서 항상 같은 물리적 턴을 가리키는 기준이다.
+
+**평가 알고리즘(결정적, `mode = "rules"`가 이 규칙을 소비할 때 — 아래
+`[segmentation]` 참고)**:
+
+1. 턴마다 규칙을 **선언 순서**(TOML의 `rules` 배열 순서 — `order`는 표시 순서
+   힌트일 뿐 평가 순서에 영향을 주지 않는다)로 평가해 **첫 매칭 규칙**의 `stage`가
+   그 턴의 라벨이다. 한 턴에 멤버십 술어와 경계 술어가 동시에 맞아도 선언 순서가
+   유일한 우선순위다.
+2. 무매칭 턴은 **직전 라벨로 전방 귀속**된다(뷰 A의 기존 관례와 동일). 첫 라벨이
+   나오기 전 턴은 미귀속(`None`)이다.
+3. 턴별 라벨 스트림을 **RLE**(연속 동일 stage를 한 구간으로 묶음)로 캐논 구간
+   `{stage, start_turn, end_turn}`으로 변환한다 — 같은 stage가 스트림 뒤쪽에서
+   다시 나타나면 별개 구간으로 허용된다(합쳐지지 않는다).
+
+### `[segmentation]` — 단계 귀속 모드 선언 (③)
+
+`stage-stats`/`kiro-stats`가 단계를 어떤 근거로 귀속할지 선언한다(`token-stats`
+뷰 A의 `view_groups.A[].markers`/`attribution` 선언과는 별개 — 위 §참고). 생략하면
+`mode = "markers"`(현행과 완전 동일 — 하위호환, 이 절 자체가 없어도 항상
+동작한다).
+
+```toml
+[segmentation]
+mode = "markers"            # markers | rules | llm
+marker_set = "myproj"       # rules 모드 필수 — [marker_sets.<이름>] 참조
+boundaries = "out/b.json"   # llm 모드 필수 — tokenstats-segment 산출물 경로
+```
+
+| 필드 | 타입 | 뜻 |
+|---|---|---|
+| `mode` | str | `markers`(현행 실측 마커) \| `rules`(위 `[marker_sets]` 확장 어휘의 결정적 적용) \| `llm`(`tokenstats-segment`가 만든 boundaries.json 소비) |
+| `marker_set` | str | `mode = "rules"`일 때 필수 — `[marker_sets.<이름>]`으로 선언한 셋 이름 |
+| `boundaries` | str | `mode = "llm"`일 때 필수 — `tokenstats-segment` 산출물(`boundaries.json`) 경로 |
+
+| `mode` | 성격 | 귀속 근거 | 리포트/JSON에 병기되는 라벨(attribution) |
+|---|---|---|---|
+| `markers` | 측정 | 실행 시점에 심은 마커(현행) | `measured` |
+| `rules` | 준측정 | `[marker_sets]` 규칙의 결정적 적용(사후 가능) | `heuristic` |
+| `llm` | 추정 | `tokenstats-segment`가 만든 경계(기계 검증 통과분) | `llm` |
+
+**검증(exit 2 + 사유)**: 모르는 키, `mode = "rules"`인데 `marker_set` 누락(또는
+`[marker_sets]`에 그 이름이 없음), `mode = "llm"`인데 `boundaries` 누락, `mode`가
+세 값 밖(예: `"auto"`)이면 프로파일 로드가 exit 2로 실패한다.
+
+**`boundaries` 경로 해석**: `[paths]`와 같은 관례 — 상대경로는 **이 TOML 파일의
+위치 기준**으로 해석한다(현재 작업 디렉터리 기준이 아니다).
+
+**`mode = "llm"` 소비 시 재검증**: `tokenstats-segment`로 만든 boundaries.json은
+파일 변조·트랜스크립트 교체·`[stage_schema]` 드리프트에 대비해 소비 시점에
+다시 검증된다 — 대상 식별자·턴 수가 실제 데이터와 일치하는지, boundaries의 모든
+`stage`가 **현재** 프로파일의 `[stage_schema]` id 집합에 속하는지. 불일치하면
+exit 1이다(정직한 실패 — 잘못된 경계로 조용히 집계하지 않는다). boundaries는
+run 1개/대화 1개(단일 대상)만 가리키므로, 분석 대상 집합에 그 대상이 아닌 run이
+섞여 있으면 그 run들은 "boundaries 대상 아님" 사유와 함께 생략된다(exit 0 —
+`tokenstats-segment` CLI 사용법과 `boundaries.json` 산출물 상세는
+`docs/guide.md`의 하이브리드 워크플로 절 참고).
+
+**kiro-stats의 근사 토큰(approx) 층에서의 적용**: `kiro-stats`가 plan 모드
+대화에서 만드는 "근사 토큰" 절(`docs/stats-json-contract.md`의 `approx` 블록)의
+단계별 행은 **이 `[segmentation]`이 산출한 캐논 구간**을 소비한다 — 미선언이면
+기본 `markers`(마커 경계를 RLE로 변환한 구간)다. 어느 구간에도 속하지 않는 턴은
+버려지지 않고 `unattributed` 행으로 합산된다.
