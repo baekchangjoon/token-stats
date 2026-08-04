@@ -374,7 +374,7 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* | integration | 🟢 done |
+| REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* | integration | 🟡 partial (뷰 A 통일은 Task 3) |
 | REQ-002 | 캐논 구간·RLE 어댑터 | tests/unit/test_segment_canon.py::test_seg_req002_* + tests/test_golden.py(무회귀) | integration | 🟢 done |
 | REQ-003 | approx 창 크기 소스 | tests/e2e/test_kiro_stats.py::test_seg_req003_* | E2E | 🔴 planned |
 | REQ-004 | approx 증분·음수 Δ | tests/e2e/test_kiro_stats.py::test_seg_req004_* | E2E | 🔴 planned |
@@ -403,8 +403,9 @@
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
 | REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 0/28 green (0%) — target 100% (대상: Must 28 — Should/Could/Won't 없음.
-design spec의 비목표 8항은 REQ로 만들지 않았다)
+Coverage: 1/28 green (4%) — REQ-002만 🟢, REQ-001은 🟡 partial(뷰 A 통일은
+Task 3) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design spec의
+비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙
 

@@ -114,5 +114,5 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None, with_indices: b
         model = pricing.resolve(e["model"])
         row = (stage, t_target, pricing.msg_cost(e["usage"], model),
                e["usage"].get("output_tokens", 0), writes)
-        turns.append(row + (turn_idx,) if with_indices else row)
+        turns.append((row + (turn_idx,)) if with_indices else row)
     return turns if n_markers >= 3 else None
