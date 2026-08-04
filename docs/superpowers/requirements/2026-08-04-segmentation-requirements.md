@@ -354,6 +354,22 @@
     문자열이 존재한다.
 - 검증 레벨: integration (프롬프트 내용 단언)
 
+### REQ-028 — 세그먼테이션 모드·라벨 항상 병기
+- 유형: Functional
+- 우선순위: Must
+- 설명: design spec "리포트 머리말과 stats.json에 모드·라벨이 항상 병기된다"의
+  런타임 잠금(플랜 리뷰 M-I7 — 기존 REQ가 이 동작을 커버하지 않았다). stats.json
+  최상위 `segmentation: {mode, attribution}` 필드가 `[segmentation]` 미선언
+  시에도 `{mode: "markers", attribution: "measured"}`로 항상 존재하고, 리포트
+  머리말에 `세그먼테이션: mode=…` 줄이 렌더된다(stage-stats·kiro-stats).
+- 수용기준:
+  - Given `[segmentation]` 미선언 demo 프로파일, When 실행, Then stats.json에
+    `segmentation == {"mode": "markers", "attribution": "measured"}` + 리포트
+    머리말 줄 존재.
+  - Given `mode="rules"` 프로파일, When 실행, Then `{"mode": "rules",
+    "attribution": "heuristic"}`.
+- 검증 레벨: E2E black-box
+
 ## 추적 매트릭스
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
@@ -385,13 +401,14 @@
 | REQ-025 | 문서·계약 동기화 | tests/e2e/test_segmentation.py::test_seg_req025_docs_* | E2E | 🔴 planned |
 | REQ-026 | plan_conv 확장·골든 재생성 | tests/test_golden.py + 전체 스위트 green | E2E | 🔴 planned |
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
+| REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 0/27 green (0%) — target 100% (대상: Must 27 — Should/Could/Won't 없음.
+Coverage: 0/28 green (0%) — target 100% (대상: Must 28 — Should/Could/Won't 없음.
 design spec의 비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙
 
-- 분모 = Must 27개 전부(이번 명세는 Should/Could 없음 — spec 단계에서 비목표로
+- 분모 = Must 28개 전부(이번 명세는 Should/Could 없음 — spec 단계에서 비목표로
   분리 완료).
 - 테스트 파일 배치는 plan 단계에서 조정될 수 있으나, REQ-ID ↔ 테스트명 대응
   (`test_seg_reqNNN_*` — segmentation 네임스페이스 접두)은 유지한다. 매트릭스 상태
