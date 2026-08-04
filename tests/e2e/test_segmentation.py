@@ -3,7 +3,7 @@ segmentation REQ-012/013/015 — MarkerRule 확장 어휘 + 뷰 A 캐논 턴 통
 import json
 import textwrap
 import pytest
-from tokenstats.core.domain import MarkerRule, marker_sets_from_toml
+from tokenstats.core.domain import DEFAULT_PRICING, MarkerRule, marker_sets_from_toml
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.views.a_stage import _segment_session
 
@@ -125,8 +125,6 @@ def test_seg_req015_after_turn_boundary_on_r_turn_same_across_paths(tmp_path):
     Step 5 스케치의 ②는 label_turns(Task 4에서 도입)가 아직 없어 컨트롤러 승인
     조정대로 MarkerRule.matches() 직접 단언으로 대체한다 — 같은 물리 턴(캐논 턴 2,
     a-r-a의 r) 검증 의도는 유지한다."""
-    from tokenstats.core.domain import DEFAULT_PRICING
-
     runs, run_id = _write_transcript_a_r_a(tmp_path, "run1")
     rule = MarkerRule(stage="verify", after_turn=1)  # 경계 턴 2(= r 턴)에서 열림
 
@@ -136,3 +134,67 @@ def test_seg_req015_after_turn_boundary_on_r_turn_same_across_paths(tmp_path):
 
     # ② rules 경로(MarkerRule.matches)가 같은 물리적 턴(캐논 턴 2)에서 열리는지
     assert rule.matches("", "", turn_idx=2) is True
+
+
+def test_seg_req014_declaration_order_beats_block_order(tmp_path):
+    """segmentation REQ-014: _segment_session의 규칙 매칭은 **규칙 선언 순서**가
+    우선순위다(도구 호출 블록 순서가 아니다) — rules 평가 알고리즘("규칙을 선언
+    순서로 평가, 첫 매칭 승")과 통일하는 의도적 동작(컨트롤러 판정, fix round 1
+    Important 1). 한 턴에 tool_use 블록 2개: 블록1은 규칙 뒤쪽에 선언된 stage
+    ('late')에, 블록2는 규칙 앞쪽에 선언된 stage('early')에 매칭 — 블록 순서가
+    이겼다면 'late'가 채택됐을 것이다."""
+    d = tmp_path / "run1"
+    d.mkdir()
+    line = json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+                       "message": {"id": "m1", "model": "claude-sonnet-4-5-20260101",
+                                   "usage": {"output_tokens": 7},
+                                   "content": [
+                                       {"type": "tool_use", "id": "t1", "name": "Bash",
+                                        "input": {"command": "run marker-late"}},
+                                       {"type": "tool_use", "id": "t2", "name": "Bash",
+                                        "input": {"command": "run marker-early"}},
+                                   ]}})
+    (d / "transcript.jsonl").write_text(line + "\n")
+
+    rules = [MarkerRule(stage="early", cmd_contains=("marker-early",)),  # 규칙 1번째 선언
+             MarkerRule(stage="late", cmd_contains=("marker-late",))]    # 규칙 2번째 선언 (블록은 1번째)
+
+    per = _segment_session(tmp_path, "run1", rules, DEFAULT_PRICING)
+
+    assert "early" in per       # 선언 순서상 앞 규칙 채택
+    assert "late" not in per    # 블록 순서(1번째 블록이 late 매칭)가 이기지 않음
+
+
+def test_seg_req001_after_turn_index_precision(tmp_path):
+    """segmentation REQ-001: after_turn의 캐논 인덱스가 정확히 1-기준(a/r 포함해
+    센 위치)인지 판별한다 — 기존 REQ-015 교차 경로 테스트(after_turn=1, 경계 턴이
+    항상 r 턴)는 alpha/beta 양쪽이 성립하는 off-by-one을 놓칠 수 있어 판별력이
+    약했다(컨트롤러 리뷰 fix round 1 Important 2). 이 테스트는 두 경계가 서로 다른
+    kind(a1/a3)를 가리키게 해 0-기준으로 어긋나면 beta가 부재하고 전부 alpha로
+    쏠려 실패한다."""
+    d = tmp_path / "run1"
+    d.mkdir()
+    lines = [
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+                    "message": {"id": "m1", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 1}, "content": []}}),   # a1, 캐논 턴 1
+        json.dumps({"type": "user", "timestamp": "2026-01-01T00:00:01Z",
+                    "message": {"content": [{"type": "tool_result", "content": "x",
+                                             "is_error": False}]}}),               # r2, 캐논 턴 2
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:02Z",
+                    "message": {"id": "m2", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 9}, "content": []}}),   # a3, 캐논 턴 3
+    ]
+    (d / "transcript.jsonl").write_text("\n".join(lines) + "\n")
+
+    rules = [MarkerRule(stage="alpha", after_turn=0),  # 캐논 턴 1(=a1)에서 열림
+             MarkerRule(stage="beta", after_turn=2)]   # 캐논 턴 3(=a3)에서 열림
+
+    per = _segment_session(tmp_path, "run1", rules, DEFAULT_PRICING)
+
+    c1 = DEFAULT_PRICING.msg_cost({"output_tokens": 1}, "sonnet")
+    c3 = DEFAULT_PRICING.msg_cost({"output_tokens": 9}, "sonnet")
+    assert c1 != c3  # 두 비용이 달라야 오귀속을 식별할 수 있다
+    assert "alpha" in per and "beta" in per
+    assert per["alpha"][0] == pytest.approx(c1)  # a1의 비용이 alpha로
+    assert per["beta"][0] == pytest.approx(c3)   # a3의 비용이 beta로 (alpha로 쏠리지 않음)
