@@ -387,7 +387,7 @@
 | REQ-011 | 생략 하위호환 | tests/e2e/test_segmentation.py::test_seg_req011_* + 기존 골든 | E2E | 🟢 done |
 | REQ-012 | 멤버십 술어 확장 | tests/e2e/test_segmentation.py::test_seg_req012_* | E2E | 🟢 done |
 | REQ-013 | 경계 술어 | tests/e2e/test_segmentation.py::test_seg_req013_* | E2E | 🟢 done |
-| REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* | E2E | 🟢 done |
+| REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* | E2E | 🟡 partial (heuristic 라벨 병기는 Task 10) |
 | REQ-015 | MarkerRule 행위 보존 | tests/e2e/test_segmentation.py::test_seg_req015_* + 기존 골든 | E2E | 🟢 done |
 | REQ-016 | llm 소비 재검증 | tests/e2e/test_segmentation.py::test_seg_req016_* | E2E | 🔴 planned |
 | REQ-017 | tokenstats-segment CLI | tests/e2e/test_segment_cli.py::test_seg_req017_* | E2E | 🔴 planned |
@@ -403,10 +403,12 @@
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
 | REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 8/28 green (29%) — REQ-001·REQ-002·REQ-010·REQ-011·REQ-012·REQ-013·REQ-014·
-REQ-015 🟢 (Task 4에서 rules 평가 알고리즘 + stage/kiro CLI 소비 배선; REQ-014
-수용기준의 리포트 `heuristic` 라벨 병기는 Task 10이 전담 — 분기·함수 자체는 이
-범위에서 green) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design
+Coverage: 7/28 green (25%) — REQ-001·REQ-002·REQ-010·REQ-011·REQ-012·REQ-013·
+REQ-015 🟢. REQ-014는 🟡 partial(Task 1의 REQ-001 선례와 동일 원칙 — 수용기준
+전체가 green일 때만 분자에 넣는다): Task 4에서 rules 평가 알고리즘
+(`label_turns`) + `parse_sequence_rules` + stage/kiro CLI 소비 분기는 배선했지만,
+REQ-014 수용기준 원문의 "리포트에 `heuristic` 라벨이 병기된다"는 아직 미충족
+(Task 10이 전담) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design
 spec의 비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙
