@@ -392,10 +392,13 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
 # ---------------------------------------------------------------- 세그먼테이션 (③)
 
 _SEGMENTATION_ALLOWED_KEYS = {"mode", "marker_set", "boundaries"}
-_SEGMENTATION_MODES = ("markers", "rules", "llm")
-# segmentation REQ-028: 모드 → 리포트/JSON에 병기하는 attribution 라벨.
+# segmentation REQ-028: 모드 → 리포트/JSON에 병기하는 attribution 라벨. 이 dict가
+# 허용 모드 집합의 유일한 정본이다(REQ-010 검증도 여기서 유도) — 별도
+# _SEGMENTATION_MODES 튜플과 이중 관리하면 한쪽만 고치고 잊었을 때 조용히
+# 어긋난다(둘째 갱신을 놓치면 검증은 통과하는데 attribution 조회가 KeyError).
 # markers(실측 마커 파싱)만 measured, rules/llm은 추정이라는 사실을 병기한다.
 _SEGMENTATION_ATTRIBUTION = {"markers": "measured", "rules": "heuristic", "llm": "llm"}
+_SEGMENTATION_MODES = tuple(_SEGMENTATION_ATTRIBUTION)
 
 
 @dataclass(frozen=True)

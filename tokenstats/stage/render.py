@@ -89,7 +89,7 @@ def render(data, reps, version_note, profile: Profile, ms,
          f"> `{profile.marker_name} <단계> <대상>`을 실행 — command 텍스트와 **tool_result",
          "> stdout(루프 echo)** 양쪽에서 결정적으로 회수한다. 저작 턴은 write 파일 슬러그로",
          "> 엔드포인트를 교차 보정.",
-         "> 생성: `stage-stats` CLI (`tokenstats/cli_stage.py`).",
+         "> 생성: `stage-stats` CLI (`tokenstats/cli_stage.py`).", "",
          f"- 세그먼테이션: mode={profile.segmentation.mode} "
          f"(라벨: {profile.segmentation.attribution})", ""]
 
