@@ -60,6 +60,34 @@ def test_stage_table_no_profile_falls_back_to_appearance_order():
     assert lines.index("| build |") < lines.index("| plan |")
 
 
+def test_seg_req016_report_renders_llm_label_when_segmentation_llm():
+    """segmentation REQ-016 잔여(kiro 측 `llm` 라벨 병기) — stats_json.build에
+    segmentation={"mode": "llm", "attribution": "llm"}을 명시로 넘기면(cli_kiro.py가
+    profile.segmentation.mode == "llm"일 때 하는 것과 동일 계산) 봉투에 그대로
+    실리고, report.build의 머리말 줄이 그 값을 렌더한다."""
+    s = stats_json.build(dataset={"db": "d", "ledger": "l"},
+                         billing={"mode": "plan_credit"},
+                         ledger_v={"rendered": True, "by_arm": {}},
+                         marker_v={"rendered": True, "stages": {}, "artifact_types": {}},
+                         warnings=[], limits=[],
+                         segmentation={"mode": "llm", "attribution": "llm"})
+    assert s["segmentation"] == {"mode": "llm", "attribution": "llm"}
+    md = report.build(s)
+    assert "세그먼테이션: mode=llm (라벨: llm)" in md
+
+
+def test_seg_req028_stats_json_segmentation_defaults_when_omitted():
+    """segmentation REQ-028 — segmentation 인자를 아예 안 주면(기존 호출부처럼)
+    stats.json에 기본값이 항상 채워진다."""
+    s = stats_json.build(dataset={"db": "d", "ledger": "l"},
+                         billing={"mode": "plan_credit"},
+                         ledger_v={"rendered": True, "by_arm": {}},
+                         marker_v={"rendered": True, "stages": {}, "artifact_types": {}},
+                         warnings=[], limits=[])
+    assert s["segmentation"] == {"mode": "markers", "attribution": "measured"}
+    assert "세그먼테이션: mode=markers (라벨: measured)" in report.build(s)
+
+
 def test_stage_table_schema_mismatch_uses_honest_reason_not_no_markers():
     """generalization REQ-026: stages가 비었을 때 schema_mismatch=True면 "마커
     3개 이상 ... 없습니다"라는 거짓 사유 대신 스키마-데이터 불일치 사유를 낸다."""

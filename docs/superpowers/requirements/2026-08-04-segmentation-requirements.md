@@ -393,9 +393,9 @@
 | REQ-011 | 생략 하위호환 | tests/e2e/test_segmentation.py::test_seg_req011_* + 기존 골든 | E2E | 🟢 done |
 | REQ-012 | 멤버십 술어 확장 | tests/e2e/test_segmentation.py::test_seg_req012_* | E2E | 🟢 done |
 | REQ-013 | 경계 술어 | tests/e2e/test_segmentation.py::test_seg_req013_* | E2E | 🟢 done |
-| REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* | E2E | 🟡 partial (heuristic 라벨 병기는 Task 10) |
+| REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* + test_seg_req028_segmentation_field_always_present(heuristic 라벨) | E2E | 🟢 done |
 | REQ-015 | MarkerRule 행위 보존 | tests/e2e/test_segmentation.py::test_seg_req015_* + 기존 골든 | E2E | 🟢 done |
-| REQ-016 | llm 소비 재검증 | tests/e2e/test_segmentation.py::test_seg_req016_* + tests/unit/test_kiro_marker_view.py::test_marker_view_req016_* | E2E | 🟡 partial (`llm` 라벨 병기는 Task 10) |
+| REQ-016 | llm 소비 재검증 | tests/e2e/test_segmentation.py::test_seg_req016_* + tests/unit/test_kiro_marker_view.py::test_marker_view_req016_* + tests/unit/test_kiro_report.py::test_seg_req016_report_renders_llm_label_when_segmentation_llm | E2E | 🟢 done |
 | REQ-017 | tokenstats-segment CLI | tests/e2e/test_segment_cli.py::test_seg_req017_* | E2E | 🟢 done |
 | REQ-018 | 라벨링 가드 | tests/e2e/test_segment_cli.py::test_seg_req018_* | E2E | 🟢 done |
 | REQ-019 | boundaries 계약 | tests/e2e/test_segment_cli.py::test_seg_req017_req019_cc_input_produces_boundaries | E2E | 🟢 done |
@@ -404,28 +404,36 @@
 | REQ-022 | 프롬프트 계약 | tests/unit/test_segment_prompt.py::test_seg_req022_* | integration | 🟢 done |
 | REQ-023 | 라벨링 비용 분리 | tests/e2e/test_segment_cli.py::test_seg_req023_* | E2E | 🟢 done |
 | REQ-024 | 하이브리드 결정성 | tests/e2e/test_segmentation.py::test_seg_req024_* | E2E | 🟢 done |
-| REQ-025 | 문서·계약 동기화 | tests/e2e/test_segmentation.py::test_seg_req025_docs_* | E2E | 🔴 planned |
-| REQ-026 | plan_conv 확장·골든 재생성 | tests/test_golden.py + 전체 스위트 green | E2E | 🟡 partial (plan_conv 확장 완료·가산 안전성 확인 — kiro-stats 골든 재생성은 Task 10에서 리포트 헤더 변경과 함께) |
+| REQ-025 | 문서·계약 동기화 | tests/e2e/test_segmentation.py::test_seg_req025_docs_* | E2E | 🟢 done |
+| REQ-026 | plan_conv 확장·골든 재생성 | tests/test_golden.py + 전체 스위트 green | E2E | 🟢 done |
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🟢 done |
-| REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
+| REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* + tests/unit/test_kiro_report.py::test_seg_req028_* | E2E | 🟢 done |
 
-Coverage: 23/28 green (82%) — REQ-001·REQ-002·REQ-003·REQ-004·REQ-005·REQ-006·
-REQ-007·REQ-008·REQ-009·REQ-010·REQ-011·REQ-012·REQ-013·REQ-015·REQ-017·REQ-018·
-REQ-019·REQ-020·REQ-021·REQ-022·REQ-023·REQ-024·REQ-027 🟢. REQ-014·REQ-016·
-REQ-026은 🟡 partial(Task 1의 REQ-001 선례와 동일 원칙 — 수용기준 전체가 green일
-때만 분자에 넣는다): REQ-014는 Task 4에서 rules 평가 알고리즘(`label_turns`) +
-`parse_sequence_rules` + stage/kiro CLI 소비 분기는 배선했지만, 수용기준 원문의
-"리포트에 `heuristic` 라벨이 병기된다"는 아직 미충족(Task 10이 전담). REQ-016은
-Task 8에서 boundaries 재검증(대상 식별자·턴 수·[stage_schema] 드리프트·evidence)과
-대상 외 run/대화 생략(3면 노출) 전부를 stage-stats·kiro-stats 양쪽에 배선·테스트
-완료했지만, 수용기준 원문의 "단계 표 + `llm` 라벨"의 라벨 병기 부분은 REQ-014와
-같은 이유로 REQ-028(Task 10)이 전담 — 현재 리포트 어디에도 모드 라벨 렌더 자체가
-없다(REQ-028 미구현, 코드베이스 전수 확인). REQ-026은 Task 5에서 `plan_conv()`
-가산 확장 + 전체 스위트 green(가산 안전성)까지 완료했지만, kiro-stats demo 골든
-재생성은 리포트 헤더의 모드/라벨 병기(REQ-028, Task 10)와 함께 한 번에 하기로
-미뤘다(현재 kiro-stats 골든은 bedrock_conv만 써 approx 절이 생기지 않으므로 이
-태스크로 red가 되지 않는다) — target 100% (대상: Must 28 —
-Should/Could/Won't 없음. design spec의 비목표 8항은 REQ로 만들지 않았다)
+Coverage: 28/28 green (100%) — 대상 Must 28개 전부 green(Should/Could/Won't
+없음, design spec의 비목표 8항은 REQ로 만들지 않았다). Task 10이 앞선 태스크가
+🟡 partial로 남긴 세 REQ의 잔여 격차를 마감했다:
+
+- **REQ-014**(rules 평가 알고리즘): Task 4가 배선한 `label_turns`/
+  `parse_sequence_rules`/CLI 소비 분기에 더해, 이 태스크가 stats.json 최상위
+  `segmentation.attribution` + 리포트 머리말 `- 세그먼테이션: mode=rules
+  (라벨: heuristic)` 줄을 stage-stats·kiro-stats 양쪽에 배선했다
+  (`test_seg_req028_segmentation_field_always_present`가 두 CLI × 두 모드
+  4개 시나리오로 잠근다) — 수용기준 원문 "리포트에 `heuristic` 라벨이
+  병기된다"가 이제 green이다.
+- **REQ-016**(llm 소비 재검증): Task 8이 배선한 boundaries 재검증·대상 외 run
+  생략에 더해, 이 태스크가 `llm` 라벨 병기를 마감했다 — stage-stats는
+  `test_seg_req016_valid_boundaries_consumed_with_llm_label`에 라벨 단언을
+  추가(E2E, 실 boundaries.json 소비 경로), kiro-stats는
+  `test_seg_req016_report_renders_llm_label_when_segmentation_llm`(unit,
+  cli_kiro.py가 `profile.segmentation.mode == "llm"`일 때 계산하는 것과
+  동일한 segmentation dict로 stats_json.build/report.build를 직접 검증 —
+  라벨 렌더 로직 자체가 모드에 무관한 공통 경로이므로 전용 SQLite E2E 없이도
+  판별력이 있다).
+- **REQ-026**(plan_conv 확장·골든 재생성): Task 5가 완료한 `plan_conv()` 가산
+  확장에 더해, 이 태스크가 실제 CLI 재실행으로 골든 3종을 재생성했다 — diff는
+  `stage-stats.demo.md`/`kiro-stats.demo.md`에 세그먼테이션 머리말 한 줄
+  추가뿐(`token-stats.demo.md`는 diff 0 — 그 CLI는 이 태스크의 변경 대상이
+  아니다), 전체 스위트 470 passed로 그 외 골든 불변을 확인했다.
 
 ## 커버리지 규칙
 

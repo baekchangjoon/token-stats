@@ -1,6 +1,7 @@
 # Kiro 분석 리포트 (tool=kiro-stats)
 
 - 과금모드: bedrock_token
+- 세그먼테이션: mode=markers (라벨: measured)
 
 ## 원장 분석 (arm·role·stage·EP·char·credit)
 
