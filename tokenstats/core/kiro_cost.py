@@ -5,6 +5,10 @@ bedrock_token: 토큰×단가 → per-turn USD. 단, cross-region 프로파일�
 unknown: 비용 계산 생략.
 """
 
+# segmentation REQ-003: 대화별 model_info.context_window_tokens이 없을 때의
+# 컨텍스트 창 폴백 상수(approx_view). Kiro plan_credit 모드 기본 창 크기(1M).
+KIRO_CONTEXT_WINDOW = 1_000_000
+
 
 def cost_policy(billing: dict) -> dict:
     mode = billing.get("mode")

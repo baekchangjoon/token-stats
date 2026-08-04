@@ -55,6 +55,50 @@ def _stage_table(stages: dict, mode, profile=None, schema_mismatch=False) -> lis
     return ["", "| 단계 |", "|---|"] + [f"| {s} |" for s in ordered]
 
 
+def _approx_rows(stages: dict, unattributed, total, profile=None) -> list[str]:
+    """approx 표 행 — 정렬은 _stage_table과 동일(선언 순 우선·등장순 폴백),
+    unattributed·total 행은 항상 마지막(segmentation REQ-008)."""
+    schema_ids = (profile.stage_schema if profile is not None
+                 else domain.DEFAULT_STAGE_SCHEMA).ids
+    ordered = [s for s in schema_ids if s in stages] + \
+              [s for s in stages if s not in schema_ids]
+
+    def _row(label, r):
+        return (f"| {label} | {r['approx_context_tokens_delta']} | "
+                f"{r['response_size_sum']} | {r['n_turns']} | {r['n_context_shrink']} |")
+
+    lines = [_row(s, stages[s]) for s in ordered]
+    if unattributed:
+        lines.append(_row("unattributed", unattributed))
+    lines.append(_row("total", total))
+    return lines
+
+
+def _approx_section(approx, profile=None) -> list[str]:
+    """근사 토큰(plan 모드) 절 — segmentation REQ-003~009.
+
+    approx가 None이면(bedrock-only, REQ-006) 절 자체를 만들지 않는다. rendered
+    False면 사유 한 줄만(REQ-008 3면 노출 중 리포트 면). 달러 기호는 절대 쓰지
+    않는다(정직 게이트 — plan 리포트 전체 무-$ 불변식과 합치).
+    """
+    if approx is None:
+        return []
+    L = ["", "## 근사 토큰(plan 모드 — approx)", ""]
+    if not approx.get("rendered"):
+        L.append(f"- 근사 토큰 절 생략 — {approx.get('reason', '')}")
+        return L
+    ws = approx["assumptions"]["window_sources"]
+    L += ["- 근사(측정 아님) — context_usage_percentage·response_size 기반 계산치입니다",
+          f"- 창 소스: model_info {ws.get('model_info', 0)}건, "
+          f"fallback_constant {ws.get('fallback_constant', 0)}건",
+          "- 달러 환산 불가 — 크레딧은 stderr footer만 확인하십시오",
+          "", "| 단계 | Δctx(근사) | response_size 합 | 턴 | shrink |",
+          "|---|---|---|---|---|"]
+    L += _approx_rows(approx.get("stages", {}), approx.get("unattributed"),
+                      approx["total"], profile=profile)
+    return L
+
+
 def build(stats: dict, profile=None) -> str:
     """stats.json을 마크다운 리포트로 렌더링한다.
 
@@ -86,6 +130,7 @@ def build(stats: dict, profile=None) -> str:
     L += ["", "| 산출물유형 | 건수 | chars |", "|---|---|---|"]
     for kind, d in mv.get("artifact_types", {}).items():
         L.append(f"| {kind} | {d['count']} | {d['chars']} |")
+    L += _approx_section(stats.get("approx"), profile=profile)
     L += ["", "## 한계 (limits)", "", "| code | message |", "|---|---|"]
     for lim in stats.get("limits", []):
         L.append(f"| {lim['code']} | {lim['message']} |")

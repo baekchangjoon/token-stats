@@ -20,7 +20,22 @@ from tokenstats.core.version import tokenstats_version
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.core import kiro
-from tokenstats.kiro import ledger_join, ledger_view, marker_view, report, stats_json
+from tokenstats.kiro import approx_view, ledger_join, ledger_view, marker_view, report, stats_json
+
+
+def _has_plan_like_conv(convs) -> bool:
+    """approx_view.build 호출 게이트(segmentation REQ-006).
+
+    approx_view.build 내부와 같은 판정(usage_or_none(rm) is None for 모든 rm)을
+    호출 전에 한 번 미리 확인한다 — bedrock-only 데이터셋에서는 build를 아예
+    호출하지 않아 stats.json에 "approx" 키 자체가 생기지 않게 하기 위함이다.
+    build()가 반환하는 rendered:False + 사유(3면 노출)는 "plan 대화는 있는데
+    근거 필드(cup)가 없는" 경우에만 쓴다."""
+    for c in convs:
+        rms = [h.get("request_metadata") or {} for h in (c.get("history") or [])]
+        if rms and all(kiro.usage_or_none(rm) is None for rm in rms):
+            return True
+    return False
 
 
 def _parse(argv):
@@ -145,6 +160,16 @@ def main(argv=None) -> int:
         # REQ-012: --endpoints 미제공 시 EP 교차보정이 비활성임을 조용히 생략하지 않는다.
         limits.append({"code": "ep_cross_correction_disabled",
                        "message": "--endpoints 미제공 — EP 교차보정 비활성"})
+    # segmentation REQ-006/008: plan 대화(실측 토큰 전무)가 하나라도 있으면 approx
+    # 층을 계산한다. bedrock-only 데이터셋에서는 이 게이트를 아예 통과하지 않아
+    # stats.json에 "approx" 키 자체가 생기지 않는다(정직 게이트 — 근거 없는 자리
+    # 표시자 금지).
+    av = None
+    if _has_plan_like_conv(convs):
+        av = approx_view.build(convs, profile=profile, ep_keys=ep_keys)
+        if not av.get("rendered"):
+            print(f"근사 토큰 생략: {av['reason']}", file=sys.stderr)
+
     if mv.get("n_runs", 0) == 0 and mv.get("schema_mismatch"):
         # generalization REQ-026: 필터 후 파이프라인 run이 0인데 필터 전에는 마커
         # 임계(≥3)를 충족한 대화가 있었다 — "마커가 없다"가 아니라 선언된
@@ -156,7 +181,7 @@ def main(argv=None) -> int:
 
     stats = stats_json.build(dataset={"db": str(args.db), "ledger": str(args.ledger)},
                              billing=billing, ledger_v=lv, marker_v=mv,
-                             warnings=warnings, limits=limits)
+                             warnings=warnings, limits=limits, approx=av)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report.build(stats, profile=profile))
     print(f"written: {args.out}")

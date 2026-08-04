@@ -167,7 +167,7 @@ def _conv(mode, model_id, rate_unit, *, with_subagent_call=False, marker_name="S
 
 # ── 공개 생성기 ──────────────────────────────────────────────────────────
 
-def plan_conv(with_null_tokens=True, *, marker_name="STAGE_BEGIN"):
+def plan_conv(with_null_tokens=True, *, marker_name="STAGE_BEGIN", context_usage=None):
     """plan_credit 모드 대화 (model_info.rate_unit="Credit", model_id="auto").
 
     with_null_tokens=True(기본, REQ-003 실측대로)면 request_metadata의 토큰
@@ -177,9 +177,23 @@ def plan_conv(with_null_tokens=True, *, marker_name="STAGE_BEGIN"):
 
     marker_name: generalization REQ-013(커스텀 마커) 픽스처용 — 기본은 도메인
     중립 기본 마커(STAGE_BEGIN).
+
+    segmentation REQ-003/004/026: 각 history entry의 request_metadata에 근사
+    토큰 근거 필드를 결정적으로 부여한다 — k번째 entry(0-기준)에
+    context_usage_percentage = 1.1 + 0.1*k, response_size = 40 + 10*k.
+    context_usage 리스트를 주면 history를 그 길이로 절단하고 그 값들을 순서대로
+    쓴다(음수 Δ 픽스처 등).
     """
     mode = "plan_credit" if with_null_tokens else "plan_credit_debug_filled"
-    return _conv(mode, "auto", "Credit", marker_name=marker_name)
+    conv = _conv(mode, "auto", "Credit", marker_name=marker_name)
+    hist = conv["history"]
+    if context_usage is not None:
+        del hist[len(context_usage):]
+    for k, h in enumerate(hist):
+        cup = context_usage[k] if context_usage is not None else 1.1 + 0.1 * k
+        h["request_metadata"]["context_usage_percentage"] = cup
+        h["request_metadata"]["response_size"] = 40 + 10 * k
+    return conv
 
 
 def bedrock_conv(*, marker_name="STAGE_BEGIN"):
