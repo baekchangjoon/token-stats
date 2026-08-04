@@ -15,6 +15,7 @@ tokenstats-narrate = "tokenstats.cli_narrate:main"
 tokenstats-ledger = "tokenstats.cli_ledger:main"
 kiro-stats = "tokenstats.cli_kiro:main"
 kiro-run = "tokenstats.cli_kiro_run:main"
+tokenstats-segment = "tokenstats.cli_segment:main"
 
 [build-system]
 requires = ["setuptools>=68"]
