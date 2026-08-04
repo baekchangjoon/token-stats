@@ -3,6 +3,8 @@ segmentation REQ-012/013/015 — MarkerRule 확장 어휘 + 뷰 A 캐논 턴 통
 segmentation REQ-014 — rules 평가 알고리즘 + stage CLI 소비.
 segmentation REQ-016 — llm 모드 소비(boundaries.json 재검증) + stage CLI 소비."""
 import json
+import os
+import stat
 import subprocess
 import sys
 import textwrap
@@ -515,3 +517,187 @@ def test_seg_req016_non_target_runs_skipped_with_reason(tmp_path):
     # 면 3: stats.json warnings
     stats = json.loads(json_out.read_text())
     assert any(other_run_id in w and "boundaries 대상 아님" in w for w in stats["warnings"])
+
+
+# ---------------------------------------------------------------- REQ-024: 하이브리드 결정성
+
+SEGMENT_BIN = REPO / ".venv" / "bin" / "tokenstats-segment"
+
+
+def _seg_stub_env(bin_dir: Path) -> dict:
+    """tests/e2e/test_segment_cli.py의 _stub_env와 동일한 PATH 완전 대체 방식 —
+    원 PATH 뒤에 이어붙이면 이 머신에 실제 설치된 claude가 여전히 발견돼, 스텁 대신
+    실 바이너리가 호출될(과금+대기) 위험이 있다."""
+    env = dict(os.environ)
+    env["PATH"] = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    return env
+
+
+def _write_segment_stub(bin_dir: Path, stdout_json: dict):
+    """PATH 상의 가짜 claude 실행파일 — 호출되면 고정 JSON을 stdout에 낸다."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "claude"
+    script.write_text(
+        "#!/bin/sh\n"
+        "cat <<'EOF'\n"
+        f"{json.dumps(stdout_json, ensure_ascii=False)}\n"
+        "EOF\n")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def _hybrid_run_dir(parent: Path, run_id: str) -> Path:
+    """plan(Bash) → 무표식 중간 턴 → build(.java Write) 3턴 transcript.jsonl.
+    rep1·rep2가 이 함수를 각각 호출해 **동일 내용**을 만든다."""
+    d = parent / "runs" / run_id
+    d.mkdir(parents=True)
+    lines = [
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+                    "message": {"id": "m1", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 1},
+                                "content": [{"type": "tool_use", "id": "t1", "name": "Bash",
+                                            "input": {"command": "do plan work"}}]}}),
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z",
+                    "message": {"id": "m2", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 2},
+                                "content": [{"type": "text", "text": "middle turn"}]}}),
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:02Z",
+                    "message": {"id": "m3", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 3},
+                                "content": [{"type": "tool_use", "id": "t3", "name": "Write",
+                                            "input": {"file_path": "src/X.java",
+                                                      "content": "class X {}"}}]}}),
+    ]
+    (d / "transcript.jsonl").write_text("\n".join(lines) + "\n")
+    return d.parent  # runs 부모
+
+
+_HYBRID_SEGMENT_STUB = {"segments": [
+    {"stage": "plan", "start_turn": 1, "end_turn": 1, "evidence_quote": "do plan work"},
+    {"stage": "build", "start_turn": 2, "end_turn": 3, "evidence_quote": "src/X.java"},
+]}
+
+
+def _hybrid_schema_profile(tmp_path) -> Path:
+    """tokenstats-segment 라벨링(①②)용 — [stage_schema]만 필요."""
+    p = tmp_path / "seg_profile.toml"
+    p.write_text(
+        'name = "hybrid-seg"\n\n'
+        "[stage_schema]\n\n"
+        '[[stage_schema.stages]]\n'
+        'id = "plan"\n'
+        'role = "계획"\n\n'
+        '[[stage_schema.stages]]\n'
+        'id = "build"\n'
+        'role = "구현"\n')
+    return p
+
+
+def _hybrid_rules_profile(tmp_path, after_turn: int) -> Path:
+    """boundaries.json에서 유도한 after_turn 규칙 — 수동 굳힘 재현(③)."""
+    p = tmp_path / "rules_profile.toml"
+    p.write_text(textwrap.dedent(f"""\
+        name = "hybridtest"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{{arm}}-n{{n}}-r{{rep}}"
+
+        [[cells]]
+        label = "solo"
+        arm = "solo"
+        model = "sonnet"
+        topology = "direct"
+        template_like = false
+        pack_based = false
+
+        [stage_schema]
+
+        [[stage_schema.stages]]
+        id = "plan"
+        role = "계획"
+
+        [[stage_schema.stages]]
+        id = "build"
+        role = "구현"
+
+        [segmentation]
+        mode = "rules"
+        marker_set = "ms"
+
+        [[marker_sets.ms.rules]]
+        stage = "plan"
+        cmd_contains = ["do plan work"]
+
+        [[marker_sets.ms.rules]]
+        stage = "build"
+        after_turn = {after_turn}
+        """))
+    return p
+
+
+def _stage_table_rows(md: str) -> str:
+    """리포트에서 단계 귀속 표 행(| plan | ... / | build | ...)만 추출 — 두
+    리포트를 비교할 때 표와 무관한 헤더 텍스트 차이에 흔들리지 않게 한다."""
+    return "\n".join(line for line in md.splitlines()
+                     if line.startswith("| plan |") or line.startswith("| build |"))
+
+
+def test_seg_req024_hybrid_llm_to_rules_deterministic(tmp_path):
+    """하이브리드 결정성(S-13) — 단언 계약:
+    ① 동일 내용 transcript 2 rep 생성 ② rep1을 스텁 러너로 tokenstats-segment
+    → boundaries.json ③ 그 경계 턴 idx에서 유도한 after_turn 규칙으로 rules
+    프로파일 작성(수동 굳힘 재현) ④ rep1·rep2를 mode=rules로 stage-stats 실행 —
+    두 리포트의 단계 귀속 표가 동일하고, 같은 명령 재실행 결과가 byte 동일."""
+    # ① 동일 내용 transcript 2 rep
+    rep1_dir, rep2_dir = tmp_path / "rep1", tmp_path / "rep2"
+    rep1_dir.mkdir()
+    rep2_dir.mkdir()
+    run_id = "solo-n1-r1"
+    runs1 = _hybrid_run_dir(rep1_dir, run_id)
+    runs2 = _hybrid_run_dir(rep2_dir, run_id)
+
+    # ② rep1을 스텁 러너로 tokenstats-segment → boundaries.json
+    seg_profile = _hybrid_schema_profile(tmp_path)
+    boundaries_path = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    _write_segment_stub(bin_dir, _HYBRID_SEGMENT_STUB)
+    p_seg = subprocess.run(
+        [str(SEGMENT_BIN), "--runs", str(runs1), "--run-id", run_id,
+         "--profile", str(seg_profile), "--out", str(boundaries_path)],
+        capture_output=True, text=True, env=_seg_stub_env(bin_dir))
+    assert p_seg.returncode == 0, p_seg.stderr
+    boundaries = json.loads(boundaries_path.read_text())
+
+    # ③ 경계 턴 idx에서 after_turn 유도(수동 굳힘 재현) — 두 번째 구간의
+    # start_turn 직전 턴에서 열린다(label_turns의 "N+1에서 1회" 관례, REQ-013).
+    segments = sorted(boundaries["segments"], key=lambda s: s["start_turn"])
+    assert len(segments) == 2
+    after_turn = segments[1]["start_turn"] - 1
+    rules_profile = _hybrid_rules_profile(tmp_path, after_turn)
+
+    # ④ rep1·rep2 각각을 mode=rules로 stage-stats 실행
+    out1 = tmp_path / "r1.md"
+    p1 = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(rules_profile),
+         "--runs", str(runs1), "--out", str(out1)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p1.returncode == 0, p1.stderr
+
+    out2 = tmp_path / "r2.md"
+    p2 = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(rules_profile),
+         "--runs", str(runs2), "--out", str(out2)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p2.returncode == 0, p2.stderr
+
+    md1, md2 = out1.read_text(), out2.read_text()
+    assert "| plan |" in md1 and "| build |" in md1
+    assert _stage_table_rows(md1) == _stage_table_rows(md2)  # 두 rep의 단계 귀속 표 동일
+
+    # 같은 명령 재실행 → byte 동일 (결정성)
+    out1_rerun = tmp_path / "r1_rerun.md"
+    p1_rerun = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(rules_profile),
+         "--runs", str(runs1), "--out", str(out1_rerun)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p1_rerun.returncode == 0, p1_rerun.stderr
+    assert out1_rerun.read_bytes() == out1.read_bytes()
