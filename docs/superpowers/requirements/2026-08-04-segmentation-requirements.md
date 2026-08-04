@@ -383,8 +383,8 @@
 | REQ-007 | approx 경계 소스·미귀속 | tests/e2e/test_kiro_stats.py::test_seg_req007_* | E2E | 🔴 planned |
 | REQ-008 | approx 렌더·생략 3면 | tests/e2e/test_kiro_stats.py::test_seg_req008_* | E2E | 🔴 planned |
 | REQ-009 | stats.json approx 분리 | tests/e2e/test_kiro_stats.py::test_seg_req009_* | E2E | 🔴 planned |
-| REQ-010 | [segmentation] 검증 | tests/e2e/test_segmentation.py::test_seg_req010_* | E2E | 🔴 planned |
-| REQ-011 | 생략 하위호환 | tests/e2e/test_segmentation.py::test_seg_req011_* + 기존 골든 | E2E | 🔴 planned |
+| REQ-010 | [segmentation] 검증 | tests/e2e/test_segmentation.py::test_seg_req010_* | E2E | 🟢 done |
+| REQ-011 | 생략 하위호환 | tests/e2e/test_segmentation.py::test_seg_req011_* + 기존 골든 | E2E | 🟢 done |
 | REQ-012 | 멤버십 술어 확장 | tests/e2e/test_segmentation.py::test_seg_req012_* | E2E | 🔴 planned |
 | REQ-013 | 경계 술어 | tests/e2e/test_segmentation.py::test_seg_req013_* | E2E | 🔴 planned |
 | REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* | E2E | 🔴 planned |
@@ -403,8 +403,8 @@
 | REQ-027 | narrate PROMPT 확장 | tests/test_narrate.py::test_seg_req027_* | integration | 🔴 planned |
 | REQ-028 | 모드·라벨 항상 병기 | tests/e2e/test_segmentation.py::test_seg_req028_* | E2E | 🔴 planned |
 
-Coverage: 1/28 green (4%) — REQ-002만 🟢, REQ-001은 🟡 partial(뷰 A 통일은
-Task 3) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design spec의
+Coverage: 3/28 green (11%) — REQ-002·REQ-010·REQ-011 🟢, REQ-001은 🟡 partial(뷰 A
+통일은 Task 3) — target 100% (대상: Must 28 — Should/Could/Won't 없음. design spec의
 비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙

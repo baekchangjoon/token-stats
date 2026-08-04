@@ -62,6 +62,7 @@ class Profile:
     classify_stage: Classifier = domain.DEFAULT_STAGE_CLASSIFY
     stage_schema: domain.StageSchema = domain.DEFAULT_STAGE_SCHEMA
     marker_sets: dict = field(default_factory=lambda: dict(domain.DEFAULT_MARKER_SETS))
+    segmentation: domain.Segmentation = domain.Segmentation()
 
     def run_id(self, cell: Cell, rep: int) -> str:
         return self.run_id_template.format(arm=cell.arm, n=self.n, rep=rep)
@@ -124,7 +125,8 @@ def load_profile(name_or_path: str) -> Profile:
     try:
         marker_re, marker_name, ep_ref = domain.marker_from_toml(raw.get("markers"))
         classify = raw.get("classify") or {}
-        return Profile(
+        marker_sets = domain.marker_sets_from_toml(raw.get("marker_sets"))
+        prof = Profile(
             name=raw.get("name", path.stem), cells=cells,
             default_reps=_reps_from_toml(raw.get("default_reps", [])),
             n=raw.get("n", 8),
@@ -138,7 +140,14 @@ def load_profile(name_or_path: str) -> Profile:
             classify_stage=domain.classifier_from_toml(
                 classify.get("stage_stats"), domain.DEFAULT_STAGE_CLASSIFY),
             stage_schema=domain.stage_schema_from_toml(raw.get("stage_schema")),
-            marker_sets=domain.marker_sets_from_toml(raw.get("marker_sets")))
+            marker_sets=marker_sets,
+            segmentation=domain.segmentation_from_toml(raw.get("segmentation"), path.parent))
+        seg = prof.segmentation
+        if seg.mode == "rules" and seg.marker_set not in prof.marker_sets:
+            raise ProfileError(
+                f"[segmentation] marker_set '{seg.marker_set}' 이 [marker_sets]에 "
+                f"없습니다 (사용 가능: {sorted(prof.marker_sets)})")
+        return prof
     except DomainConfigError as e:
         raise ProfileError(f"프로파일 '{path}' 의 도메인 섹션이 잘못됐습니다 — {e}") from e
     except (TypeError, ValueError, KeyError, IndexError, AttributeError) as e:

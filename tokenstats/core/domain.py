@@ -15,6 +15,7 @@
 """
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from tokenstats.core.classify import Classifier
 
@@ -356,3 +357,43 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
             or tuple(dict.fromkeys(r.stage for r in rules))
         sets[name] = MarkerSet(rules=tuple(rules), order=order)
     return sets
+
+
+# ---------------------------------------------------------------- 세그먼테이션 (③)
+
+_SEGMENTATION_ALLOWED_KEYS = {"mode", "marker_set", "boundaries"}
+_SEGMENTATION_MODES = ("markers", "rules", "llm")
+
+
+@dataclass(frozen=True)
+class Segmentation:
+    """단계 귀속 모드 선언 (segmentation REQ-010) — 생략 시 markers(현행)."""
+    mode: str = "markers"
+    marker_set: str | None = None
+    boundaries: "Path | None" = None
+
+
+def segmentation_from_toml(raw: dict | None, base_dir) -> Segmentation:
+    if not raw:
+        return Segmentation()
+    unknown = sorted(set(raw) - _SEGMENTATION_ALLOWED_KEYS)
+    if unknown:
+        raise DomainConfigError(
+            f"[segmentation] 모르는 키: {unknown} — 허용: {sorted(_SEGMENTATION_ALLOWED_KEYS)}")
+    mode = raw.get("mode", "markers")
+    if mode not in _SEGMENTATION_MODES:
+        raise DomainConfigError(
+            f"[segmentation] mode '{mode}' — 허용: {_SEGMENTATION_MODES}")
+    marker_set = raw.get("marker_set")
+    boundaries = raw.get("boundaries")
+    if mode == "rules" and not marker_set:
+        raise DomainConfigError("[segmentation] mode='rules'는 marker_set이 필수입니다")
+    if mode == "llm" and not boundaries:
+        raise DomainConfigError("[segmentation] mode='llm'은 boundaries가 필수입니다")
+    bpath = None
+    if boundaries is not None:
+        if not isinstance(boundaries, str):
+            raise DomainConfigError(f"[segmentation] boundaries는 문자열: {boundaries!r}")
+        p = Path(boundaries).expanduser()
+        bpath = p if p.is_absolute() else (Path(base_dir) / p).resolve()
+    return Segmentation(mode=mode, marker_set=marker_set, boundaries=bpath)
