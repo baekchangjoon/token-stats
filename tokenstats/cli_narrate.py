@@ -17,7 +17,7 @@ from pathlib import Path
 
 from tokenstats.core.cli_paths import exit2_if_outdir
 from tokenstats.core.version import tokenstats_version
-from tokenstats.narrate.runner import RUNNERS, RunnerFailed, run_runner
+from tokenstats.core.runner import RUNNERS, RunnerFailed, run_runner
 from tokenstats.narrate.verify import verify
 
 PROMPT = """다음은 토큰 사용량 통계 도구가 산출한 기계 판독용 JSON이다.
