@@ -796,3 +796,25 @@ def test_seg_req024_hybrid_llm_to_rules_deterministic(tmp_path):
         cwd=tmp_path, capture_output=True, text=True)
     assert p1_rerun.returncode == 0, p1_rerun.stderr
     assert out1_rerun.read_bytes() == out1.read_bytes()
+
+
+# ---------------------------------------------------------------- REQ-025: 문서 게이트
+
+def test_seg_req025_docs_mention_new_contracts():
+    """문서-동작 일치 단언(기존 tests/e2e/test_generalization.py 패턴) — 신
+    계약(세그먼테이션 3모드·approx 층·tokenstats-segment)이 각 문서에 실재하는지
+    핵심 문자열로 잠근다."""
+    R = Path(__file__).resolve().parents[2]
+    ps = (R / "docs/profile-schema.md").read_text()
+    assert "[segmentation]" in ps and "after_turn" in ps and "subagent_boundary" in ps
+    sc = (R / "docs/stats-json-contract.md").read_text()
+    assert '"approx"' in sc or "approx" in sc
+    assert "llm" in sc and "heuristic" in sc
+    gd = (R / "docs/guide.md").read_text()
+    assert "tokenstats-segment" in gd and "하이브리드" in gd
+    assert "tokenstats-segment" in (R / "README.md").read_text()
+    for sk in ("token-stats", "kiro-stats", "token-stats-instrument"):
+        text = (R / f".claude/skills/{sk}/SKILL.md").read_text()
+        assert "segment" in text or "approx" in text, sk
+    kiro_doc = (R / "tokenstats/core/kiro.py").read_text()
+    assert "context_usage_percentage" in kiro_doc and "context_window_tokens" in kiro_doc

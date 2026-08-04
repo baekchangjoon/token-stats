@@ -9,7 +9,9 @@ description: >
 
 # token-stats 분석 스킬
 
-너는 token-stats 엔진(CLI 5종 — token-stats/stage-stats/tokenstats-ledger/tokenstats-narrate/kiro-stats)의 대화형 프런트엔드다. 원칙:
+너는 token-stats 엔진(CLI 7종 — token-stats/stage-stats/tokenstats-ledger/
+tokenstats-narrate/kiro-stats/kiro-run/tokenstats-segment)의 대화형 프런트엔드다.
+원칙:
 - **케이스를 사용자에게 분류시키지 않는다.** 목적·대상만 묻고, 구조(마커·서브에이전트·
   반복)는 데이터를 프로브해서 판별한다.
 - **가능한 것만 약속한다.** 프로브 결과로 "이 데이터에서 뽑을 수 있는 통계 메뉴"를
@@ -52,6 +54,14 @@ arm 이름이 된다).
 
 프로브 결과를 표로 사용자에게 보여준다: "가능: 총비용·산출물 유형별 / 불가: 단계별
 (마커 없음 — 다음 실험부터 원하면 /token-stats-instrument)".
+
+**마커가 이미 없는(사후) 데이터라면** — 다음 실험을 계측할 수 없는 상황(끝난
+세션, 일회성 작업)이면 `tokenstats-segment`(LLM 사후 라벨링, `attribution:
+"llm"`)로 단계를 붙이는 선택지가 있다는 것도 알려준다. 반복 실험이면 대표 rep
+1개만 llm 라벨링하고 나머지는 `[segmentation] mode = "rules"`로 결정적 재적용하는
+하이브리드 절차가 있다(`docs/guide.md` §10) — 대화형 흐름에서 이 스킬이 직접
+수행하지는 않되(비대화형 러너 호출·사람의 경계 검토가 끼는 별도 워크플로), 사용자가
+원하면 그 문서로 안내한다.
 
 ## 3. 레이아웃·원장·프로파일 (전부 네가 대신한다)
 

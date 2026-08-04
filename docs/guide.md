@@ -9,7 +9,7 @@ Claude Code로 실험(또는 반복 작업)을 돌리고 있고, **"토큰과 �
 > 계측 준비)를 호출하면, 아래 전 과정을 스킬이 질문해가며 대신한다. 이 가이드는
 > CLI를 직접 다루는 사람용이다.
 
-설치 확인: 여섯 CLI(kiro-run 포함) 모두 `--version`을 지원한다.
+설치 확인: 일곱 CLI(kiro-run·tokenstats-segment 포함) 모두 `--version`을 지원한다.
 
 ## 0. 무엇을 얻게 되나
 
@@ -192,3 +192,71 @@ Claude Code 쪽은 사람이 직접 세션에서 마커를 echo하지만, Kiro �
 experiment.toml의 `[markers]`와 profile TOML의 `[markers]`는 **키 집합이 다른
 별개 스키마**다(`stages` 목록 vs `regex` 정규식) — README "Kiro 실험 실행" 절과
 `docs/profile-schema.md`가 각각의 정본이다.
+
+## 10. 마커 없는 반복 실험 — 하이브리드 워크플로(llm → rules)
+
+이미 끝난 세션(마커를 못 심었거나 심을 수 없는 일회성 작업)도 `tokenstats-segment`로
+사후에 단계를 붙일 수 있다(`[segmentation] mode = "llm"`, `docs/profile-schema.md`
+참고). 하지만 반복 실험(rep가 여럿)에서 rep마다 LLM 라벨링을 돌리면 두 문제가
+생긴다 — LLM 출력은 비결정적이라 rep끼리 같은 기준으로 비교되지 않고, 라벨링
+자체가 매번 비용이 든다. 권장 절차는 **대표 rep 1개만 LLM에 맡기고 나머지는
+결정적 규칙으로 재적용**하는 하이브리드다.
+
+**① 대표 rep 1개만 llm 라벨링** — `tokenstats-segment`는 `[stage_schema]`가
+선언된 프로파일이 필수다(없으면 exit 2). Claude Code 입력은 `--runs`+`--run-id`,
+Kiro 입력은 `--db`+`--conversation-id`:
+
+```bash
+tokenstats-segment \
+  --runs runs/ --run-id myarm-n8-r1 \
+  --profile my-experiment.toml \
+  --out out/boundaries-r1.json
+```
+
+exit 0이면 `out/boundaries-r1.json`에 `[stage_schema]` 선언 단계로 라벨링된
+구간(`{stage, start_turn, end_turn, evidence_quote}`) + 메타(대상 식별자, 턴 수,
+러너, 프로파일 이름, 생성 시각)가 담긴다. exit 1이면 기계 검증 가드(선언된
+단계 밖 stage / 턴 번호 부재·역행 / 구간 겹침 / 지어낸 `evidence_quote`)가
+걸린 것이다 — stderr가 어느 가드가 왜 위반했는지 알려준다. `--runner`를
+생략하면 입력 플랫폼과 일치하는 러너(CC 입력→`claude`, Kiro 입력→`kiro`)가
+쓰인다.
+
+**② 경계를 사람이 확인하고 `[marker_sets]` 규칙으로 굳힌다** —
+`boundaries-r1.json`의 구간을 열어 실제로 맞는지 검토한 뒤, 그 경계를 만든
+조건(도구 호출·명령·경로·서브에이전트 호출 등)을 `[marker_sets]` 확장 어휘
+(`docs/profile-schema.md`의 멤버십/경계 술어 표)로 손으로 옮긴다. `--emit-rules`
+같은 자동 변환은 없다 — 이 수동 굳힘이 검토 지점 그 자체다:
+
+```toml
+[marker_sets.myproj_hybrid]
+rules = [
+  {stage = "plan", cmd_contains = ["run-plan"]},
+  {stage = "delegate", subagent_boundary = true},
+  {stage = "build", path_suffix = [".java"]},
+]
+
+[segmentation]
+mode = "rules"
+marker_set = "myproj_hybrid"
+```
+
+**③ 나머지 rep에 `mode = "rules"`를 결정적으로 적용** — 라벨링에 쓴 rep을
+포함해 **전체 rep을 다시 rules 모드로 해석**한다(1 rep만 `llm` 라벨로 남기지
+않는다 — rep 간 비교표에 `llm`과 `heuristic` 라벨이 섞이면 어떤 rep이 어느
+근거로 나온 수치인지 헷갈리므로, 비교 가능성 원칙상 모든 rep이 같은
+`attribution`을 갖는다):
+
+```bash
+stage-stats --profile my-experiment.toml --runs runs/ --reps 1 2 3 --out report.md
+```
+
+리포트 머리말의 `- 세그먼테이션: mode=rules (라벨: heuristic)` 줄로 어느 근거로
+집계됐는지가 항상 확인된다.
+
+**라벨링 비용 분리**: `tokenstats-segment` 실행 자체가 LLM 러너를 호출하므로
+토큰/크레딧이 든다 — stderr에 "이 라벨링 실행의 비용은 측정 대상 비용과 무관하며
+합산되지 않습니다"가 매번 출력되고, `boundaries.json`의 `runner`/`generated_at`
+메타로 나중에도 라벨링 실행을 분석 셀렉션에서 식별·제외할 수 있다. **라벨링은
+분석 대상 프로젝트의 Claude Code 세션 key(작업 디렉터리) 밖에서 실행하는 것을
+권장한다** — 같은 프로젝트 디렉터리에서 라벨링 세션을 돌리면 그 트랜스크립트가
+`tokenstats-ledger`의 다음 원장 스캔에 실험 run처럼 섞여 들어갈 위험이 있다.

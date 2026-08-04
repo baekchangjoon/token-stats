@@ -50,6 +50,15 @@
 자유 형식 문자열로만 보여줬는데, 실제 `stage-stats`는 `(label, rep)` 튜플을 문자열로
 포맷한 특정 패턴을 쓴다.
 
+**`segmentation` 필드(segmentation REQ-028, `stage-stats`/`kiro-stats`만 — `token-stats`
+에는 없다)**: 위 공통 봉투에 `"segmentation": {"mode": "markers", "attribution":
+"measured"}` 형태의 최상위 필드가 하나 더 있다. `--profile`이 `[segmentation]`을
+선언하지 않아도 이 필드는 **항상** 존재한다(기본값이 `mode: "markers"`). `mode`는
+`docs/profile-schema.md`의 `[segmentation]` 절과 같은 값(`markers`/`rules`/`llm`),
+`attribution`은 그 모드가 붙는 라벨(`measured`/`heuristic`/`llm`) — 아래
+"attribution 어휘"와 같은 값 집합이다. 같은 값이 리포트 md 머리말에도
+`- 세그먼테이션: mode=… (라벨: …)` 한 줄로 병기된다.
+
 ## `stage-stats`의 `views`
 
 키는 `A_prime`(A′), `reconciliation`(대사), `B_prime`(B′), `C_prime`(C′) 네 개다.
@@ -268,7 +277,9 @@ design spec의 의도(§4.2)는 코드에 그대로 구현돼 있다.
 `kiro-stats --json`의 산출물. 최상위: `schema_version`(1), `tool`,
 `dataset{db, ledger}`, `billing{mode, model_id(null 가능), rate_unit(null 가능),
 rate_multiplier(null 가능), inferred, cost_basis}`, `views{ledger, marker}`,
-`warnings[]`, `limits[{code, message}]`.
+`warnings[]`, `limits[{code, message}]`, `segmentation{mode, attribution}`(항상
+존재 — 위 "`segmentation` 필드" 참고), 그리고 plan 대화가 있을 때만
+`approx{...}`(아래).
 
 - `views.ledger.by_arm.<arm>`: `credit_median`(null 가능), `roles{}`,
   `stages{}`, `endpoints[]`, `shared_chars`, `variable_chars`, `output_chars`.
@@ -283,3 +294,67 @@ rate_multiplier(null 가능), inferred, cost_basis}`, `views{ledger, marker}`,
   수치 열). `stages`가 비고 `schema_mismatch`가 true면 생략 사유 문구도 그
   사실(스키마-데이터 불일치)로 바뀐다 — "마커 3개 이상 ... 없습니다"는 진짜로
   마커가 없을 때만 쓴다.
+
+### `approx` — 근사 토큰 블록 (segmentation REQ-003~009)
+
+Kiro plan_credit 대화(토큰 5필드가 전부 null)는 `request_metadata.
+context_usage_percentage`/`response_size`로 **근사 규모**를 낸다. 이 수치는
+측정(measured)이 아니므로 `views.marker`(실측 키 공간)와 완전히 분리된 최상위
+블록에만 담는다. bedrock 실측 대화만 있으면(근사할 대상이 없으면) 이 키
+자체가 stats.json에 생기지 않는다 — 근거 없는 빈 블록을 만들지 않는다.
+
+```jsonc
+"approx": {
+  "rendered": true,
+  "attribution": "approx",
+  "assumptions": {
+    "basis": ["context_usage_percentage", "response_size"],
+    "window_sources": {"model_info": 2, "fallback_constant": 0},
+    "fallback_window": 1000000
+  },
+  "n_conversations": 2,
+  "stages": {
+    "plan": {"approx_context_tokens_delta": 12345, "response_size_sum": 4567,
+             "n_turns": 9, "n_context_shrink": 0}
+    // 발견된 단계만. 행 스키마는 unattributed/total과 동일 4키
+  },
+  "unattributed": {"approx_context_tokens_delta": 900, "response_size_sum": 88,
+                   "n_turns": 3, "n_context_shrink": 1},
+  // 근거(context_usage_percentage)가 있는 대화가 하나도 없으면 "unattributed"
+  // 키 자체가 생략된다(값이 0인 빈 객체를 채우지 않는다)
+  "total": {"approx_context_tokens_delta": 13245, "response_size_sum": 4655,
+            "n_turns": 12, "n_context_shrink": 1}
+}
+```
+
+`context_usage_percentage`까지 없는 구버전 스키마 대화만 있으면(근사할 근거
+자체가 없으면) `rendered: false`가 되고 `stages`/`total` 없이 `reason` 문자열만
+남는다(리포트·stderr·JSON 3면에 같은 사유가 노출된다 — "조용한 생략 금지").
+
+- **`assumptions.window_sources`**: 컨텍스트 창 크기 W를 대화별
+  `model_info.context_window_tokens`(있으면 우선)로 계산한 건수와, 그 필드가
+  없어 `fallback_window`(`KIRO_CONTEXT_WINDOW = 1_000_000`) 상수로 계산한
+  건수. 둘을 더하면 `n_conversations`와 같다.
+- **`stages`의 각 행**: `approx_context_tokens_delta`(턴별 `round(cup/100×W)`를
+  선반올림 후 차분해 **양수만** 합산한 값 — 컨텍스트 축소/컴팩션으로 생기는
+  음수 Δ는 이 합에서 빠지고 `n_context_shrink`에 건수로만 남는다),
+  `response_size_sum`(원값 합 — **토큰으로 환산하지 않는다**, 단위 불명이므로
+  정직 게이트가 파생 필드를 만들지 않는다), `n_turns`, `n_context_shrink`.
+- **단계 경계 소스**: `stages`의 행 구분은 그 실행에 쓰인 `[segmentation]`
+  모드가 산출한 캐논 구간을 그대로 쓴다(`docs/profile-schema.md`의
+  `[segmentation]` 절 참고 — 미선언이면 markers 기본). 어느 구간에도 속하지
+  않는 턴은 버려지지 않고 `unattributed` 행에 합산된다.
+- **`$` 환산은 절대 없다** — 크레딧 단가를 알 수 없어 지어낸 값이 되므로
+  근사 토큰을 달러로 바꾸지 않는다(정직 게이트).
+
+### attribution 값 어휘 (4종)
+
+`segmentation`/`approx`/`views.*`가 공통으로 쓰는 어휘다. 셋이 같은 문자열을
+쓰므로 `tokenstats-narrate`가 서술 규칙을 값 하나로 분기할 수 있다.
+
+| 값 | 뜻 | 등장 위치 |
+|---|---|---|
+| `measured` | 실행 시점에 심은 마커·원장 실측 | `segmentation.attribution`(mode="markers"), 뷰 A `attribution` |
+| `heuristic` | 수동 선언 규칙(`[marker_sets]`)의 결정적 사후 적용 | `segmentation.attribution`(mode="rules"), 뷰 A `attribution` |
+| `approx` | `context_usage_percentage`/`response_size` 기반 근사(측정 아님, $ 환산 없음) | `approx.attribution` |
+| `llm` | LLM이 산출하고 기계 가드를 통과한 경계(`tokenstats-segment`) | `segmentation.attribution`(mode="llm") |

@@ -17,6 +17,10 @@
 - `stage-stats` — 단계별 토큰·비용 + 마커-증거 대사(조용한 생략 탐지)
 - `token-stats` — 다중 뷰(단계별 / 산출물 유형별 / 엔드포인트별·코드크기 대비 / 외부연동 유무별)
 - `tokenstats-narrate` — (옵셔널) 위 산출물의 JSON을 LLM에 물려 해설 산문 생성
+- `tokenstats-segment` — 마커 없는(또는 이미 끝난) 세션을 LLM으로 사후 라벨링해
+  `boundaries.json`을 만든다. `stage-stats`/`kiro-stats`의 `[segmentation] mode =
+  "rules" | "llm"`이 소비하는 세 번째 단계 귀속 경로 — 하이브리드 워크플로는
+  `docs/guide.md` 참고.
 - `kiro-stats` — AWS Kiro CLI(구 Amazon Q Developer CLI)의 **SQLite 대화**를 대상으로 한
   단계/암/산출물 분석. 과금모드(plan_credit/bedrock_token)를 자동 인지하고, 토큰이 없는
   plan 모드에서는 $·토큰 열을 렌더하지 않는다(정직 게이트). 아래 별도 절 참고.
@@ -56,7 +60,8 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 `uv`가 없으면 `python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"`로 대체할 수
 있다. 설치가 끝나면 `.venv/bin/`에 `stage-stats`, `token-stats`, `tokenstats-narrate`,
-`tokenstats-ledger`, `kiro-stats`, `kiro-run` 여섯 콘솔 스크립트가 생긴다.
+`tokenstats-ledger`, `kiro-stats`, `kiro-run`, `tokenstats-segment` 일곱 콘솔
+스크립트가 생긴다.
 
 설치 확인은 아무 CLI나 `--version`을 지원한다 — 예: `.venv/bin/token-stats --version`.
 
