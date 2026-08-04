@@ -43,10 +43,16 @@ def load_entries(runs: Path, run_id: str):
 
 
 def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
-    """턴 목록 [(stage, target, cost, out_tokens, writes)]. 마커<3이면 None."""
+    """턴 목록 [(stage, target, cost, out_tokens, writes)]. 마커<3이면 None.
+
+    segmentation REQ-014: profile.segmentation.mode == "rules"면 마커 대신
+    [marker_sets] 규칙으로 턴을 라벨링하는 parse_sequence_rules를 쓴다(마커≥3
+    임계 없음 — rules 모드는 마커가 없는 데이터가 전제)."""
     seq = load_entries(runs, run_id)
     if seq is None:
         return None
+    if profile is not None and profile.segmentation.mode == "rules":
+        return parse_sequence_rules(seq, ep_keys, profile)
     return parse_sequence(seq, ep_keys, profile)
 
 
@@ -116,3 +122,37 @@ def parse_sequence(seq, ep_keys, profile: Profile | None = None, with_indices: b
                e["usage"].get("output_tokens", 0), writes)
         turns.append((row + (turn_idx,)) if with_indices else row)
     return turns if n_markers >= 3 else None
+
+
+def parse_sequence_rules(seq, ep_keys, profile: Profile):
+    """rules 모드 턴 목록 — 마커 대신 [marker_sets] 규칙 라벨 (segmentation REQ-014).
+
+    반환 형태는 parse_sequence와 동일한 5-튜플 리스트(하류 렌더 재사용). 마커≥3
+    임계는 적용하지 않는다 — rules 모드는 마커가 없는 데이터가 전제다."""
+    from tokenstats.segment.rules import label_turns
+    marker_set = profile.marker_sets[profile.segmentation.marker_set]
+    labels = label_turns(seq, marker_set)
+    classify_stage, pricing = profile.classify_stage, profile.pricing
+    turns = []
+    for e, stage in zip(seq, labels):
+        if e["kind"] != "a":
+            continue
+        writes = []
+        for b in e["blocks"]:
+            if b.get("type") == "tool_use" and b.get("name") in ("Write", "Edit"):
+                inp = b.get("input", {})
+                p = inp.get("file_path", "")
+                sz = len(inp.get("content") or inp.get("new_string") or "")
+                writes.append((classify_stage.classify(p), sz, p))
+        t_target = "GLOBAL"
+        for kind, _, p in writes:
+            if kind in ("SQL", "TestCode", "Spec(template)"):
+                m = match_ep_by_slug(p, ep_keys)
+                if m:
+                    t_target = m
+                    break
+        model = pricing.resolve(e["model"])
+        turns.append((stage or "미귀속", t_target,
+                      pricing.msg_cost(e["usage"], model),
+                      e["usage"].get("output_tokens", 0), writes))
+    return turns

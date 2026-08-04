@@ -9,7 +9,7 @@ from collections import defaultdict
 from tokenstats.core import domain
 from tokenstats.core.kiro import to_sequence
 from tokenstats.core.kiro_cost import cost_policy
-from tokenstats.stage.parse import parse_sequence
+from tokenstats.stage.parse import parse_sequence, parse_sequence_rules
 
 
 def build(conversations, billing, ep_keys, profile=None) -> dict:
@@ -35,7 +35,12 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
     render_usd = policy["render_usd"]
     kiro_profile = (dataclasses.replace(profile, pricing=domain.DEFAULT_PRICING)
                    if profile is not None else None)
-    schema_declared = kiro_profile is not None and bool(kiro_profile.stage_schema.ids)
+    # segmentation REQ-014: rules 모드는 마커가 없는 데이터가 전제 — 마커≥3 임계도
+    # 그 임계를 우회했는지 판별하는 schema_mismatch 재파싱도 rules 모드엔 무의미하다
+    # (parse_sequence_rules는 절대 None을 반환하지 않는다).
+    rules_mode = kiro_profile is not None and kiro_profile.segmentation.mode == "rules"
+    schema_declared = (not rules_mode and kiro_profile is not None
+                       and bool(kiro_profile.stage_schema.ids))
     unfiltered_profile = (dataclasses.replace(kiro_profile, stage_schema=domain.DEFAULT_STAGE_SCHEMA)
                          if schema_declared else None)
     stages = defaultdict(dict)
@@ -44,12 +49,15 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
     schema_mismatch = False
     for conv in conversations:
         seq = to_sequence(conv)
-        turns = parse_sequence(seq, ep_keys, profile=kiro_profile)   # 마커<3이면 None
-        if turns is None:
-            if (unfiltered_profile is not None
-                    and parse_sequence(seq, ep_keys, profile=unfiltered_profile) is not None):
-                schema_mismatch = True   # 마커는 임계(≥3) 충족 — 스키마 밖이라 걸러졌을 뿐
-            continue
+        if rules_mode:
+            turns = parse_sequence_rules(seq, ep_keys, kiro_profile)
+        else:
+            turns = parse_sequence(seq, ep_keys, profile=kiro_profile)   # 마커<3이면 None
+            if turns is None:
+                if (unfiltered_profile is not None
+                        and parse_sequence(seq, ep_keys, profile=unfiltered_profile) is not None):
+                    schema_mismatch = True  # 마커는 임계(≥3) 충족 — 스키마 밖이라 걸러졌을 뿐
+                continue
         n_runs += 1
         for stage, _target, cost, out_t, writes in turns:
             s = stages[stage]
