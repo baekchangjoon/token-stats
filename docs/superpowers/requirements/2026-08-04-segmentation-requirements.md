@@ -160,7 +160,14 @@
   기본값).
 - 수용기준:
   - Given 기존 demo 프로파일(섹션 없음), When stage-stats/token-stats/kiro-stats,
-    Then 기존 골든과 byte 동일.
+    Then REQ-028이 추가한 세그먼테이션 머리말 줄을 제외하고 기존 골든과 동일(수치
+    diff 0).
+    > 정정 사유(fix round 2 리뷰 확인, REQ-028 후행 추가로 인한 역전파): 원문
+    > "기존 골든과 byte 동일"은 REQ-028(모드·라벨을 리포트 머리말·stats.json에
+    > 항상 병기)이 이 REQ 이후 추가되면서 자기모순이 됐다 — `[segmentation]`
+    > 미선언이어도 "세그먼테이션: mode=markers (라벨: measured)" 머리말 줄이
+    > 새로 실리므로 byte 동일은 문자 그대로 불가능하다. 위 문구가 실제로
+    > 검증 가능한 형태다(수치·구조는 불변, 머리말 줄만 추가).
 - 검증 레벨: E2E black-box (S-6)
 
 ### REQ-012 — 멤버십 술어 확장 (`tool_names`/`cmd_regex`)
@@ -344,8 +351,15 @@
 - 수용기준:
   - Given 확장된 `plan_conv()`, When 전체 스위트 실행, Then 기존 공유 테스트 전부
     green(가산 필드의 부작용 0).
-  - Given 재생성된 골든, When 전체 골든 테스트, Then green이며 kiro-stats 외 골든은
-    diff 0.
+  - Given 재생성된 골든, When 전체 골든 테스트, Then green이며 stage-stats·kiro-stats
+    골든은 머리말 줄만 변경, token-stats 골든은 diff 0.
+    > 정정 사유(fix round 2 리뷰 확인, REQ-028 후행 추가로 인한 역전파): 원문
+    > "kiro-stats 외 골든은 diff 0"은 REQ-028이 stage-stats 리포트 머리말에도
+    > 세그먼테이션 모드·라벨 줄을 병기하게 되면서 자기모순이 됐다 —
+    > `[segmentation]` 미선언 stage-stats 골든에도 "세그먼테이션: mode=markers
+    > (라벨: measured)" 줄이 새로 실린다(token-stats는 이 머리말을 렌더하지
+    > 않아 영향이 없다). 위 문구가 실제로 검증 가능한 형태다(stage-stats·
+    > kiro-stats는 머리말 줄만 변경, token-stats만 완전 diff 0).
 - 검증 레벨: E2E black-box (골든 게이트)
 
 ### REQ-027 — narrate 프롬프트의 attribution 어휘 확장
@@ -386,7 +400,7 @@
 | REQ-004 | approx 증분·음수 Δ | tests/e2e/test_kiro_stats.py::test_seg_req004_* | E2E | 🟢 done |
 | REQ-005 | response_size 원값 | tests/e2e/test_kiro_stats.py::test_seg_req005_* | E2E | 🟢 done |
 | REQ-006 | approx 적용 범위·혼재 | tests/e2e/test_kiro_stats.py::test_seg_req006_* | E2E | 🟢 done |
-| REQ-007 | approx 경계 소스·미귀속 | tests/e2e/test_kiro_stats.py::test_seg_req007_* | E2E | 🟢 done |
+| REQ-007 | approx 경계 소스·미귀속 | tests/e2e/test_kiro_stats.py::test_seg_req007_stage_rows_follow_markers_and_unattributed + tests/e2e/test_kiro_stats.py::test_seg_req007_approx_stage_rows_follow_llm_boundaries(mode=llm 배선, fix round 2) + tests/e2e/test_kiro_stats.py::test_seg_req007_approx_stage_rows_follow_rules(mode=rules, fix round 2) | E2E | 🟢 done |
 | REQ-008 | approx 렌더·생략 3면 | tests/e2e/test_kiro_stats.py::test_seg_req008_* | E2E | 🟢 done |
 | REQ-009 | stats.json approx 분리 | tests/e2e/test_kiro_stats.py::test_seg_req009_* | E2E | 🟢 done |
 | REQ-010 | [segmentation] 검증 | tests/e2e/test_segmentation.py::test_seg_req010_* | E2E | 🟢 done |

@@ -810,7 +810,7 @@ def test_seg_req025_docs_mention_new_contracts():
     ps = (R / "docs/profile-schema.md").read_text()
     assert "[segmentation]" in ps and "after_turn" in ps and "subagent_boundary" in ps
     sc = (R / "docs/stats-json-contract.md").read_text()
-    assert '"approx"' in sc or "approx" in sc
+    assert '"approx"' in sc and "attribution" in sc
     assert "llm" in sc and "heuristic" in sc
     gd = (R / "docs/guide.md").read_text()
     assert "tokenstats-segment" in gd and "하이브리드" in gd
