@@ -18,6 +18,7 @@ core/kiro.py), 프로파일의 `[stage_schema]` 선언 어휘로 LLM 러너(core
 """
 import argparse
 import json
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -107,7 +108,20 @@ def main(argv=None) -> int:
                  file=sys.stderr)
             return 2
     else:
-        conv = load_conversation(args.db, args.conversation_id)
+        # I-1: sqlite3.connect()는 존재하지 않는 경로도 조용히 (빈) 파일로
+        # 만들어 연다 — 뒤이은 쿼리에서야 OperationalError로 터지므로, 그 전에
+        # 경로 존재를 먼저 확인해 0바이트 파일 생성 자체를 막는다.
+        if not args.db.exists():
+            print(f"tokenstats-segment: --db 경로가 없습니다: {args.db}", file=sys.stderr)
+            return 2
+        try:
+            conv = load_conversation(args.db, args.conversation_id)
+        except sqlite3.Error as e:
+            # 손상된 DB(스키마 없음·파일 손상 등) — sqlite3 원본 트레이스백 대신
+            # 사유를 담아 exit 2로 정직하게 실패한다.
+            print(f"tokenstats-segment: --db 를 읽을 수 없습니다 ({args.db}) — {e}",
+                 file=sys.stderr)
+            return 2
         if conv is None:
             print(f"tokenstats-segment: conversation-id '{args.conversation_id}' 를 "
                  f"{args.db} 에서 찾을 수 없습니다", file=sys.stderr)

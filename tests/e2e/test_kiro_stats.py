@@ -6,6 +6,7 @@ REQ-016(unknown 모드 비용 생략), REQ-017(설치된 콘솔 스크립트)을
 """
 import json
 import subprocess
+import textwrap
 from pathlib import Path
 
 from tests.fixtures.kiro import build
@@ -381,3 +382,109 @@ def test_seg_req007_stage_rows_follow_markers_and_unattributed(tmp_path):
     assert set(approx["stages"]) == {"plan", "build", "verify"}
     assert approx["unattributed"]["n_turns"] == 1
     assert approx["unattributed"]["response_size_sum"] == 5
+
+
+def test_seg_req007_approx_stage_rows_follow_llm_boundaries(tmp_path):
+    """segmentation REQ-007/016: approx 층도 mode="llm"이면 boundaries.json 구간
+    기준으로 단계 행을 집계한다. plan_conv()의 캐논 시퀀스는 9턴이고 STAGE_BEGIN
+    마커 echo로 plan/build/build/verify 4단계가 실려 있지만, boundaries가 그와
+    무관한 라벨(alpha=턴1-4, beta=턴5-9)을 지정하면 approx.stages는 boundaries
+    라벨(alpha/beta)만 보여야 한다 — markers 폴백이 아니라 실제 llm 배선이
+    이겼음을 마커가 있는 상태에서도 확인한다."""
+    conv = build.plan_conv()
+    cid = conv["conversation_id"]
+    boundaries_doc = {
+        "target": {"platform": "kiro", "id": cid, "n_turns": 9},
+        "profile": "llmapprox", "runner": "manual",
+        "generated_at": "2026-01-01T00:00:00Z",
+        "segments": [
+            {"stage": "alpha", "start_turn": 1, "end_turn": 4,
+             "evidence_quote": "STAGE_BEGIN plan GLOBAL"},
+            {"stage": "beta", "start_turn": 5, "end_turn": 9,
+             "evidence_quote": "파이프라인 완료."},
+        ],
+    }
+    boundaries_path = tmp_path / "b.json"
+    boundaries_path.write_text(json.dumps(boundaries_doc, ensure_ascii=False))
+
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent(f"""\
+        name = "llmapprox"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{{arm}}-n{{n}}-r{{rep}}"
+
+        [stage_schema]
+
+        [[stage_schema.stages]]
+        id = "alpha"
+        role = "a"
+
+        [[stage_schema.stages]]
+        id = "beta"
+        role = "b"
+
+        [segmentation]
+        mode = "llm"
+        boundaries = "{boundaries_path}"
+        """))
+
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/llm/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=cid)])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--json", str(js), "--profile", str(prof_path)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+
+    stats = json.loads(js.read_text())
+    approx = stats["approx"]
+    assert approx["rendered"] is True
+    # boundaries 라벨(alpha/beta)만 있고 마커 라벨(plan/build/verify)은 새어들지 않음
+    assert set(approx["stages"]) == {"alpha", "beta"}
+    assert "unattributed" not in approx  # boundaries가 9턴 전 구간을 덮음
+    # a-턴 5개(canon idx 1,3,5,7,9) 중 1,3 → alpha / 5,7,9 → beta
+    assert approx["stages"]["alpha"]["n_turns"] == 2
+    assert approx["stages"]["beta"]["n_turns"] == 3
+
+
+def test_seg_req007_approx_stage_rows_follow_rules(tmp_path):
+    """segmentation REQ-007/014: mode="rules"에서도 approx 층 단계 행은
+    [marker_sets] 규칙 기준으로 집계된다 — 마커 기반 3분할(plan/build/verify)이
+    아니라 규칙이 만든 라벨(alpha_r/beta_r)을 따른다(리뷰 지적: rules×approx
+    조합이 그동안 미테스트였음)."""
+    conv = build.plan_conv()
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "rulesapprox"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [marker_sets.ms]
+        rules = [
+          {stage = "alpha_r", cmd_contains = ["STAGE_BEGIN plan"]},
+          {stage = "beta_r", cmd_contains = ["STAGE_BEGIN verify"]}
+        ]
+
+        [segmentation]
+        mode = "rules"
+        marker_set = "ms"
+        """))
+
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/rl/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--json", str(js), "--profile", str(prof_path)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+
+    stats = json.loads(js.read_text())
+    approx = stats["approx"]
+    assert approx["rendered"] is True
+    assert set(approx["stages"]) == {"alpha_r", "beta_r"}
+    # a-턴 5개 중 idx1(plan 매칭)~idx5(무매칭, 전방귀속) → alpha_r 3개,
+    # idx7(verify 매칭)~idx9(무매칭, 전방귀속) → beta_r 2개
+    assert approx["stages"]["alpha_r"]["n_turns"] == 3
+    assert approx["stages"]["beta_r"]["n_turns"] == 2
