@@ -20,6 +20,11 @@ from tokenstats.core.transcript import load_sequence
 # 단계 표가, [marker_sets] 미선언이면 마커셋 귀속이 각각 사유와 함께 생략된다.
 _STAGE_SCHEMA_REASON = "단계 체계 미선언 — 프로파일 [stage_schema] 필요"
 
+# 한 턴에 tool_use 블록이 없을 때(a 턴이라도 도구 호출이 비었거나 r 턴)도 경계
+# 술어(after_turn/subagent_boundary) 평가를 위해 빈 호출 1건을 넣는다 — 재대입
+# 리터럴 대신 이름 있는 상수로 의도를 명시.
+_NO_CALLS = (("", "", ""),)
+
 
 def _segment_session(runs: Path, run_id: str, rules, pricing,
                      initial="탐색/분석(마커 이전)"):
@@ -38,13 +43,15 @@ def _segment_session(runs: Path, run_id: str, rules, pricing,
         # (after_turn/subagent_boundary)가 평가돼야 한다. Task 4 label_turns와
         # 동일 패턴(안 그러면 경계 턴이 r 턴일 때 조용히 미매칭 — 리뷰 F-I1).
         stage = None
-        calls = [("", "", "")]
+        calls = _NO_CALLS
         if entry["kind"] == "a":
             tool_calls = [(b.get("input", {}).get("command", "") or "",
                            b.get("input", {}).get("file_path", "") or "",
                            b.get("name", "") or "")
                           for b in entry["blocks"] if b.get("type") == "tool_use"]
             calls = tool_calls or calls
+        # 규칙 선언 순서가 우선순위다(블록 순서 아님) — segmentation REQ-014의
+        # 평가 알고리즘("규칙을 선언 순서로 평가, 첫 매칭 승")과 통일(의도적).
         for rule in rules:
             if any(rule.matches(cmd, path, tool_name=tool, turn_idx=turn_idx)
                    for cmd, path, tool in calls):
