@@ -1,7 +1,8 @@
 """segmentation REQ-010/011 — [segmentation] 선언 검증·하위호환.
 segmentation REQ-012/013/015 — MarkerRule 확장 어휘 + 뷰 A 캐논 턴 통일.
 segmentation REQ-014 — rules 평가 알고리즘 + stage CLI 소비.
-segmentation REQ-016 — llm 모드 소비(boundaries.json 재검증) + stage CLI 소비."""
+segmentation REQ-016 — llm 모드 소비(boundaries.json 재검증) + stage CLI 소비.
+segmentation REQ-024 — 하이브리드(llm 라벨링→rules 굳힘) 결정성."""
 import json
 import os
 import stat
@@ -690,7 +691,11 @@ def test_seg_req024_hybrid_llm_to_rules_deterministic(tmp_path):
     assert p2.returncode == 0, p2.stderr
 
     md1, md2 = out1.read_text(), out2.read_text()
-    assert "| plan |" in md1 and "| build |" in md1
+    # 알고리즘 예측(수동 유도: 턴1→plan, 턴2-3→build, output_tokens 1 vs 2+3)과
+    # 일치 — 행이 존재한다는 것만으로는 "귀속이 맞다"를 보증하지 않으므로 몫까지
+    # 못박는다(턴1의 output_tokens=1 : 턴2+3의 2+3=5 → 1/6=17%, 5/6=83%).
+    assert "| plan | 계획 | $0.00 (17%) |" in md1
+    assert "| build | 구현 | $0.00 (83%) |" in md1
     assert _stage_table_rows(md1) == _stage_table_rows(md2)  # 두 rep의 단계 귀속 표 동일
 
     # 같은 명령 재실행 → byte 동일 (결정성)
