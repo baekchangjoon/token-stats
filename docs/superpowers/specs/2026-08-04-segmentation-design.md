@@ -41,16 +41,21 @@ kiro-cli), 사용 패턴은 "반복 실험 위주 + 일회성 일부", Kiro는 p
 이 문서의 "턴 번호"는 **캐논 시퀀스의 1-기준 인덱스**다 — CC는
 `core/transcript.load_sequence`, Kiro는 `core/kiro.to_sequence`가 만드는 시퀀스에서
 `kind: "a"`(assistant)와 `kind: "r"`(도구 결과) 엔트리를 **모두 포함해** 센다.
-rules 모드의 `after_turn`, llm 라벨링 프롬프트의 턴 번호 표기, 가드의 턴 대조,
-boundaries 소비 시 재검증 — 넷 모두 이 정의 하나에 의존한다(플랫폼 공통 정본).
+소비자는 다섯이다: rules 모드의 `after_turn`, llm 라벨링 프롬프트의 턴 번호 표기,
+가드의 턴 대조, boundaries 소비 시 재검증, 그리고 **뷰 A 구간 귀속**(플랫폼 공통
+정본). 뷰 A(`views/a_stage.py`)는 현재 `include_tool_results=False`(a만)로
+로드하므로 **`True`로 통일**하고 r 엔트리는 집계에서 제외한다 — 집계 행위는
+불변(골든 잠금)이고 턴 번호 기준만 통일된다. 통일하지 않으면 `after_turn=N`이 뷰
+A와 stage CLI에서 서로 다른 물리적 턴을 가리키는 조용한 버그가 된다.
 
 **캐논 구간 구조**: 세 모드의 단계 귀속은 "run(대화)별 구간 목록"
 `[{stage, start_turn, end_turn}]`(겹침 없음·start 단조 증가, 같은 stage 재등장
 허용)으로 수렴한다. 현행 markers 경로(`parse_sequence`)는 턴별
 `(stage, …)` 튜플 스트림을 내므로, **연속 동일 stage를 묶는 RLE 어댑터**가 이
-스트림을 캐논 구간으로 변환한다 — 기존 렌더 경로(단계 표·뷰 A 집계)는 그대로 두고
-(골든 불변), 캐논 구간이 필요한 신규 소비자(approx 단계 집계, boundaries 소비·
-재검증)만 어댑터를 쓴다.
+스트림을 캐논 구간으로 변환한다 — 캐논 인덱스는 `parse_sequence`를 옵트인
+파라미터로 확장해 튜플과 병행 반환받는다(기존 호출부 무파괴). 기존 렌더 경로(단계
+표·뷰 A 집계)는 어댑터를 거치지 않고(골든 불변), 캐논 구간이 필요한 신규
+소비자(approx 단계 집계, boundaries 소비·재검증)만 어댑터를 쓴다.
 
 ## 설계
 
@@ -66,8 +71,8 @@ boundaries 소비 시 재검증 — 넷 모두 이 정의 하나에 의존한다
   으로 폴백한다. 어느 소스를 썼는지 assumptions에 공시한다. 창 크기의 모델별
   추정(model_id 기반)은 비목표 — `model_id`가 `auto`뿐이라 판정 근거가 없고,
   실측 필드가 이미 있으므로 필요도 없다.
-- **환산**: `approx_context_tokens = round(context_usage_percentage / 100 × W)`.
-- **턴 간 증분** `Δctx = ctx[i] − ctx[i−1]`(첫 턴은 기준값 자체)이 입력 증가 근사.
+- **환산(턴별 선-반올림 후 차분 — 결정성)**: `ctx_k = round(cup_k / 100 × W)`,
+  `Δctx_i = ctx_i − ctx_{i−1}`, `ctx_0 = 0`(따라서 첫 턴의 Δ는 기준값 자체).
   **음수 Δ(컴팩션/축소)는 뭉개지 않는다** — 단계 합산은 양수 Δ만 합산하되,
   `n_context_shrink`(음수 Δ 건수)를 **단계 행별로** 공시하고 총계 행에도 합산한다.
 - **`response_size`는 토큰으로 환산하지 않는다** — 단위 불명(문자/바이트)의 출력
@@ -75,7 +80,7 @@ boundaries 소비 시 재검증 — 넷 모두 이 정의 하나에 의존한다
   문자→토큰 계수는 지어낸 값이 되므로 배제(정직 게이트).
 - **적용 범위**: `usage_or_none(rm)`이 None인 턴(=실측 토큰 부재)에만 approx를
   만든다. bedrock 실측 대화는 approx를 만들지 않는다(중복·혼동 방지). 두 층이 한
-  리포트에 공존할 수 있다(대화별 혼재 시 각자 자기 층에만 기여).
+  리포트에 공존할 수 있다(대화별 혼재 시 각자 자기 층에만 기여 — S-17이 검증).
 - **단계별 집계의 경계 소스**: approx의 "단계별" 행은 **현재 프로파일의
   `[segmentation]` 모드가 산출한 캐논 구간**을 소비한다 — `[segmentation]` 미선언
   시 기본 `markers`(= marker_view와 같은 마커 경계)다. 어느 구간에도 속하지 않는
@@ -182,8 +187,10 @@ boundaries = "out/b.json"   # llm 모드 필수: tokenstats-segment 산출물 �
 
 - **러너**: narrate의 `RUNNERS`를 **`tokenstats/core/runner.py`로 승격**해 공유한다
   (`narrate/cli_narrate.py`의 import도 그 경로로 이동). `kiro` 엔트리를 추가한다 —
-  비대화형 1회 호출(예상 형태 `kiro-cli chat --no-interactive <prompt>`, 정확한
-  플래그는 구현 시 실기기 검증 후 러너 표에 확정 기록). 플랫폼 매칭이 기본값 —
+  기존 `tokenstats/runner/kiro_runner.py`(실험 오케스트레이터 invoker — 이번 러너와
+  **별개 모듈**, 혼동 주의)의 검증된 호출 패턴
+  `["kiro-cli", "chat", <prompt>, "--no-interactive"]`를 프롬프트 1-인자 러너 형태로
+  조정해 재사용한다(실기기 확인은 플래그 재검증 수준). 플랫폼 매칭이 기본값 —
   CC 입력이면 `claude`, Kiro 입력이면 `kiro`. `--runner`로 덮어쓸 수 있되 기본은
   대상 플랫폼과 일치시킨다(사용자 결정: claude 껀 claude, kiro 껀 kiro).
 - **프롬프트 계약**: **턴 원문 전문을 턴 번호(공유 개념 절의 정본)와 함께 그대로
@@ -225,8 +232,11 @@ llm 라벨링 → ② 산출된 경계를 사람이 확인하고 `[marker_sets]`
   `context_usage_percentage`/`response_size`(및 `model_info.context_window_tokens`)
   반영 — 코드 정본 주석과 실소비 필드의 어긋남 방지.
 - `tokenstats/core/runner.py` 승격에 따른 narrate 문서·주석 갱신.
-- README: 새 CLI 소개(1줄 수준). 스킬(`token-stats`/`kiro-stats` SKILL.md)의 관련
-  절 갱신. CLAUDE.md 계약 문서 목록 갱신(필요시).
+- README: 새 CLI 소개(1줄 수준). 스킬 SKILL.md 3종(`token-stats`/`kiro-stats`/
+  `token-stats-instrument`)의 관련 절 갱신. CLAUDE.md 계약 문서 목록 갱신(필요시).
+- `tokenstats/cli_narrate.py`의 PROMPT attribution 지침을 `approx`("근사치·$ 환산
+  없음 명시")·`llm`("LLM 추정 경계임을 명시")까지 확장 — 정직 게이트의 narrate 층
+  연장.
 - 골든: kiro-stats 데모 골든에 approx 절이 추가되므로 재생성(실제 CLI 재실행,
   사유 커밋). demo Kiro 픽스처에 plan_credit 대화가 없다면
   `tests/fixtures/kiro/build.py`에 plan 대화(context_usage_percentage 포함)를
@@ -258,13 +268,14 @@ llm 라벨링 → ② 산출된 경계를 사람이 확인하고 `[marker_sets]`
 | S-7 | `mode="rules"` + 확장 어휘(tool_names/cmd_regex/subagent_boundary/after_turn 각 ≥1) | 평가 알고리즘(선언 순서 우선·경계 턴 1회 매칭·전방 귀속·RLE)대로 귀속, 라벨 `heuristic` |
 | S-8 | `[segmentation]`/`[marker_sets]` 모순·모르는 키(예: rules인데 marker_set 누락) | exit 2 + 사유 |
 | S-9 | tokenstats-segment 정상 경로(스텁 러너) | 가드 통과 boundaries.json 생성, 메타 포함 |
-| S-10 | 가드 위반 3종(스키마 밖 stage / 부재·역행 턴 / 지어낸 evidence_quote) | 각각 exit 1 + 위반 명시 |
+| S-10 | 가드 위반 4종(스키마 밖 stage / 부재·역행 턴 / start 단조이나 구간 겹침 / 지어낸 evidence_quote) | 각각 exit 1 + 위반 명시 |
 | S-11 | `mode="llm"` 소비: 정상 / 턴 수 변조 / 스키마 드리프트(현행 스키마에서 stage 제거) / 대상 외 run 혼재 | 정상 시 라벨 `llm`; 변조·드리프트 exit 1; 대상 외 run은 사유와 함께 생략(exit 0) |
 | S-12 | 플랫폼 매칭 기본 러너(CC 입력→claude, Kiro 입력→kiro) + `core/runner.py` 승격 후 narrate 동작 | 러너 선택 로직 확인(스텁), `--runner` 덮어쓰기, narrate 무회귀 |
 | S-13 | 하이브리드: llm 경계→수동 rules 굳힘→다른 rep에 rules 적용(demo 픽스처) | 두 rep의 단계 귀속 일치(결정성) |
 | S-14 | 라벨링 비용 분리 | stderr 분리 문구 + boundaries 메타에 러너·시각 |
 | S-15 | 문서 게이트 — 기존 문서-동작 일치 단언 패턴(`tests/e2e/test_generalization.py` 계열)에 신 계약 단언 추가 | profile-schema/stats-json-contract/guide/README가 신 계약 반영 |
-| S-16 | 세그먼테이션×approx 결합: `mode="rules"`(또는 llm) 프로파일로 plan_credit 대화 분석 | approx 단계 행이 그 모드의 캐논 구간 기준으로 집계, 미귀속 행 동작 확인 |
+| S-16 | 세그먼테이션×approx 결합: `mode="rules"`(또는 llm) 프로파일 + **미선언(기본 markers+RLE)** 각각으로 plan_credit 대화 분석 | approx 단계 행이 해당 모드의 캐논 구간 기준으로 집계, 미귀속 행 동작 확인 |
+| S-17 | bedrock + plan_credit **혼재** 데이터셋으로 kiro-stats | measured 층은 bedrock만, approx 층은 plan만 반영 — 상호 수치 혼입 0 |
 
 실제 LLM 러너를 요구하는 검증은 narrate 관례를 따라 환경 게이트 스킵(스텁 러너로
 로직은 상시 검증). E2E는 out-of-process CLI 실행 기준(현행 스위트 관례).
@@ -302,3 +313,9 @@ RLE 어댑터, 턴 번호 정본 정의, `context_window_tokens` 우선 사용, 
 승격 경로(`core/runner.py`), 프롬프트 원문 전문 요구, n_context_shrink 행별 공시,
 approx JSON 스케치, boundaries 경로 해석 기준, kiro.py docstring 갱신, S-15 기존
 패턴 명시.
+
+**요구사항 리뷰 라운드 역전파(2026-08-04)**: 요구사항명세 3-벤더 리뷰에서 나온
+설계 관련 판정을 이 문서에 반영 — 뷰 A `include_tool_results` 캐논 통일(턴 번호
+5번째 소비자), Δctx 선-반올림 공식, S-17(혼재 데이터셋)·S-16 미선언 경로 추가,
+S-10 4종 확대(구간 겹침), kiro 러너의 기존 `kiro_runner.py` 패턴 참조, narrate
+PROMPT attribution 확장, RLE 어댑터의 인덱스 소스(parse_sequence 옵트인 확장).
