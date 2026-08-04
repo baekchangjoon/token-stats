@@ -56,6 +56,46 @@ def parse_run(runs: Path, run_id: str, ep_keys, profile: Profile):
     return parse_sequence(seq, ep_keys, profile)
 
 
+def parse_run_ex(runs: Path, run_id: str, ep_keys, profile: Profile):
+    """(turns, skip_reason) — parse_run의 확장판(segmentation REQ-016).
+
+    markers/rules 모드는 기존 parse_run에 그대로 위임하고 skip_reason은 항상
+    None이다(두 모드엔 '이 run이 대상인가'라는 판단 자체가 없다). mode=llm이면
+    이 run이 boundaries.json의 target.id인지부터 값싸게 확인해(`consume.
+    peek_target_id`) 불일치 run은 재검증 없이 (None, 사유)로 돌려보낸다. 대상인
+    run만 `consume.load_boundaries`로 정식 재검증(턴 수·구간·evidence 전부)한
+    뒤 구간→턴 변환. `consume.BoundariesError`는 그대로 전파해 CLI가
+    stderr + exit 1로 잇는다(호출부 책임)."""
+    if profile is not None and profile.segmentation.mode == "llm":
+        return _parse_run_llm(runs, run_id, ep_keys, profile)
+    return parse_run(runs, run_id, ep_keys, profile), None
+
+
+def _parse_run_llm(runs: Path, run_id: str, ep_keys, profile: Profile):
+    from tokenstats.segment.consume import load_boundaries, peek_target_id
+    boundaries_path = profile.segmentation.boundaries
+    target_id = peek_target_id(boundaries_path)
+    if target_id != run_id:
+        return None, f"boundaries 대상 아님(target={target_id})"
+    seq = load_entries(runs, run_id)
+    if seq is None:
+        return None, None
+    segments = load_boundaries(boundaries_path, seq, run_id, profile.stage_schema.ids)
+    return turns_from_segments(seq, segments, ep_keys, profile), None
+
+
+def turns_from_segments(seq, segments, ep_keys, profile: Profile):
+    """boundaries.json에서 얻은 Segment 리스트 → 5-튜플 턴 목록(llm 모드 공유
+    헬퍼 — stage-stats의 `_parse_run_llm`과 kiro-stats의 `kiro/marker_view.py
+    ::build`가 함께 쓴다). 구간 밖 턴은 '미귀속'(parse_sequence_rules와 동일
+    관례)."""
+    labels = [None] * len(seq)
+    for seg in segments:
+        for i in range(seg.start_turn, seg.end_turn + 1):
+            labels[i - 1] = seg.stage
+    return _turns_from_labels(seq, labels, ep_keys, profile)
+
+
 def parse_sequence(seq, ep_keys, profile: Profile | None = None, with_indices: bool = False):
     """캐논 시퀀스(load_sequence 형태)를 턴 목록으로. 파일 IO와 무관 —
     다른 소스(예: Kiro SQLite)가 같은 형태의 seq를 만들면 이 로직을 그대로 재사용한다.
@@ -132,6 +172,13 @@ def parse_sequence_rules(seq, ep_keys, profile: Profile):
     from tokenstats.segment.rules import label_turns
     marker_set = profile.marker_sets[profile.segmentation.marker_set]
     labels = label_turns(seq, marker_set)
+    return _turns_from_labels(seq, labels, ep_keys, profile)
+
+
+def _turns_from_labels(seq, labels, ep_keys, profile: Profile):
+    """턴별 stage 라벨 스트림(None=미귀속) → 5-튜플 턴 목록 — rules 모드
+    (parse_sequence_rules)와 llm 모드(turns_from_segments)가 공유하는 조립 로직
+    (segmentation REQ-014/016)."""
     classify_stage, pricing = profile.classify_stage, profile.pricing
     turns = []
     for e, stage in zip(seq, labels):

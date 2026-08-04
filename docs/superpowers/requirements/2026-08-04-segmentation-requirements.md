@@ -395,7 +395,7 @@
 | REQ-013 | 경계 술어 | tests/e2e/test_segmentation.py::test_seg_req013_* | E2E | 🟢 done |
 | REQ-014 | rules 평가 알고리즘 | tests/e2e/test_segmentation.py::test_seg_req014_* | E2E | 🟡 partial (heuristic 라벨 병기는 Task 10) |
 | REQ-015 | MarkerRule 행위 보존 | tests/e2e/test_segmentation.py::test_seg_req015_* + 기존 골든 | E2E | 🟢 done |
-| REQ-016 | llm 소비 재검증 | tests/e2e/test_segmentation.py::test_seg_req016_* | E2E | 🔴 planned |
+| REQ-016 | llm 소비 재검증 | tests/e2e/test_segmentation.py::test_seg_req016_* + tests/unit/test_kiro_marker_view.py::test_marker_view_req016_* | E2E | 🟡 partial (`llm` 라벨 병기는 Task 10) |
 | REQ-017 | tokenstats-segment CLI | tests/e2e/test_segment_cli.py::test_seg_req017_* | E2E | 🟢 done |
 | REQ-018 | 라벨링 가드 | tests/e2e/test_segment_cli.py::test_seg_req018_* | E2E | 🟢 done |
 | REQ-019 | boundaries 계약 | tests/e2e/test_segment_cli.py::test_seg_req017_req019_cc_input_produces_boundaries | E2E | 🟢 done |
@@ -411,15 +411,20 @@
 
 Coverage: 21/28 green (75%) — REQ-001·REQ-002·REQ-003·REQ-004·REQ-005·REQ-006·
 REQ-007·REQ-008·REQ-009·REQ-010·REQ-011·REQ-012·REQ-013·REQ-015·REQ-017·REQ-018·
-REQ-019·REQ-020·REQ-021·REQ-022·REQ-023 🟢. REQ-014·
+REQ-019·REQ-020·REQ-021·REQ-022·REQ-023 🟢. REQ-014·REQ-016·
 REQ-026은 🟡 partial(Task 1의 REQ-001 선례와 동일 원칙 — 수용기준 전체가 green일
 때만 분자에 넣는다): REQ-014는 Task 4에서 rules 평가 알고리즘(`label_turns`) +
 `parse_sequence_rules` + stage/kiro CLI 소비 분기는 배선했지만, 수용기준 원문의
-"리포트에 `heuristic` 라벨이 병기된다"는 아직 미충족(Task 10이 전담). REQ-026은
-Task 5에서 `plan_conv()` 가산 확장 + 전체 스위트 green(가산 안전성)까지 완료했지만,
-kiro-stats demo 골든 재생성은 리포트 헤더의 모드/라벨 병기(REQ-028, Task 10)와
-함께 한 번에 하기로 미뤘다(현재 kiro-stats 골든은 bedrock_conv만 써 approx 절이
-생기지 않으므로 이 태스크로 red가 되지 않는다) — target 100% (대상: Must 28 —
+"리포트에 `heuristic` 라벨이 병기된다"는 아직 미충족(Task 10이 전담). REQ-016은
+Task 8에서 boundaries 재검증(대상 식별자·턴 수·[stage_schema] 드리프트·evidence)과
+대상 외 run/대화 생략(3면 노출) 전부를 stage-stats·kiro-stats 양쪽에 배선·테스트
+완료했지만, 수용기준 원문의 "단계 표 + `llm` 라벨"의 라벨 병기 부분은 REQ-014와
+같은 이유로 REQ-028(Task 10)이 전담 — 현재 리포트 어디에도 모드 라벨 렌더 자체가
+없다(REQ-028 미구현, 코드베이스 전수 확인). REQ-026은 Task 5에서 `plan_conv()`
+가산 확장 + 전체 스위트 green(가산 안전성)까지 완료했지만, kiro-stats demo 골든
+재생성은 리포트 헤더의 모드/라벨 병기(REQ-028, Task 10)와 함께 한 번에 하기로
+미뤘다(현재 kiro-stats 골든은 bedrock_conv만 써 approx 절이 생기지 않으므로 이
+태스크로 red가 되지 않는다) — target 100% (대상: Must 28 —
 Should/Could/Won't 없음. design spec의 비목표 8항은 REQ로 만들지 않았다)
 
 ## 커버리지 규칙

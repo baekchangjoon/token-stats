@@ -21,6 +21,7 @@ from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.core import kiro
 from tokenstats.kiro import approx_view, ledger_join, ledger_view, marker_view, report, stats_json
+from tokenstats.segment.consume import BoundariesError
 
 
 def _parse(argv):
@@ -105,6 +106,11 @@ def main(argv=None) -> int:
         if cid in seen_cids:
             continue
         seen_cids.add(cid)
+        # segmentation REQ-016: mode=llm 소비(marker_view.build)가 대화별
+        # conversation_id를 boundaries.json의 target.id와 비교해야 한다 — 기존
+        # load_all_conversations()의 "_conversation_id" 키 관례를 여기서도 붙여
+        # 소비처가 conv 하나만으로 판별할 수 있게 한다.
+        conv["_conversation_id"] = cid
         convs.append(conv)
 
     # I1: 조인된 각 물리 대화의 과금모드를 개별 판정한다. 전체 불일치 게이트(위)를
@@ -133,7 +139,19 @@ def main(argv=None) -> int:
             return 2
 
     lv = ledger_view.build(units, billing)
-    mv = marker_view.build(convs, billing, ep_keys, profile=profile)
+    try:
+        mv = marker_view.build(convs, billing, ep_keys, profile=profile)
+    except BoundariesError as e:
+        # segmentation REQ-016: boundaries.json 재검증 실패(변조·트랜스크립트
+        # 교체·[stage_schema] 드리프트 등) — 보수적으로 exit 1.
+        print(f"kiro-stats: boundaries 재검증 실패 — {e}", file=sys.stderr)
+        return 1
+    if mv.get("skipped"):
+        # segmentation REQ-016: mode=llm에서 boundaries 대상이 아닌 대화가 있었다는
+        # 사실을 3면(리포트·stderr·stats.json) 중 stderr 면에 반향한다 — 리포트 본문
+        # 렌더는 report.build, stats.json 반영은 mv를 그대로 stats.json에 담는
+        # stats_json.build가 맡는다.
+        print(f"생략된 대화 {len(mv['skipped'])}건 — 리포트/stats.json 참고", file=sys.stderr)
 
     limits = report.collect_limits(billing)
     if len(modes) > 1:

@@ -130,6 +130,11 @@ def build(stats: dict, profile=None) -> str:
     L += ["", "| 산출물유형 | 건수 | chars |", "|---|---|---|"]
     for kind, d in mv.get("artifact_types", {}).items():
         L.append(f"| {kind} | {d['count']} | {d['chars']} |")
+    skipped = mv.get("skipped") or []
+    if skipped:
+        # segmentation REQ-016: mode=llm에서 boundaries 대상이 아니었던 대화 —
+        # cli_kiro.py의 stderr 1줄 + stats.json(mv 그대로 반영)과 함께 3면 노출.
+        L += [""] + [f"- **생략** — {s['conversation_id']}: {s['reason']}" for s in skipped]
     L += _approx_section(stats.get("approx"), profile=profile)
     L += ["", "## 한계 (limits)", "", "| code | message |", "|---|---|"]
     for lim in stats.get("limits", []):
