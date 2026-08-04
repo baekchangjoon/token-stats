@@ -244,6 +244,19 @@ def test_seg_req014_declaration_order_wins_on_conflict():
     assert labels[3] == "first"
 
 
+def test_seg_req014_label_turns_evaluates_boundary_on_r_turn():
+    """label_turns가 r 턴에서도 ("", "", "") 1회 평가를 수행하는지 판별하는
+    테스트(컨트롤러 리뷰 fix round 1 Important 2) — a(도구 없음)-r-a 3턴에
+    after_turn=1(캐논 턴 2 = r 턴에서 경계가 열림) 규칙을 넣는다. r 턴 평가가
+    빠지면 경계가 열리지 않아 [None, None, None]이 되어 이 단언이 깨진다."""
+    from tokenstats.segment.rules import label_turns
+    seq = [{"kind": "a", "usage": {"output_tokens": 1}, "model": "sonnet", "blocks": []},
+           {"kind": "r"},
+           {"kind": "a", "usage": {"output_tokens": 1}, "model": "sonnet", "blocks": []}]
+    ms = MarkerSet(rules=(MarkerRule(stage="mid", after_turn=1),), order=("mid",))
+    assert label_turns(seq, ms) == [None, "mid", "mid"]
+
+
 def test_seg_req014_rules_mode_e2e_stage_stats(tmp_path):
     """rules 모드 E2E — run-plan(Bash) → Task → .java write 순의 3턴
     transcript.jsonl run과 [segmentation] mode="rules" 프로파일(TOML)을 tmp_path에
