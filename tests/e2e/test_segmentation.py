@@ -1,11 +1,19 @@
 """segmentation REQ-010/011 — [segmentation] 선언 검증·하위호환.
-segmentation REQ-012/013/015 — MarkerRule 확장 어휘 + 뷰 A 캐논 턴 통일."""
+segmentation REQ-012/013/015 — MarkerRule 확장 어휘 + 뷰 A 캐논 턴 통일.
+segmentation REQ-014 — rules 평가 알고리즘 + stage CLI 소비."""
 import json
+import subprocess
+import sys
 import textwrap
+from pathlib import Path
+
 import pytest
-from tokenstats.core.domain import DEFAULT_PRICING, MarkerRule, marker_sets_from_toml
+from tokenstats.core.domain import DEFAULT_PRICING, MarkerRule, MarkerSet, marker_sets_from_toml
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.views.a_stage import _segment_session
+
+REPO = Path(__file__).resolve().parent.parent.parent
+PY = str(REPO / ".venv" / "bin" / "python")
 
 BASE = textwrap.dedent("""\
     n = 1
@@ -198,3 +206,127 @@ def test_seg_req001_after_turn_index_precision(tmp_path):
     assert "alpha" in per and "beta" in per
     assert per["alpha"][0] == pytest.approx(c1)  # a1의 비용이 alpha로
     assert per["beta"][0] == pytest.approx(c3)   # a3의 비용이 beta로 (alpha로 쏠리지 않음)
+
+
+def _mk_seq():
+    def a(tool=None, cmd="", path=""):
+        blocks = ([{"type": "tool_use", "name": tool,
+                    "input": {"command": cmd, "file_path": path}}] if tool else [])
+        return {"kind": "a", "usage": {"output_tokens": 1}, "model": "sonnet",
+                "blocks": blocks}
+    return [a(),                                  # 1: 미귀속(첫 라벨 전)
+            a("Bash", cmd="run-plan"),            # 2: plan (cmd_contains)
+            a(),                                  # 3: 전방 귀속 plan
+            a("Task"),                            # 4: delegate (subagent_boundary)
+            a("Write", path="src/x.java"),        # 5: build (path_suffix)
+            a()]                                  # 6: 전방 귀속 build
+
+
+def test_seg_req014_declaration_order_first_match_and_forward_fill():
+    from tokenstats.segment.rules import label_turns
+    ms = MarkerSet(rules=(
+        MarkerRule(stage="plan", cmd_contains=("run-plan",)),
+        MarkerRule(stage="delegate", subagent_boundary=True),
+        MarkerRule(stage="build", path_suffix=(".java",)),
+    ), order=("plan", "delegate", "build"))
+    assert label_turns(_mk_seq(), ms) == \
+        [None, "plan", "plan", "delegate", "build", "build"]
+
+
+def test_seg_req014_declaration_order_wins_on_conflict():
+    from tokenstats.segment.rules import label_turns
+    # 턴 4(Task)에 경계 술어와 멤버십 술어가 동시에 맞음 — 선언 순서가 우선
+    ms = MarkerSet(rules=(
+        MarkerRule(stage="first", tool_names=("Task",)),
+        MarkerRule(stage="second", subagent_boundary=True),
+    ), order=("first", "second"))
+    labels = label_turns(_mk_seq(), ms)
+    assert labels[3] == "first"
+
+
+def test_seg_req014_rules_mode_e2e_stage_stats(tmp_path):
+    """rules 모드 E2E — run-plan(Bash) → Task → .java write 순의 3턴
+    transcript.jsonl run과 [segmentation] mode="rules" 프로파일(TOML)을 tmp_path에
+    만들고 stage-stats를 서브프로세스로 실행 — exit 0이며 리포트에
+    plan·delegate·build 단계 행이 알고리즘 예측 순서로 존재함을 단언한다."""
+    run_id = "solo-n1-r1"
+    run_dir = tmp_path / "runs" / run_id
+    run_dir.mkdir(parents=True)
+    lines = [
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+                    "message": {"id": "m1", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 1},
+                                "content": [{"type": "tool_use", "id": "t1", "name": "Bash",
+                                            "input": {"command": "run-plan"}}]}}),
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z",
+                    "message": {"id": "m2", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 2},
+                                "content": [{"type": "tool_use", "id": "t2", "name": "Task",
+                                            "input": {}}]}}),
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:02Z",
+                    "message": {"id": "m3", "model": "claude-sonnet-4-5-20260101",
+                                "usage": {"output_tokens": 3},
+                                "content": [{"type": "tool_use", "id": "t3", "name": "Write",
+                                            "input": {"file_path": "src/X.java",
+                                                      "content": "class X {}"}}]}}),
+    ]
+    (run_dir / "transcript.jsonl").write_text("\n".join(lines) + "\n")
+
+    profile_toml = textwrap.dedent("""\
+        name = "rulestest"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [[cells]]
+        label = "solo"
+        arm = "solo"
+        model = "sonnet"
+        topology = "direct"
+        template_like = false
+        pack_based = false
+
+        [stage_schema]
+
+        [[stage_schema.stages]]
+        id = "plan"
+        role = "계획"
+
+        [[stage_schema.stages]]
+        id = "delegate"
+        role = "위임"
+
+        [[stage_schema.stages]]
+        id = "build"
+        role = "구현"
+
+        [segmentation]
+        mode = "rules"
+        marker_set = "ms"
+
+        [[marker_sets.ms.rules]]
+        stage = "plan"
+        cmd_contains = ["run-plan"]
+
+        [[marker_sets.ms.rules]]
+        stage = "delegate"
+        subagent_boundary = true
+
+        [[marker_sets.ms.rules]]
+        stage = "build"
+        path_suffix = [".java"]
+        """)
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(profile_toml)
+
+    out = tmp_path / "r.md"
+    p = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_path),
+         "--runs", str(tmp_path / "runs"), "--out", str(out)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+
+    md = out.read_text()
+    assert "| plan |" in md and "| delegate |" in md and "| build |" in md
+    # 알고리즘 예측 순서(선언 순서 = plan, delegate, build)로 등장
+    assert md.index("| plan |") < md.index("| delegate |") < md.index("| build |")
