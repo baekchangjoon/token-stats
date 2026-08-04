@@ -374,8 +374,8 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* | integration | 🔴 planned |
-| REQ-002 | 캐논 구간·RLE 어댑터 | tests/unit/test_segment_canon.py::test_seg_req002_* + tests/test_golden.py(무회귀) | integration | 🔴 planned |
+| REQ-001 | 턴 번호 정본 | tests/unit/test_segment_turns.py::test_seg_req001_* | integration | 🟢 done |
+| REQ-002 | 캐논 구간·RLE 어댑터 | tests/unit/test_segment_canon.py::test_seg_req002_* + tests/test_golden.py(무회귀) | integration | 🟢 done |
 | REQ-003 | approx 창 크기 소스 | tests/e2e/test_kiro_stats.py::test_seg_req003_* | E2E | 🔴 planned |
 | REQ-004 | approx 증분·음수 Δ | tests/e2e/test_kiro_stats.py::test_seg_req004_* | E2E | 🔴 planned |
 | REQ-005 | response_size 원값 | tests/e2e/test_kiro_stats.py::test_seg_req005_* | E2E | 🔴 planned |
