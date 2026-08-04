@@ -6,6 +6,7 @@
 > stdout(루프 echo)** 양쪽에서 결정적으로 회수한다. 저작 턴은 write 파일 슬러그로
 > 엔드포인트를 교차 보정.
 > 생성: `stage-stats` CLI (`tokenstats/cli_stage.py`).
+- 세그먼테이션: mode=markers (라벨: measured)
 
 ## A′. 단계별 비용 — 4셀 비교
 

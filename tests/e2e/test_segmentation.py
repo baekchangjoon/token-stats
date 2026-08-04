@@ -419,7 +419,8 @@ _PLAN_BUILD_SCHEMA = textwrap.dedent("""\
 
 def test_seg_req016_valid_boundaries_consumed_with_llm_label(tmp_path):
     """boundaries.json(Task 7 산출물 형식)을 손으로 작성 → stage-stats mode=llm.
-    단언: exit 0 + 단계 표가 boundaries 구간대로 렌더."""
+    단언: exit 0 + 단계 표가 boundaries 구간대로 렌더 + 리포트 머리말에 `llm`
+    라벨이 병기(segmentation REQ-016 잔여 — REQ-028이 배선한 머리말 줄)."""
     run_id = "solo-n1-r1"
     runs = _write_llm_run(tmp_path, run_id,
                           ["doing the plan work", "", "doing the build work"])
@@ -436,6 +437,7 @@ def test_seg_req016_valid_boundaries_consumed_with_llm_label(tmp_path):
 
     md = out.read_text()
     assert "| plan |" in md and "| build |" in md
+    assert "세그먼테이션: mode=llm (라벨: llm)" in md
 
 
 def test_seg_req016_turn_count_mismatch_exit1(tmp_path):
