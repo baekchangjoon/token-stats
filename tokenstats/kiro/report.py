@@ -112,8 +112,10 @@ def build(stats: dict, profile=None) -> str:
     Returns:
         str: 마크다운 문자열
     """
+    seg = stats.get("segmentation") or {"mode": "markers", "attribution": "measured"}
     L = [f"# Kiro 분석 리포트 (tool={stats['tool']})", "",
-         f"- 과금모드: {stats['billing'].get('mode')}", ""]
+         f"- 과금모드: {stats['billing'].get('mode')}",
+         f"- 세그먼테이션: mode={seg.get('mode')} (라벨: {seg.get('attribution')})", ""]
     lv = stats["views"]["ledger"]
     L += ["## 원장 분석 (arm·role·stage·EP·char·credit)", "",
           "| arm | credit(중앙값) | shared_chars | variable_chars | output_chars |",

@@ -19,7 +19,7 @@ from tokenstats.core.endpoints import EndpointsFormatError, load_endpoints
 from tokenstats.core.version import tokenstats_version
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
-from tokenstats.core import kiro
+from tokenstats.core import domain, kiro
 from tokenstats.kiro import approx_view, ledger_join, ledger_view, marker_view, report, stats_json
 from tokenstats.segment.consume import BoundariesError
 
@@ -183,9 +183,15 @@ def main(argv=None) -> int:
                        "message": "선언된 [stage_schema]와 데이터의 마커가 맞지 않아 "
                                   "걸러졌습니다 — 마커 자체는 존재합니다"})
 
+    # segmentation REQ-028: profile 미지정(또는 [segmentation] 미선언)이면 도메인
+    # 기본값(markers/measured) — stats_json.build의 기본 인자와 동일한 계산을
+    # 여기서도 명시해 리포트 헤더(report.build)와 stats.json이 같은 값을 본다.
+    seg = profile.segmentation if profile is not None else domain.Segmentation()
+    segmentation = {"mode": seg.mode, "attribution": seg.attribution}
     stats = stats_json.build(dataset={"db": str(args.db), "ledger": str(args.ledger)},
                              billing=billing, ledger_v=lv, marker_v=mv,
-                             warnings=warnings, limits=limits, approx=av)
+                             warnings=warnings, limits=limits, approx=av,
+                             segmentation=segmentation)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report.build(stats, profile=profile))
     print(f"written: {args.out}")

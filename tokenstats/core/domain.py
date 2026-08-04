@@ -393,6 +393,9 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
 
 _SEGMENTATION_ALLOWED_KEYS = {"mode", "marker_set", "boundaries"}
 _SEGMENTATION_MODES = ("markers", "rules", "llm")
+# segmentation REQ-028: 모드 → 리포트/JSON에 병기하는 attribution 라벨.
+# markers(실측 마커 파싱)만 measured, rules/llm은 추정이라는 사실을 병기한다.
+_SEGMENTATION_ATTRIBUTION = {"markers": "measured", "rules": "heuristic", "llm": "llm"}
 
 
 @dataclass(frozen=True)
@@ -401,6 +404,11 @@ class Segmentation:
     mode: str = "markers"
     marker_set: str | None = None
     boundaries: "Path | None" = None
+
+    @property
+    def attribution(self) -> str:
+        """REQ-028: mode에 대응하는 attribution 라벨(measured/heuristic/llm)."""
+        return _SEGMENTATION_ATTRIBUTION[self.mode]
 
 
 def segmentation_from_toml(raw: dict | None, base_dir) -> Segmentation:
