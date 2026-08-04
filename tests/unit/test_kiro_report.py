@@ -61,10 +61,19 @@ def test_stage_table_no_profile_falls_back_to_appearance_order():
 
 
 def test_seg_req016_report_renders_llm_label_when_segmentation_llm():
-    """segmentation REQ-016 잔여(kiro 측 `llm` 라벨 병기) — stats_json.build에
-    segmentation={"mode": "llm", "attribution": "llm"}을 명시로 넘기면(cli_kiro.py가
-    profile.segmentation.mode == "llm"일 때 하는 것과 동일 계산) 봉투에 그대로
-    실리고, report.build의 머리말 줄이 그 값을 렌더한다."""
+    """segmentation REQ-016 잔여(kiro 측 `llm` 라벨 병기) — envelope(stats_json.build)과
+    렌더러(report.build)가 segmentation={"mode": "llm", "attribution": "llm"}을
+    변형 없이 그대로 통과·렌더하는지 unit 레벨로 검증한다.
+
+    주의(code-reviewer 셀프리뷰 지적 반영): 이 테스트는 cli_kiro.py를 실행하지
+    않으므로 `profile.segmentation.mode == "llm"`일 때 cli_kiro.py가 실제로 이
+    dict를 만드는 과정 자체는 검증하지 않는다 — 그 계산(`cli_kiro.py`의
+    `segmentation = {"mode": seg.mode, "attribution": seg.attribution}`)은 모드
+    분기가 전혀 없는 한 줄이고, 같은 코드가 mode="rules"로
+    `test_seg_req028_segmentation_field_always_present`(kiro-stats E2E,
+    서브프로세스)를 이미 통과했으므로 llm에서만 따로 깨질 경로가 없다 — 그
+    계산 자체는 그 E2E가 간접 검증하고, 여기서는 envelope·렌더러 쪽만 목표로
+    좁힌다."""
     s = stats_json.build(dataset={"db": "d", "ledger": "l"},
                          billing={"mode": "plan_credit"},
                          ledger_v={"rendered": True, "by_arm": {}},
