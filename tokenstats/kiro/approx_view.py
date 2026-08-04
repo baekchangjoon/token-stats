@@ -13,6 +13,17 @@ from tokenstats.stage.parse import parse_sequence
 _BASIS = ["context_usage_percentage", "response_size"]
 
 
+def is_plan_like(conv) -> bool:
+    """대화의 모든 request_metadata가 실측 토큰 부재(usage_or_none None)인가.
+
+    REQ-006의 정직 게이트 술어 — bedrock 등 실측 대화는 False. 빈 history는
+    "plan-like"로 보지 않는다(근거가 아예 없으므로). `build()`의 내부 필터
+    루프와 `cli_kiro`의 approx_view.build 호출 게이트가 이 술어를 공유한다
+    (fix round 1, Important 2 — 정직 게이트 술어 중복 제거)."""
+    rms = [h.get("request_metadata") or {} for h in (conv.get("history") or [])]
+    return bool(rms) and all(usage_or_none(rm) is None for rm in rms)
+
+
 def _window(conv) -> tuple[int, str]:
     w = (conv.get("model_info") or {}).get("context_window_tokens")
     if isinstance(w, int) and not isinstance(w, bool) and w > 0:
@@ -26,6 +37,7 @@ def _labels_for(conv, seq, ep_keys, profile):
     if mode == "rules":
         from tokenstats.segment.rules import label_turns
         return label_turns(seq, profile.marker_sets[profile.segmentation.marker_set])
+    # mode="llm"은 Task 8(REQ-016)에서 배선 — 그 전까지 markers 경로로 폴백(의도적 임시).
     # markers(기본): with_indices 턴에서 라벨 스트림 복원(마커<3이면 전부 미귀속).
     # r 턴 위치는 직전 stage로 전방 귀속한다 — 마커 의미론(마커는 등장부터 상태
     # 전환)과 일치하고, 안 하면 rle_segments가 같은 stage 연속 구간을 r 턴마다
@@ -50,11 +62,10 @@ def build(conversations, profile=None, ep_keys=()) -> dict:
     sources = {"model_info": 0, "fallback_constant": 0}
     n_convs, any_basis = 0, False
     for conv in conversations:
-        hist = conv.get("history") or []
-        rms = [h.get("request_metadata") or {} for h in hist]
         # REQ-006: 실측 토큰이 있는 대화는 approx를 만들지 않는다
-        if not rms or not all(usage_or_none(rm) is None for rm in rms):
+        if not is_plan_like(conv):
             continue
+        rms = [h.get("request_metadata") or {} for h in (conv.get("history") or [])]
         cups = [rm.get("context_usage_percentage") for rm in rms]
         if not any(isinstance(c, (int, float)) for c in cups):
             continue                     # 구버전 스키마 — 생략 사유는 호출부가

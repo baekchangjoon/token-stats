@@ -23,21 +23,6 @@ from tokenstats.core import kiro
 from tokenstats.kiro import approx_view, ledger_join, ledger_view, marker_view, report, stats_json
 
 
-def _has_plan_like_conv(convs) -> bool:
-    """approx_view.build 호출 게이트(segmentation REQ-006).
-
-    approx_view.build 내부와 같은 판정(usage_or_none(rm) is None for 모든 rm)을
-    호출 전에 한 번 미리 확인한다 — bedrock-only 데이터셋에서는 build를 아예
-    호출하지 않아 stats.json에 "approx" 키 자체가 생기지 않게 하기 위함이다.
-    build()가 반환하는 rendered:False + 사유(3면 노출)는 "plan 대화는 있는데
-    근거 필드(cup)가 없는" 경우에만 쓴다."""
-    for c in convs:
-        rms = [h.get("request_metadata") or {} for h in (c.get("history") or [])]
-        if rms and all(kiro.usage_or_none(rm) is None for rm in rms):
-            return True
-    return False
-
-
 def _parse(argv):
     ap = argparse.ArgumentParser(prog="kiro-stats",
                                  description="Kiro CLI 대화+원장 단계/과금/산출물 분석")
@@ -163,9 +148,10 @@ def main(argv=None) -> int:
     # segmentation REQ-006/008: plan 대화(실측 토큰 전무)가 하나라도 있으면 approx
     # 층을 계산한다. bedrock-only 데이터셋에서는 이 게이트를 아예 통과하지 않아
     # stats.json에 "approx" 키 자체가 생기지 않는다(정직 게이트 — 근거 없는 자리
-    # 표시자 금지).
+    # 표시자 금지). 판정 술어는 approx_view.is_plan_like로 build() 내부 필터와
+    # 공유한다(fix round 1, Important 2 — 중복 제거).
     av = None
-    if _has_plan_like_conv(convs):
+    if any(approx_view.is_plan_like(c) for c in convs):
         av = approx_view.build(convs, profile=profile, ep_keys=ep_keys)
         if not av.get("rendered"):
             print(f"근사 토큰 생략: {av['reason']}", file=sys.stderr)
