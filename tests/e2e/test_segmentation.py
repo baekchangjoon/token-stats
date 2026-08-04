@@ -520,6 +520,83 @@ def test_seg_req016_non_target_runs_skipped_with_reason(tmp_path):
     assert any(other_run_id in w and "boundaries 대상 아님" in w for w in stats["warnings"])
 
 
+# ---------------------------------------------------------------- REQ-028: 모드·라벨 항상 병기
+
+def test_seg_req028_segmentation_field_always_present(tmp_path):
+    """[segmentation] 미선언 프로파일 실행 → stats.json에 segmentation ==
+    {"mode": "markers", "attribution": "measured"} + 리포트 머리말에
+    '세그먼테이션: mode=markers' 줄. mode="rules" 프로파일 실행 →
+    {"mode": "rules", "attribution": "heuristic"}. stage-stats·kiro-stats 양쪽
+    모두 검증한다(브리프 지시 — Task 4/8이 [segmentation] 소비는 이미 배선했지만
+    stats.json 필드·리포트 헤더 병기는 이 태스크 신설분)."""
+    runs_empty = tmp_path / "runs_empty"
+    runs_empty.mkdir()
+
+    # --- stage-stats: [segmentation] 미선언 → markers/measured ---
+    prof_default = _write(tmp_path, "")
+    out1, js1 = tmp_path / "r1.md", tmp_path / "r1.json"
+    p1 = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_default),
+         "--runs", str(runs_empty), "--out", str(out1), "--json", str(js1)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p1.returncode == 0, p1.stderr
+    stats1 = json.loads(js1.read_text())
+    assert stats1["segmentation"] == {"mode": "markers", "attribution": "measured"}
+    assert "세그먼테이션: mode=markers (라벨: measured)" in out1.read_text()
+
+    # --- stage-stats: mode="rules" → rules/heuristic ---
+    prof_rules = _write(tmp_path, "[segmentation]\nmode = 'rules'\nmarker_set = 'ms'\n")
+    out2, js2 = tmp_path / "r2.md", tmp_path / "r2.json"
+    p2 = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_rules),
+         "--runs", str(runs_empty), "--out", str(out2), "--json", str(js2)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p2.returncode == 0, p2.stderr
+    stats2 = json.loads(js2.read_text())
+    assert stats2["segmentation"] == {"mode": "rules", "attribution": "heuristic"}
+    assert "세그먼테이션: mode=rules (라벨: heuristic)" in out2.read_text()
+
+    # --- kiro-stats: [segmentation] 미선언(--profile 자체 없음) → markers/measured ---
+    from tests.fixtures.kiro import build
+    conv = build.plan_conv()
+    db, led = tmp_path / "k.sqlite3", tmp_path / "l.jsonl"
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+    out3, js3 = tmp_path / "r3.md", tmp_path / "r3.json"
+    p3 = subprocess.run(
+        [PY, "-m", "tokenstats.cli_kiro", "--db", str(db), "--ledger", str(led),
+         "--out", str(out3), "--json", str(js3)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p3.returncode == 0, p3.stderr
+    stats3 = json.loads(js3.read_text())
+    assert stats3["segmentation"] == {"mode": "markers", "attribution": "measured"}
+    assert "세그먼테이션: mode=markers (라벨: measured)" in out3.read_text()
+
+    # --- kiro-stats: mode="rules" → rules/heuristic ---
+    prof_krules = tmp_path / "krules.toml"
+    prof_krules.write_text(textwrap.dedent("""\
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [marker_sets.ms]
+        rules = [{stage = "plan", cmd_contains = ["run-plan"]}]
+
+        [segmentation]
+        mode = "rules"
+        marker_set = "ms"
+        """))
+    out4, js4 = tmp_path / "r4.md", tmp_path / "r4.json"
+    p4 = subprocess.run(
+        [PY, "-m", "tokenstats.cli_kiro", "--db", str(db), "--ledger", str(led),
+         "--profile", str(prof_krules), "--out", str(out4), "--json", str(js4)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p4.returncode == 0, p4.stderr
+    stats4 = json.loads(js4.read_text())
+    assert stats4["segmentation"] == {"mode": "rules", "attribution": "heuristic"}
+    assert "세그먼테이션: mode=rules (라벨: heuristic)" in out4.read_text()
+
+
 # ---------------------------------------------------------------- REQ-024: 하이브리드 결정성
 
 SEGMENT_BIN = REPO / ".venv" / "bin" / "tokenstats-segment"

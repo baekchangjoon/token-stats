@@ -160,6 +160,10 @@ def main(argv=None) -> int:
             "warnings": [f"{label} rep{rep} 구분자 파싱 실패/미실행"
                         for label, rep in warnings] + skip_lines,
             "limits": limits_text(),
+            # segmentation REQ-028: [segmentation] 미선언 시에도 항상 존재
+            # ({"mode": "markers", "attribution": "measured"}).
+            "segmentation": {"mode": profile.segmentation.mode,
+                             "attribution": profile.segmentation.attribution},
         }
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(stats, ensure_ascii=False, indent=2))
