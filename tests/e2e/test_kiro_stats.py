@@ -269,6 +269,21 @@ def test_seg_req006_bedrock_only_no_approx_block(tmp_path):
     assert "근사 토큰" not in md
 
 
+def test_seg_req006_debug_filled_conv_excluded_from_approx(tmp_path):
+    """음성 대조(fix round 1, Important 1): with_null_tokens=False로 만든
+    plan_conv는 model_info.rate_unit="Credit"(billing mode는 plan_credit)이고
+    context_usage_percentage도 있지만, 스파이크의 결함(REQ-003/006 배경 —
+    실측 토큰이 가짜로 채워짐)을 재현한 음성 픽스처다. REQ-006의 approx 적용
+    범위는 billing mode가 아니라 턴별 usage_or_none(실측 유무)로 판정하므로,
+    이 대화는 cup이 있어도 approx에서 완전히 배제돼야 한다 — 단독 데이터셋으로
+    kiro-stats를 실행하면 approx의 근거가 될 대화가 하나도 남지 않아 stats.json에
+    "approx" 키 자체가 생기지 않는다(게이트가 build 호출조차 막는다)."""
+    conv = build.plan_conv(with_null_tokens=False, context_usage=[1.1, 1.2])
+    stats, md, _ = _single_run(tmp_path, conv, prefix="df")
+    assert "approx" not in stats
+    assert "근사 토큰" not in md
+
+
 def test_seg_req006_mixed_dataset_no_cross_contamination(tmp_path):
     """bedrock 1 + plan 1 혼재(S-17): measured 층 수치는 bedrock-only 실행과 동일,
     approx 층 수치는 plan-only 실행과 동일 — 상호 혼입 0.

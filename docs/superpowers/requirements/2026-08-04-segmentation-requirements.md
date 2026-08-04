@@ -91,8 +91,14 @@
   - Given bedrock 픽스처, When kiro-stats, Then approx 절·블록이 없고 기존 골든과
     동일하다.
   - Given bedrock 대화 + plan_credit 대화가 **혼재**한 데이터셋, When kiro-stats,
-    Then measured 층은 bedrock 대화만, approx 층은 plan 대화만 반영하며 서로
-    침범(수치 혼입)이 없다.
+    Then 혼재 시 기존 mixed 정직 게이트(USD 억제)는 유지되고, 구조 수치
+    (n_runs·artifact_types)는 가산 보존되며, approx 층은 plan-only 실행과 완전
+    일치한다(상호 혼입 0).
+    > 정정 사유(Task 5 구현 중 발견, fix round 1 리뷰 확인): 원문 "measured 층은
+    > bedrock-only 실행과 동일"은 marker_view가 대화 전체를 stage명으로 병합
+    > 집계하고 mixed billing이 cost_usd/out_tokens 렌더 자체를 억제(기존 게이트,
+    > 이 REQ와 무관)하는 것과 상호작용해 문자 그대로는 실측 불가능했다 — 위
+    > 문구가 실제로 검증 가능한 형태다.
 - 검증 레벨: E2E black-box (S-3/S-17)
 
 ### REQ-007 — approx 단계 집계의 경계 소스와 미귀속 행
