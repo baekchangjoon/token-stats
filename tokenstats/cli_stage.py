@@ -11,6 +11,7 @@ from tokenstats.core.version import tokenstats_version
 from tokenstats.core.dataset import SelectionEmpty, check_selection, discover_arms
 from tokenstats.core.endpoints import EndpointsFormatError, load_endpoints
 from tokenstats.core.profile import Cell, Profile, ProfileError, builtin_names, load_profile
+from tokenstats.segment.consume import BoundariesError
 from tokenstats.stage.render import build_report, limits_text
 
 _AUTODETECT_NOTE = (
@@ -120,9 +121,15 @@ def main(argv=None) -> int:
             print(e.diagnostic(), file=sys.stderr)
             return 2
 
-    report, warnings, views = build_report(
-        runs=args.runs, endpoints=args.endpoints, sut=args.sut,
-        profile=profile, reps=reps)
+    try:
+        report, warnings, views = build_report(
+            runs=args.runs, endpoints=args.endpoints, sut=args.sut,
+            profile=profile, reps=reps)
+    except BoundariesError as e:
+        # segmentation REQ-016: boundaries.json 재검증 실패(변조·트랜스크립트
+        # 교체·[stage_schema] 드리프트 등) — 보수적으로 exit 1.
+        print(f"stage-stats: boundaries 재검증 실패 — {e}", file=sys.stderr)
+        return 1
     # generalization REQ-005: 조용한 생략 금지 — 본문에 남긴 "생략" 사유를 stderr에도
     # 반향한다(3면 노출: 리포트·stderr·stats.json). autodetect 노트를 붙이기 *전에*
     # 스캔해야 노트 산문이 스킵 사유와 섞이지 않는다(cli_token.py와 같은 순서).

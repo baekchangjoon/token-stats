@@ -1,6 +1,7 @@
 """segmentation REQ-010/011 — [segmentation] 선언 검증·하위호환.
 segmentation REQ-012/013/015 — MarkerRule 확장 어휘 + 뷰 A 캐논 턴 통일.
-segmentation REQ-014 — rules 평가 알고리즘 + stage CLI 소비."""
+segmentation REQ-014 — rules 평가 알고리즘 + stage CLI 소비.
+segmentation REQ-016 — llm 모드 소비(boundaries.json 재검증) + stage CLI 소비."""
 import json
 import subprocess
 import sys
@@ -343,3 +344,174 @@ def test_seg_req014_rules_mode_e2e_stage_stats(tmp_path):
     assert "| plan |" in md and "| delegate |" in md and "| build |" in md
     # 알고리즘 예측 순서(선언 순서 = plan, delegate, build)로 등장
     assert md.index("| plan |") < md.index("| delegate |") < md.index("| build |")
+
+
+# ---------------------------------------------------------------- REQ-016: llm 모드 소비
+
+def _write_llm_run(tmp_path, run_id, texts):
+    """3턴(kind='a')짜리 transcript.jsonl run — llm 모드 boundaries evidence_quote가
+    부분 문자열로 매칭될 텍스트를 각 턴에 심는다(빈 문자열이면 tool_use 블록 없는
+    맨몸 턴). 반환: runs 부모 디렉터리."""
+    run_dir = tmp_path / "runs" / run_id
+    run_dir.mkdir(parents=True)
+    lines = []
+    for i, text in enumerate(texts, start=1):
+        content = [{"type": "text", "text": text}] if text else []
+        lines.append(json.dumps({
+            "type": "assistant", "timestamp": f"2026-01-01T00:00:0{i}Z",
+            "message": {"id": f"m{i}", "model": "claude-sonnet-4-5-20260101",
+                        "usage": {"output_tokens": i}, "content": content}}))
+    (run_dir / "transcript.jsonl").write_text("\n".join(lines) + "\n")
+    return run_dir.parent
+
+
+def _write_boundaries(tmp_path, target_id, n_turns, segments, name="b.json"):
+    doc = {"target": {"platform": "cc", "id": target_id, "n_turns": n_turns},
+           "profile": "llmtest", "runner": "manual",
+           "generated_at": "2026-01-01T00:00:00Z", "segments": segments}
+    p = tmp_path / name
+    p.write_text(json.dumps(doc, ensure_ascii=False))
+    return p
+
+
+_LLM_PLAN_BUILD_SEGMENTS = [
+    {"stage": "plan", "start_turn": 1, "end_turn": 2, "evidence_quote": "plan work"},
+    {"stage": "build", "start_turn": 3, "end_turn": 3, "evidence_quote": "build work"},
+]
+
+
+def _llm_profile_toml(*, stage_schema, extra_cells=""):
+    return textwrap.dedent(f"""\
+        name = "llmtest"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{{arm}}-n{{n}}-r{{rep}}"
+
+        [[cells]]
+        label = "solo"
+        arm = "solo"
+        model = "sonnet"
+        topology = "direct"
+        template_like = false
+        pack_based = false
+        {extra_cells}
+        [stage_schema]
+        {stage_schema}
+        [segmentation]
+        mode = "llm"
+        boundaries = "b.json"
+        """)
+
+
+_PLAN_BUILD_SCHEMA = textwrap.dedent("""\
+    [[stage_schema.stages]]
+    id = "plan"
+    role = "계획"
+
+    [[stage_schema.stages]]
+    id = "build"
+    role = "구현"
+    """)
+
+
+def test_seg_req016_valid_boundaries_consumed_with_llm_label(tmp_path):
+    """boundaries.json(Task 7 산출물 형식)을 손으로 작성 → stage-stats mode=llm.
+    단언: exit 0 + 단계 표가 boundaries 구간대로 렌더."""
+    run_id = "solo-n1-r1"
+    runs = _write_llm_run(tmp_path, run_id,
+                          ["doing the plan work", "", "doing the build work"])
+    _write_boundaries(tmp_path, run_id, 3, _LLM_PLAN_BUILD_SEGMENTS)
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(_llm_profile_toml(stage_schema=_PLAN_BUILD_SCHEMA))
+
+    out = tmp_path / "r.md"
+    p = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_path),
+         "--runs", str(runs), "--out", str(out)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+
+    md = out.read_text()
+    assert "| plan |" in md and "| build |" in md
+
+
+def test_seg_req016_turn_count_mismatch_exit1(tmp_path):
+    """target.n_turns를 실제와 다르게 변조 → exit 1 + '턴 수 불일치' stderr."""
+    run_id = "solo-n1-r1"
+    runs = _write_llm_run(tmp_path, run_id,
+                          ["doing the plan work", "", "doing the build work"])
+    _write_boundaries(tmp_path, run_id, 99, _LLM_PLAN_BUILD_SEGMENTS)  # 실제 3턴인데 99로 변조
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(_llm_profile_toml(stage_schema=_PLAN_BUILD_SCHEMA))
+
+    out = tmp_path / "r.md"
+    p = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_path),
+         "--runs", str(runs), "--out", str(out)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 1
+    assert "턴 수 불일치" in p.stderr
+
+
+def test_seg_req016_schema_drift_exit1(tmp_path):
+    """boundaries의 stage를 현행 프로파일 [stage_schema]에서 제거 → exit 1 + 사유."""
+    run_id = "solo-n1-r1"
+    runs = _write_llm_run(tmp_path, run_id,
+                          ["doing the plan work", "", "doing the build work"])
+    _write_boundaries(tmp_path, run_id, 3, _LLM_PLAN_BUILD_SEGMENTS)  # 'plan'/'build' 둘 다 참조
+    # 현행 [stage_schema]에는 'build'만 선언 — 'plan'이 드리프트
+    drifted_schema = textwrap.dedent("""\
+        [[stage_schema.stages]]
+        id = "build"
+        role = "구현"
+        """)
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(_llm_profile_toml(stage_schema=drifted_schema))
+
+    out = tmp_path / "r.md"
+    p = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_path),
+         "--runs", str(runs), "--out", str(out)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 1
+    assert "plan" in p.stderr and "[stage_schema]" in p.stderr
+
+
+def test_seg_req016_non_target_runs_skipped_with_reason(tmp_path):
+    """2 run 분석, boundaries는 run1만 대상 → run2는 '**생략** — boundaries 대상
+    아님' 사유(리포트 본문·stderr·stats.json 3면), exit 0."""
+    target_run_id = "solo-n1-r1"
+    other_run_id = "extra-n1-r1"
+    runs = _write_llm_run(tmp_path, target_run_id,
+                          ["doing the plan work", "", "doing the build work"])
+    # other_run_id는 transcript조차 없다 — target.id 불일치는 seq 로드 전에 peek만으로
+    # 걸러지므로 재검증(및 그 전제인 transcript 존재)이 필요 없다는 설계를 그대로 검증한다.
+    _write_boundaries(tmp_path, target_run_id, 3, _LLM_PLAN_BUILD_SEGMENTS)
+    extra_cell = textwrap.dedent("""\
+        [[cells]]
+        label = "extra"
+        arm = "extra"
+        model = "sonnet"
+        topology = "direct"
+        template_like = false
+        pack_based = false
+        """)
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(_llm_profile_toml(stage_schema=_PLAN_BUILD_SCHEMA, extra_cells=extra_cell))
+
+    out = tmp_path / "r.md"
+    json_out = tmp_path / "r.json"
+    p = subprocess.run(
+        [PY, "-m", "tokenstats.cli_stage", "--profile", str(prof_path),
+         "--runs", str(runs), "--out", str(out), "--json", str(json_out)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+
+    # 면 1: 리포트 본문
+    md = out.read_text()
+    assert f"- **생략** — {other_run_id}: boundaries 대상 아님" in md
+    # 면 2: stderr
+    assert other_run_id in p.stderr and "boundaries 대상 아님" in p.stderr
+    # 면 3: stats.json warnings
+    stats = json.loads(json_out.read_text())
+    assert any(other_run_id in w and "boundaries 대상 아님" in w for w in stats["warnings"])

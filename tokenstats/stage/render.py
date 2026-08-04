@@ -10,7 +10,7 @@ from tokenstats.core.elasticity import loglog
 from tokenstats.core.endpoints import load_endpoints
 from tokenstats.core.profile import Profile
 from tokenstats.core.stats import med
-from tokenstats.stage.parse import parse_run
+from tokenstats.stage.parse import parse_run_ex
 from tokenstats.stage.reconcile import reconcile
 from tokenstats.stage.sizes import method_sizes
 
@@ -39,11 +39,17 @@ def limits_text() -> list[str]:
 
 
 def aggregate(runs: Path, profile: Profile, reps, ep_keys):
+    """(data, skip_lines). skip_lines는 mode=llm에서 boundaries 대상이 아닌
+    run마다 하나씩(segmentation REQ-016) — markers/rules 모드는 항상 빈 리스트라
+    호출부가 조건 없이 이어붙여도 그 두 모드의 기존 산출은 byte-identical이다."""
     data = {}
+    skip_lines = []
     for cell in profile.cells:
         for rep in reps:
             run_id = profile.run_id(cell, rep)
-            turns = parse_run(runs, run_id, ep_keys, profile)
+            turns, skip_reason = parse_run_ex(runs, run_id, ep_keys, profile)
+            if skip_reason is not None:
+                skip_lines.append(f"- **생략** — {run_id}: {skip_reason}")
             if turns is None:
                 continue
             st_cost = defaultdict(lambda: [0.0, 0])
@@ -65,7 +71,7 @@ def aggregate(runs: Path, profile: Profile, reps, ep_keys):
                 "stage": st_cost, "art": art, "reason": reason, "ep": ep_cost,
                 "total": sum(v[0] for v in st_cost.values()),
                 "recon": reconcile(runs, run_id, cell, profile)}
-    return data
+    return data, skip_lines
 
 
 def render(data, reps, version_note, profile: Profile, ms,
@@ -350,7 +356,7 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
     생략한다 — A′/대사/B′는 그 입력이 필요 없다.
     """
     ep_keys = load_endpoints(endpoints)[0] if endpoints else []
-    data = aggregate(runs, profile, reps, ep_keys)
+    data, skip_lines = aggregate(runs, profile, reps, ep_keys)
     missing = [(c.label, r) for c in profile.cells for r in reps
                if c.label not in data or r not in data.get(c.label, {})]
     note = ("**v1 — 1회차(rep4) 단일 측정. 중앙값 아님 — 3회 완료 후 갱신 예정.**"
@@ -370,4 +376,12 @@ def build_report(runs: Path, endpoints: Path, sut: Path, profile: Profile, reps)
         ms = {}
         ms_reason = f"SUT 불완전 — 메소드 크기 스캔 실패: {type(e).__name__}: {e}"
     views = _stats_views(data, reps, profile.cells, ms, profile.stage_schema, ms_reason)
-    return render(data, reps, note, profile, ms, ms_reason), missing, views
+    report = render(data, reps, note, profile, ms, ms_reason)
+    if skip_lines:
+        # segmentation REQ-016: mode=llm에서 boundaries 대상이 아닌 run이 있었다는
+        # 사실을 리포트 본문에도 남긴다 — cli_stage.py의 기존 "**생략**" 줄 스캔이
+        # 이 새 절을 그대로 집어가 stderr·stats.json warnings로 반향한다(3면 노출).
+        # markers/rules 모드는 skip_lines가 항상 비어 있어 이 분기를 타지 않으므로
+        # 그 모드들의 골든 출력은 byte-identical로 보존된다.
+        report += "\n## 생략된 run\n\n" + "\n".join(skip_lines) + "\n"
+    return report, missing, views

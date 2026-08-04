@@ -9,7 +9,8 @@ from collections import defaultdict
 from tokenstats.core import domain
 from tokenstats.core.kiro import to_sequence
 from tokenstats.core.kiro_cost import cost_policy
-from tokenstats.stage.parse import parse_sequence, parse_sequence_rules
+from tokenstats.segment.consume import load_boundaries, peek_target_id
+from tokenstats.stage.parse import parse_sequence, parse_sequence_rules, turns_from_segments
 
 
 def build(conversations, billing, ep_keys, profile=None) -> dict:
@@ -39,7 +40,11 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
     # 그 임계를 우회했는지 판별하는 schema_mismatch 재파싱도 rules 모드엔 무의미하다
     # (parse_sequence_rules는 절대 None을 반환하지 않는다).
     rules_mode = kiro_profile is not None and kiro_profile.segmentation.mode == "rules"
-    schema_declared = (not rules_mode and kiro_profile is not None
+    # segmentation REQ-016: llm 모드는 boundaries.json이 대화 하나만 겨냥한다 —
+    # target.id와 다른 conversation_id는 재검증 없이 생략 사유로 넘긴다(대상
+    # 판별도 마커 임계도 무의미해 rules_mode처럼 schema_mismatch 재파싱 대상이 아니다).
+    llm_mode = kiro_profile is not None and kiro_profile.segmentation.mode == "llm"
+    schema_declared = (not rules_mode and not llm_mode and kiro_profile is not None
                        and bool(kiro_profile.stage_schema.ids))
     unfiltered_profile = (dataclasses.replace(kiro_profile, stage_schema=domain.DEFAULT_STAGE_SCHEMA)
                          if schema_declared else None)
@@ -47,9 +52,20 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
     arts = defaultdict(lambda: [0, 0])
     n_runs = 0
     schema_mismatch = False
+    skipped = []
     for conv in conversations:
         seq = to_sequence(conv)
-        if rules_mode:
+        if llm_mode:
+            cid = conv.get("_conversation_id")
+            boundaries_path = kiro_profile.segmentation.boundaries
+            target_id = peek_target_id(boundaries_path)
+            if target_id != cid:
+                skipped.append({"conversation_id": cid,
+                                "reason": f"boundaries 대상 아님(target={target_id})"})
+                continue
+            segments = load_boundaries(boundaries_path, seq, cid, kiro_profile.stage_schema.ids)
+            turns = turns_from_segments(seq, segments, ep_keys, kiro_profile)
+        elif rules_mode:
             turns = parse_sequence_rules(seq, ep_keys, kiro_profile)
         else:
             turns = parse_sequence(seq, ep_keys, profile=kiro_profile)   # 마커<3이면 None
@@ -69,4 +85,5 @@ def build(conversations, billing, ep_keys, profile=None) -> dict:
                 arts[kind][1] += sz
     return {"rendered": True, "n_runs": n_runs, "schema_mismatch": schema_mismatch,
             "stages": {k: dict(v) for k, v in stages.items()},
-            "artifact_types": {k: {"count": n, "chars": c} for k, (n, c) in arts.items()}}
+            "artifact_types": {k: {"count": n, "chars": c} for k, (n, c) in arts.items()},
+            "skipped": skipped}

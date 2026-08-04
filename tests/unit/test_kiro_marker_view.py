@@ -1,10 +1,14 @@
-"""마커 분석기(marker_view) 테스트 — 정직 게이트(REQ-006) 음성 통제 포함."""
+"""마커 분석기(marker_view) 테스트 — 정직 게이트(REQ-006) 음성 통제 포함.
+segmentation REQ-016 — mode=llm 배선(boundaries 소비 + 대상 외 대화 skipped)."""
 import json
 
+import pytest
 from tests.fixtures.kiro import build
 from tokenstats.core import domain
+from tokenstats.core.kiro import to_sequence
 from tokenstats.core.profile import Profile
 from tokenstats.kiro.marker_view import build as build_view
+from tokenstats.segment.consume import BoundariesError
 
 
 def test_marker_view_plan_has_structure_but_no_usd_no_tokens():
@@ -85,3 +89,54 @@ def test_marker_view_skips_conv_without_markers():
     conv["history"] = conv["history"][:1]
     v = build_view([conv], {"mode": "plan_credit"}, ep_keys=[])
     assert v["n_runs"] == 0
+
+
+def _llm_boundaries(tmp_path, target_cid, seq, stage="design"):
+    """대화 전체를 한 구간(1..len(seq))으로 덮는 boundaries.json — evidence_quote는
+    fixture 대화의 첫 턴 텍스트("{stage} 실행")에서 그대로 따온다."""
+    doc = {"target": {"platform": "kiro", "id": target_cid, "n_turns": len(seq)},
+           "profile": "t", "runner": "manual", "generated_at": "2026-01-01T00:00:00Z",
+           "segments": [{"stage": stage, "start_turn": 1, "end_turn": len(seq),
+                        "evidence_quote": "실행"}]}
+    p = tmp_path / "b.json"
+    p.write_text(json.dumps(doc, ensure_ascii=False))
+    return p
+
+
+def test_marker_view_req016_llm_mode_consumes_boundaries_and_skips_non_target(tmp_path):
+    """segmentation REQ-016 kiro-stats 배선: mode=llm이면 conversation_id로
+    boundaries 대상을 가려 대상 대화만 load_boundaries로 재검증·라벨링하고,
+    대상 외 대화는 사유와 함께 skipped로 넘긴다(exit 0에 해당하는 정상 진행)."""
+    target, other = build.bedrock_conv(), build.bedrock_conv()
+    target["_conversation_id"], other["_conversation_id"] = "target-conv", "other-conv"
+
+    seq = to_sequence(target)
+    boundaries_path = _llm_boundaries(tmp_path, "target-conv", seq)
+    schema = domain.StageSchema(stages=(domain.StageDef(id="design", unit="design"),))
+    profile = Profile(name="t", cells=[], default_reps=[], n=1,
+                      run_id_template="{arm}", stage_schema=schema,
+                      segmentation=domain.Segmentation(mode="llm", boundaries=boundaries_path))
+
+    v = build_view([target, other], {"mode": "bedrock_token"}, ep_keys=[], profile=profile)
+
+    assert v["n_runs"] == 1
+    assert "design" in v["stages"]
+    assert v["skipped"] == [{"conversation_id": "other-conv",
+                             "reason": "boundaries 대상 아님(target=target-conv)"}]
+
+
+def test_marker_view_req016_llm_mode_schema_drift_raises(tmp_path):
+    """segmentation REQ-016: boundaries가 참조하는 stage가 현행 [stage_schema]에서
+    빠지면(드리프트) marker_view.build가 BoundariesError를 그대로 전파한다 —
+    cli_kiro.py가 이를 잡아 stderr + exit 1로 잇는다(호출부 책임)."""
+    conv = build.bedrock_conv()
+    conv["_conversation_id"] = "target-conv"
+    seq = to_sequence(conv)
+    boundaries_path = _llm_boundaries(tmp_path, "target-conv", seq)
+    # 현행 [stage_schema]에는 'design'이 없다(드리프트) — 'other'만 선언.
+    schema = domain.StageSchema(stages=(domain.StageDef(id="other", unit="other"),))
+    profile = Profile(name="t", cells=[], default_reps=[], n=1,
+                      run_id_template="{arm}", stage_schema=schema,
+                      segmentation=domain.Segmentation(mode="llm", boundaries=boundaries_path))
+    with pytest.raises(BoundariesError, match="design"):
+        build_view([conv], {"mode": "bedrock_token"}, ep_keys=[], profile=profile)
