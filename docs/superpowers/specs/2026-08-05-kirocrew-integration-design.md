@@ -1,4 +1,4 @@
-# kirocrew 통합 설계 — 원장 어댑터 + ACP 라벨링 러너 (2026-08-05)
+# kirocrew 통합 설계 — 사용량 로그 어댑터 + ACP 라벨링 러너 (2026-08-05)
 
 ## 배경
 
@@ -21,7 +21,7 @@
    않는다** — `~/.kiro/sessions/cli/*.jsonl`로 가며 usage 메타데이터가 없다.
    Kiro 사용이 ACP 경유로 이동할수록 kirocrew 원장이 유일한 사용량 소스가 된다.
 
-사용자 결정(2026-08-05): PoC 제안 중 Q1(원장 어댑터)·Q3(tokenstats-segment
+사용자 결정(2026-08-05): PoC 제안 중 Q1(사용량 로그 어댑터)·Q3(tokenstats-segment
 kiro 러너의 ACP 모드)을 구현한다. **폴백 정책: kirocrew(및 ACP)가 있는 것이
 디폴트 — 없으면 현행 구현 그대로 동작한다.**
 
@@ -39,7 +39,7 @@ kiro 러너의 ACP 모드)을 구현한다. **폴백 정책: kirocrew(및 ACP)�
 
 ## 설계
 
-### 1. kirocrew 원장 어댑터 (kiro-stats)
+### 1. kirocrew 사용량 로그 어댑터 (kiro-stats)
 
 **입력 해석.** 새 모듈 `tokenstats/kiro/crew_ledger.py`:
 
@@ -86,7 +86,7 @@ rendered:false 패턴과 다름을 명시(그쪽은 "plan 대화는 있는데 �
 - **합계 행** + `n_records`/`n_skipped_lines`/`n_skipped_shards`.
 - **slot(세션)별 상위 표**: `| slot | 턴 | credits | context 피크(used/window) |`
   — 상위 8개(credits 내림차순). slot은 그대로 표기(kirocrew 세션 키).
-- 절 머리말에 라벨 명시: "kirocrew 원장 실측(measured) — 턴 단위 provider
+- 절 머리말에 라벨 명시: "kirocrew 사용량 로그 실측(measured) — 턴 단위 provider
   집계. approx 층과 독립".
 - **stats.json**: 최상위 `kirocrew` 블록 —
   `{"attribution": "measured", "cost_basis": "provider_reported",
@@ -123,7 +123,7 @@ CLI 우선, TOML 기준 상대경로 해석). **배선 명시(리뷰 반영)**:
 상시 소음을 더하지 않는 쪽이 정직 게이트의 취지(선언된 측정 의도의 침묵 금지)에
 부합한다.
 
-**범위 한정.** 원장은 대화·run과 조인하지 않는다(slot↔conversation 매핑이
+**범위 한정.** 사용량 로그는 대화·run과 조인하지 않는다(slot↔conversation 매핑이
 kirocrew에 없음) — 독립 절이다. 단계 귀속(segmentation)과의 결합도 비목표.
 
 ### 2. ACP 라벨링 러너 (tokenstats-segment)
@@ -143,8 +143,9 @@ kirocrew에 없음) — 독립 절이다. 단계 귀속(segmentation)과의 결�
   문자열 버전으로 INIT-OK를 PoC 실측**했다(2026-08-05, kirocrew 0.1.2도 동일
   문자열 사용). 구현 시 실 kiro-cli 대상 핸드셰이크 왕복 원문을
   `tests/fixtures/acp/handshake.json`으로 캡처·커밋하고 스텁이 그 캡처 값을
-  재생한다 — 값이 실기기와 어긋나면 폴백만 타는 조용한 비활성이 스위트에
-  안 잡히는 리스크를 캡처 픽스처로 막는다. `clientCapabilities`는 kirocrew와
+  재생한다. 이 게이트가 잡는 것은 **코드가 스냅샷에서 회귀하는 것**이며 업스트림
+  프로토콜 드리프트는 못 잡는다(CI에 실 kiro-cli 부재) — 픽스처에
+  `captured_at`/`kiro_cli_version` 메타를 기록하고 재캡처는 수동 러너북(후속). `clientCapabilities`는 kirocrew와
   동일하게 `{"fs": {"readTextFile": false, "writeTextFile": false},
   "terminal": false}` — 도구 서빙을 광고하지 않는다.
 - **클라이언트발 요청 처리(리뷰 반영)**: ACP는 양방향이므로 에이전트가
@@ -157,7 +158,9 @@ kirocrew에 없음) — 독립 절이다. 단계 귀속(segmentation)과의 결�
   kiro-cli 직접 스폰이므로 **kirocrew 사용량 로그에는 기록되지 않는다**
   (그 로그는 kirocrew 프로세스가 자기 턴에 대해 쓴다 — REQ-023 분리 원칙과
   충돌 없음). `~/.kiro/sessions/`에 세션 파일이 남는 것은 kiro-cli 자체 동작.
-- 리더 스레드 + 큐(논블로킹 — PoC v1의 블로킹 readline 함정 회피), 프로세스
+- 리더 스레드 + 큐(논블로킹 — PoC v1의 블로킹 readline 함정 회피). prompt
+  응답 수신 후에도 짧은 유예(기본 2초) 동안 pending 알림을 드레인한다 —
+  meteringUsage가 응답 뒤에 도착하는 순서 race 대비(순서-비의존 계약). 프로세스
   정리는 finally에서 terminate→(유예)→kill.
 - 실패 모드는 전부 `RunnerFailed`(core/runner.py의 것 재사용): 스폰 실패,
   핸드셰이크/세션/프롬프트 타임아웃, 비정상 종료, 빈 텍스트. `--agent`는
@@ -187,7 +190,7 @@ Task 8의 소비 재검증은 기존 키만 보므로 무파괴). REQ-023의 비
 - `docs/profile-schema.md`: `[paths] kirocrew_usage` 키(kiro-stats 소유 키
   목록 갱신).
 - `docs/stats-json-contract.md`: 최상위 `kirocrew` 블록 스키마.
-- `docs/guide.md`: kirocrew 원장 절(어디서 나오는 데이터인지 — kirocrew/ACP
+- `docs/guide.md`: kirocrew 사용량 로그 절(어디서 나오는 데이터인지 — kirocrew/ACP
   경유 실행 전제), tokenstats-segment의 ACP 기본·chat 폴백·labeling_cost.
 - README: kirocrew 연동 1~2줄. 스킬 `kiro-stats`/`token-stats-instrument`
   SKILL.md 관련 절.
@@ -197,7 +200,7 @@ Task 8의 소비 재검증은 기존 키만 보므로 무파괴). REQ-023의 비
 
 ### 4. 비목표
 
-- kirocrew 원장과 conversations/run_ledger의 조인·단계 귀속 결합(slot 매핑
+- kirocrew 사용량 로그와 conversations/run_ledger의 조인·단계 귀속 결합(slot 매핑
   부재 — 후속).
 - `GetUsageLimits` 계정 API 차분(PoC-C에서 소수점 크레딧 미반영 확인 — 보조
   수단으로도 이번 범위 제외).
@@ -210,7 +213,7 @@ Task 8의 소비 재검증은 기존 키만 보므로 무파괴). REQ-023의 비
 
 | ID | 시나리오 | 기대 |
 |---|---|---|
-| K-1 | 합성 kirocrew 샤드 디렉터리 + `--kirocrew-usage` 명시로 kiro-stats | "kirocrew 원장 (measured)" 절 렌더(일별×provider 표·합계·slot 표), exit 0 |
+| K-1 | 합성 kirocrew 샤드 디렉터리 + `--kirocrew-usage` 명시로 kiro-stats | "kirocrew 사용량 로그 (measured)" 절 렌더(일별×provider 표·합계·slot 표), exit 0 |
 | K-2 | stats.json | 최상위 `kirocrew` 블록: attribution=measured, daily/slots/total, n_skipped_lines |
 | K-3 | 명시 경로 부재 | exit 2 + 사유 |
 | K-3b | 명시 경로 존재·유효 레코드 0(빈 디렉터리/전부 깨진 줄) | 빈 절 렌더(n_records=0 + 카운터), exit 0 |
@@ -231,9 +234,9 @@ stdout 스텁과 질적으로 다름): PATH의 가짜 `kiro-cli`로 배치되는
 응답기, `chat` → 1회 stdout — K-9의 "acp 실패/chat 성공" 케이스는 acp 분기가
 즉시 비0 종료하는 변형 스텁) ② acp 분기는 stdin에서 줄 단위 JSON-RPC를 읽어
 `initialize`/`session/new`/`session/prompt`에 id 매칭 응답을 내고,
-prompt 응답 직전에 `session/update`(agent_message_chunk)와
+prompt 응답 직전에(그리고 순서-비의존 검증용 변형은 응답 **후에**) `session/update`(agent_message_chunk)와
 `_kiro.dev/metadata`(meteringUsage+turnDurationMs — 캡처 픽스처 값 재생)
-알림을 방출 ③ 응답 후 stdin EOF까지 대기 후 종료. 픽스처 빌더는
+알림을 방출 ③ 응답 후 stdin EOF까지 대기 후 종료. 변형 스텁 2종: (a) 클라이언트발 요청 주입 — prompt 처리 중 id 있는 요청 1건을 송신해 -32601 응답 수신을 검증(REQ-013b), (b) 후행 메타데이터 — 알림을 응답 뒤에 방출해 유예 드레인을 검증(REQ-012). 픽스처 빌더는
 `tests/fixtures/kirocrew/build.py`(합성 샤드 생성 — 기존 픽스처 모듈 관례).
 
 ## 리스크와 완화
