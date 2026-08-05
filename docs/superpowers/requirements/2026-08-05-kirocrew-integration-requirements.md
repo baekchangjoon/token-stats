@@ -245,6 +245,8 @@
 ### REQ-015 — chat 폴백
 - 유형: Functional
 - 우선순위: Must
+- **개정(증분 1)**: 공시 문구는 REQ-021이 "라벨링 비용 실측 불가(ACP 턴이
+  이미 과금됐을 수 있음)"로 개정한다 — 폴백 동작 자체(아래)는 불변.
 - 설명: ACP 실패(RunnerFailed) 시 stderr 1줄 공시("kiro ACP 불가(<사유>) —
   kiro-cli chat 폴백, 라벨링 비용 실측 없음") 후 현행
   `run_runner("kiro", prompt)` 실행. 폴백까지 실패하면 현행 규약대로 exit 3.
@@ -257,6 +259,8 @@
 ### REQ-016 — `labeling_cost` 메타
 - 유형: Functional
 - 우선순위: Must
+- **개정(증분 1)**: labeling_cost 형태는 REQ-021이 `acp_attempted` bool
+  필드를 추가해 개정한다 — 아래 원문 형태는 증분 1 이전 기준.
 - 설명: boundaries.json 메타에 `labeling_cost` 키 **항상 존재** — ACP 성공:
   `{credits, turn_duration_ms, context_usage_pct, source:"acp_metering"}`
   (run_kiro_acp usage 메타의 pass-through — REQ-012와 정합, 리뷰 반영); 그 외
@@ -313,6 +317,45 @@
     문자열 존재.
 - 검증 레벨: E2E (K-12)
 
+### REQ-020 — `--no-kirocrew` 자동 탐지 억제 (증분 1)
+- 유형: Functional
+- 우선순위: Must
+- 설명: `kiro-stats --no-kirocrew`는 kirocrew 사용량 로그 **자동 탐지를
+  억제**한다 — 결과는 소스 부재와 동일(리포트·stats.json에 kirocrew 관련
+  내용 전무). CLI `--kirocrew-usage`와 동시 지정은 **exit 2 모순 처리**
+  (같은 명령줄의 자기모순 — exit 규약: 설정 2). 프로파일
+  `[paths] kirocrew_usage`만 선언된 경우는 **CLI 승**(억제 적용, 프로파일 키
+  무시 — 기존 "CLI 인자 우선" 원칙의 일관 적용). 미지정 시 현행 그대로.
+- 수용기준:
+  - Given 기본 위치에 유효 레코드(KIROCREW_HOME 픽스처) + `--no-kirocrew`,
+    When 실행, Then exit 0 + 리포트·JSON에 kirocrew 없음 (K-13).
+  - Given `--no-kirocrew --kirocrew-usage <dir>` 동시 지정, When 실행, Then
+    exit 2 + stderr 모순 사유 (K-14).
+  - Given 프로파일 `[paths] kirocrew_usage` + `--no-kirocrew`, When 실행,
+    Then 억제 적용 — kirocrew 없음, exit 0 (K-15).
+- 검증 레벨: E2E black-box (K-13~15)
+
+### REQ-021 — 이중 과금 회계: `labeling_cost.acp_attempted` (증분 1)
+- 유형: Functional
+- 우선순위: Must
+- 설명: `boundaries.json`의 `labeling_cost`에 `"acp_attempted"` bool 필드를
+  **항상** 포함한다 — ACP 성공: true(+기존 키 불변), kiro 러너 chat 폴백:
+  `{"source":"unavailable","acp_attempted":true}`(ACP 턴이 이미 과금됐을 수
+  있음을 보존), kiro 외 러너: `{"source":"unavailable","acp_attempted":false}`.
+  stderr 폴백 문구는 "kiro ACP 불가(<사유>) — kiro-cli chat 폴백, 라벨링
+  비용 실측 불가(ACP 턴이 이미 과금됐을 수 있음)"로 **REQ-015 문구를
+  개정**한다(기존 문구 단언 테스트는 새 문구로 갱신). 합산 금지 원칙
+  불변(labeling_cost는 boundaries 메타 전용) — stats.json 음성 통제(REQ-010
+  관례)에 `"acp_attempted"` 부재 단언을 추가한다. ACP·chat 모두 실패하는
+  exit 3 경로는 boundaries.json 자체가 생성되지 않으므로 적용 대상 외다.
+- 수용기준:
+  - Given ACP 실패·chat 성공 스텁, When 실행, Then labeling_cost ==
+    `{"source":"unavailable","acp_attempted":true}` + 새 stderr 문구 (K-16).
+  - Given claude 러너, When 실행, Then acp_attempted == false (K-17).
+  - Given ACP 성공 스텁, When 실행, Then acp_attempted == true + 기존 키
+    (credits 등) 불변 (K-18).
+- 검증 레벨: E2E black-box (K-16~18)
+
 ## 공통 전제 (K-계열 E2E)
 
 kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든 K-계열
@@ -321,8 +364,20 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 
 ## 명시 배제
 
-- `--no-kirocrew` 자동 탐지 억제 플래그(design 리스크 절의 Could): 이번 범위
-  제외 — 필요 시 후속 REQ로 추가한다.
+- ~~`--no-kirocrew` 자동 탐지 억제 플래그(design 리스크 절의 Could): 이번
+  범위 제외 — 필요 시 후속 REQ로 추가한다.~~ → **증분 1(kirocrew-polish,
+  2026-08-05)에서 REQ-020으로 편입**.
+- 증분 1의 동승 정리 중 guide 최악 대기 1줄·재캡처 주기 명시(문서 전용)와
+  `load_records`/`write_shards` 파라미터명 rename(키워드 호출부 부재 실측
+  확인 — 외부 관측 행위 불변)은 REQ를 만들지 않는다 — plan 태스크로만
+  추적한다(비례성 규칙). `_wait_response` 기형 응답 가드는 **지연시간
+  개선**(300초 타임아웃 대기 → 즉시 실패; 최종 결과와 REQ-013 실패 계약
+  범위는 불변인 narrow edge)으로, 별도 REQ 없이 즉시 실패를 단언하는 단위
+  테스트로만 잠근다(리뷰 반영 — "외부 관측 행위 불변" 분류는 정정).
+- `tokenstats-segment`의 ACP-우선 라벨링 옵트아웃(예: `--no-acp`): 이번 범위
+  제외 — `--no-kirocrew`는 kiro-stats의 사용량 로그 자동 탐지만 억제하며,
+  실제 크레딧을 소비하는 라벨링 쪽 옵트아웃은 필요 시 후속 REQ로 추가한다
+  (리뷰 반영 — 적용 범위 비대칭의 명시).
 
 ## 추적 매트릭스
 
@@ -347,9 +402,12 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-017 | 문구 유지+병기 | tests/e2e/test_segment_cli.py::test_kc_req017_* | E2E | 🟢 green |
 | REQ-018 | 캡처 픽스처 | tests/unit/test_acp_runner.py::test_kc_req018_* | integration | 🟢 green |
 | REQ-019 | 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kc_req019_docs_mention_new_contracts | E2E | 🟢 green |
+| REQ-020 | --no-kirocrew 억제 | tests/e2e/test_kiro_stats.py::test_kc_req020_* | E2E | 🔴 red |
+| REQ-021 | acp_attempted 회계 | tests/e2e/test_segment_cli.py::test_kc_req021_* | E2E | 🔴 red |
 
-Coverage: 19/19 green (100%) — target 100% 달성 (대상: Must 19 — Should/Could/
-Won't 없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢.
+Coverage: 19/21 green — 증분 1(kirocrew-polish)에서 REQ-020·021 추가로 분모
+21(전부 Must). 본편 19/19는 2026-08-05 PR #2로 마감됐고, 증분 2건은 구현
+대기(🔴). (design spec 비목표 6항은 REQ 미생성.) Task 1: REQ-002·011 🟢.
 Task 2: REQ-009·010은 unit green 상태였다가 이번 Task 3에서 E2E까지 통과해
 🟢로 전환. Task 3: REQ-001(E2E 절반 마감)·003~008(전량 신규 E2E)이 🟢로
 전환 — 11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개).
@@ -361,5 +419,5 @@ Task 4: REQ-012·013·018(ACP 러너 + 실기기 캡처 픽스처 + 스텁 서�
 
 ## 커버리지 규칙
 
-- 분모 = Must 19개 전부. 테스트 파일 배치는 plan에서 조정 가능하되
+- 분모 = Must 21개 전부(본편 19 + 증분 1의 REQ-020·021). 테스트 파일 배치는 plan에서 조정 가능하되
   `test_kc_reqNNN_*` 대응 유지. 상태 갱신은 구현 에이전트가 🔴→🟡→🟢.

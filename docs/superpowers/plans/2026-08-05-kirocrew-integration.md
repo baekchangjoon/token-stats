@@ -649,6 +649,63 @@ git commit -m "docs: kirocrew 통합 계약 동기화 + 매트릭스 마감 (kir
 
 ---
 
+### Task 7 (증분 1): `--no-kirocrew` 자동 탐지 억제
+
+**REQ-IDs:** REQ-020
+
+- `tokenstats/cli_kiro.py`: `--no-kirocrew` 플래그(`action="store_true"`) 추가.
+  - CLI `--kirocrew-usage`와 동시 지정 → stderr 모순 사유 1줄 + `return 2`.
+    **반드시 `apply_profile_paths`(프로파일 병합) 이전, 인자 파싱 직후에
+    검사한다** — 병합 후에는 CLI 명시와 프로파일 유래를 구분할 수 없어
+    K-15가 잘못 exit 2로 떨어진다(리뷰 반영).
+  - 그 외 `--no-kirocrew` 지정 시: 프로파일 `[paths] kirocrew_usage` 해석
+    결과를 무시하고(=`kc_dir = None` 취급) 자동 탐지 분기도 건너뛴다 —
+    `kirocrew_block = None` 고정(부재와 동일 경로).
+- E2E: `tests/e2e/test_kiro_stats.py::test_kc_req020_*` — K-13(억제),
+  K-14(모순 exit 2), K-15(프로파일 대비 CLI 승). 픽스처는 기존
+  `kcbuild.write_shards` + KIROCREW_HOME env 관례 재사용.
+- 문서: guide §11 데이터 출처 3단계에 `--no-kirocrew` 항목 추가(**적용 범위
+  포함** — kiro-stats의 자동 탐지만 억제, tokenstats-segment의 ACP 라벨링은
+  미대상. `--help` 도움말에도 동일 취지 — 리뷰 반영),
+  `docs/profile-schema.md`의 `[paths] kirocrew_usage` 설명에 상호작용 1줄.
+- 매트릭스 REQ-020 🔴→🟢 갱신.
+
+### Task 8 (증분 1): `acp_attempted` 회계 + 동승 정리
+
+**REQ-IDs:** REQ-021
+
+- `tokenstats/cli_segment.py`: `labeling_cost` 초기값을 러너에 따라
+  `{"source":"unavailable","acp_attempted": runner=="kiro"}`로 구성. ACP 성공
+  시 pass-through dict에 `"acp_attempted": True` 추가. 폴백 stderr 문구를
+  "kiro ACP 불가(<사유>) — kiro-cli chat 폴백, 라벨링 비용 실측 불가(ACP
+  턴이 이미 과금됐을 수 있음)"로 교체(기존 문구 단언 테스트 갱신).
+- E2E: `tests/e2e/test_segment_cli.py::test_kc_req021_*` — K-16~18. 기존
+  단언 갱신 대상(리뷰 반영 — **REQ-014 포함**): ① REQ-015/017 문구 단언 →
+  새 문구, ② REQ-016 labeling_cost 단언 → acp_attempted 포함, ③
+  `test_kc_req014_acp_default_for_kiro`의 **키 집합 정확일치 단언**
+  (tests/e2e/test_segment_cli.py:468 부근 — 4키 → 5키
+  `{"credits","turn_duration_ms","context_usage_pct","source","acp_attempted"}`).
+- 문서 게이트(K-19, 리뷰 반영 — 명시 스텝): 기존
+  `test_kc_req019_docs_mention_new_contracts`를 확장해 ① guide §11의
+  `--no-kirocrew`/`acp_attempted`/최악 대기/재캡처 주기 문자열 존재, ②
+  guide 전체에서 구 문구("라벨링 비용 실측 없음") **부재**, ③
+  profile-schema.md의 `--no-kirocrew` 상호작용 문구 존재를 단언한다.
+  guide §11의 `labeling_cost` 메타 단락(구 stderr 문구 인용 포함)은 신
+  계약으로 **전체 교체**한다.
+- stats.json 음성 통제 확장: 기존 REQ-010 음성 통제 테스트에
+  `"acp_attempted"` 부재 단언 추가.
+- 동승 정리:
+  - guide §11: ACP 최악 대기 ~600초(ACP 300 + chat 폴백 300) 1줄, 재캡처
+    러너북 주기(분기 1회 권고) 1줄.
+  - `tokenstats/kiro/crew_ledger.py::load_records` 파라미터 `dir`→`usage_dir`
+    rename + `tests/fixtures/kirocrew/build.py::write_shards` 동일(키워드
+    호출부 부재 grep 확인 완료 — 2026-08-05).
+  - `tokenstats/core/acp_runner.py::_wait_response`: 대상 id 프레임에
+    result/error 둘 다 없으면 즉시 RunnerFailed. 단위 테스트는 **즉시
+    실패**(전체 타임아웃 대기 없음 — 예: 짧은 벽시계 상한 단언)를 잠근다
+    (리뷰 반영 — 지연시간 개선으로 분류).
+- 매트릭스 REQ-021 🔴→🟢 갱신.
+
 ## 리뷰 기록 (2026-08-05, 3-벤더)
 
 Sonnet(본)·Gemini·Sonnet(Cursor 인증 실패 폴백). 판정: 전 항목 채택, 기각 0.
@@ -664,3 +721,10 @@ metadata_captured_at 분리, 음성 통제 문자열 레벨 확정.
 
 전 태스크 후: 전체 스위트 green → 최종 전체 브랜치 리뷰(스펙 준수+품질) →
 fix wave → PR → CI green → 리베이스 머지(인박스 1회 확인, safe_default=머지).
+
+## 증분 1 리뷰 기록 (2026-08-05, 3-벤더)
+
+design spec "증분 1 리뷰 기록" 참조 — Task 7/8에 반영된 항목: 모순검사 위치
+제약(파싱 직후), REQ-014 키 집합 단언 갱신 편입, K-19 문서 게이트 명시
+스텝(구 문구 부재·profile-schema 포함), guide labeling_cost 단락 전체 교체,
+REQ-010 음성 통제 확장, _wait_response 즉시 실패 단언.
