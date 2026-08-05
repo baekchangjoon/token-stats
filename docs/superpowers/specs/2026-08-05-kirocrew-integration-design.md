@@ -84,7 +84,7 @@ rendered:false 패턴과 다름을 명시(그쪽은 "plan 대화는 있는데 �
   블록에 `"cost_basis": "provider_reported"`를 담는다(credits는 backend
   metering 실측 — 구분 유지).
 - **합계 행** + `n_records`/`n_skipped_lines`/`n_skipped_shards`.
-- **slot(세션)별 상위 표**: `| slot | 턴 | credits | context 피크(used/window) |`
+- **slot(세션)별 상위 표**: `| slot | 턴 | credits | peak_context_used | context_window |`
   — 상위 8개(credits 내림차순). slot은 그대로 표기(kirocrew 세션 키).
 - 절 머리말에 라벨 명시: "kirocrew 사용량 로그 실측(measured) — 턴 단위 provider
   집계. approx 층과 독립".

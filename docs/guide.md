@@ -260,6 +260,8 @@ stage-stats --profile my-experiment.toml --runs runs/ --reps 1 2 3 --out report.
 분석 대상 프로젝트의 Claude Code 세션 key(작업 디렉터리) 밖에서 실행하는 것을
 권장한다** — 같은 프로젝트 디렉터리에서 라벨링 세션을 돌리면 그 트랜스크립트가
 `tokenstats-ledger`의 다음 원장 스캔에 실험 run처럼 섞여 들어갈 위험이 있다.
+kiro 러너가 ACP 경로로 성공하면 이 라벨링 비용은 stderr 공시를 넘어
+`boundaries.json`의 `labeling_cost` 메타로 실측·기록된다 — §11 참고.
 
 ## 11. kirocrew 사용량 로그 (measured)
 
