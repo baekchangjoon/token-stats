@@ -1,5 +1,8 @@
 """segmentation REQ-017~019/020~023 — tokenstats-segment CLI: 러너 공유 모듈·
-플랫폼 매칭·라벨링 가드·boundaries.json 계약·비용 분리 표기."""
+플랫폼 매칭·라벨링 가드·boundaries.json 계약·비용 분리 표기.
+
+kirocrew REQ-014~017(cli_segment 배선 — kiro ACP 디폴트·chat 폴백·
+labeling_cost)도 이 파일에 함께 둔다(요구사항명세 매트릭스 배치 그대로)."""
 import json
 import os
 import stat
@@ -8,11 +11,13 @@ from pathlib import Path
 
 import pytest
 
+import tests.helpers.acp_stub as acp_stub_mod
 from tokenstats.core import runner as runner_mod
 from tokenstats.core.runner import RUNNERS, RunnerFailed, run_runner
 from tokenstats.segment.labeler import verify
 
 from tests.fixtures.kiro.build import build_sqlite, plan_conv
+from tests.helpers.acp_stub import write_acp_stub
 
 REPO = Path(__file__).resolve().parent.parent.parent
 BIN = REPO / ".venv" / "bin" / "tokenstats-segment"
@@ -307,11 +312,19 @@ def test_seg_req018_guard_violation_exit1_e2e(tmp_path, bad_segments):
 
 def test_seg_req021_platform_default_runner(tmp_path):
     """kiro 입력 + PATH에 kiro-cli 스텁만 → kiro-cli 스텁이 호출됨(스텁이 호출
-    마커 파일을 남기는 방식으로 확인); --runner claude 지정 시 claude 스텁 호출."""
+    마커 파일을 남기는 방식으로 확인); --runner claude 지정 시 claude 스텁 호출.
+
+    kirocrew REQ-014 이후: 이 `_write_stub` 더미는 서브커맨드(acp/chat)를 분기
+    하지 않고 항상 같은 응답을 내므로, ACP 프로토콜 왕복(initialize 응답 등)에
+    실패해 `kiro ACP 불가` 폴백을 거쳐 결국 이 kiro-cli 스텁이 `chat` 서브커맨드로
+    다시 호출된다 — "kiro 입력이면 kiro-cli 스텁이 선택된다"는 이 테스트의
+    본래 취지(claude 스텁이 아니다)는 여전히 유지된다(ACP 성공 경로 자체는
+    REQ-014의 acp_stub 기반 E2E test_kc_req014_*가 전담)."""
     db, cid = _kiro_db(tmp_path)
     profile = _profile_with_schema(tmp_path)
 
-    # 기본 러너: kiro 입력이면 PATH에 kiro-cli 스텁만 있어도 그 스텁이 선택된다.
+    # 기본 러너: kiro 입력이면 PATH에 kiro-cli 스텁만 있어도 그 스텁이 선택된다
+    # (ACP 실패→chat 폴백을 거치더라도 최종적으로 kiro-cli 스텁이 호출됨).
     out1 = tmp_path / "b1.json"
     bin_dir1 = tmp_path / "bin1"
     kiro_marker = tmp_path / "kiro-cli.called"
@@ -396,3 +409,162 @@ def test_seg_i1_missing_conversation_id_exit2(tmp_path):
     assert p.returncode == 2
     assert "no-such-conversation" in p.stderr
     assert not out.exists()
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# kirocrew REQ-014~017 — kiro 라벨링 ACP 디폴트 + chat 폴백 + labeling_cost
+# (Task 5). Task 4의 tests/helpers/acp_stub.py를 재사용한다 — kiro 입력엔
+# _kiro_db()/_KIRO_VALID_STDOUT(turn 1 "plan 실행")을 그대로 쓴다.
+# ══════════════════════════════════════════════════════════════════════════
+
+def _write_acp_stub_with_chat_json(bin_dir: Path, *, variant: str, chat_stdout: dict) -> Path:
+    """`write_acp_stub`을 그대로 호출해 acp 서브커맨드는 Task 4 계약대로 두고,
+    chat 서브커맨드가 찍는 고정 문구("stub chat 응답" — acp_stub.py는 Task 5를
+    위해 수정하지 않는다는 계약)만 생성된 스크립트 아티팩트에서 유효 segments
+    JSON으로 치환한다. REQ-015 "chat 폴백 성공" 경로가 CLI의 parse_output(JSON
+    파싱)·verify() 가드까지 통과해 boundaries.json이 실제로 쓰여야
+    labeling_cost를 검사할 수 있기 때문 — acp_stub.py 모듈 자체는 건드리지
+    않는다."""
+    script_path = write_acp_stub(bin_dir, variant=variant, chat_ok=True)
+    content = script_path.read_text(encoding="utf-8")
+    marker = 'print("stub chat 응답")'
+    assert marker in content, "acp_stub.py의 chat 고정 문구가 바뀌면 이 패치가 깨진다"
+    patched = content.replace(
+        marker, f"print({json.dumps(chat_stdout, ensure_ascii=False)!r})")
+    script_path.write_text(patched, encoding="utf-8")
+    return script_path
+
+
+def test_kc_req014_acp_default_for_kiro(tmp_path, monkeypatch):
+    """kiro 입력 + ok 스텁: 러너 미지정과 --runner kiro 모두 ACP 경로 사용
+    (스텁 acp 호출 마커) + boundaries에 labeling_cost.source=="acp_metering"."""
+    db, cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+    # ok 변형이 방출하는 응답 텍스트(ANSWER_TEXT)를 이 프로파일의 유효
+    # segments JSON으로 몽키패치한다 — write_acp_stub의 _render_source가 이
+    # 모듈 전역을 호출 시점에 참조하므로, 호출 전에 패치하면 생성된 스크립트에
+    # 반영된다(REQ-014/017 공용, ANSWER_TEXT 원래 값은 JSON이 아니라 CLI의
+    # parse_output을 통과할 수 없다).
+    monkeypatch.setattr(acp_stub_mod, "ANSWER_TEXT",
+                        json.dumps(_KIRO_VALID_STDOUT, ensure_ascii=False))
+
+    for label, extra_args in [("default", []), ("explicit", ["--runner", "kiro"])]:
+        out = tmp_path / f"boundaries_{label}.json"
+        bin_dir = tmp_path / f"bin_{label}"
+        acp_stub_mod.write_acp_stub(bin_dir, variant="ok")
+
+        p = subprocess.run(
+            [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+             "--out", str(out)] + extra_args,
+            capture_output=True, text=True, env=_stub_env(bin_dir))
+
+        assert p.returncode == 0, p.stderr
+        # ACP 경로가 실제로 쓰였다는 마커 — REQ-017의 실측 비용 stderr 줄은
+        # ACP 성공 시에만 찍힌다(chat 폴백은 이 줄을 내지 않는다).
+        assert "라벨링 실측 비용:" in p.stderr
+        boundaries = json.loads(out.read_text())
+        # REQ-016: ACP 성공 시 4개 키(credits/turn_duration_ms/context_usage_pct/
+        # source) 전부 — 부분 키만 있는 상태로 조용히 통과하면 안 된다.
+        assert set(boundaries["labeling_cost"]) == {
+            "credits", "turn_duration_ms", "context_usage_pct", "source"}
+        assert boundaries["labeling_cost"]["source"] == "acp_metering"
+
+
+def test_kc_req015_chat_fallback(tmp_path):
+    """acp_fails 스텁 → chat 폴백 성공 + stderr 폴백 공시 +
+    labeling_cost.source=="unavailable"."""
+    db, cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    _write_acp_stub_with_chat_json(bin_dir, variant="acp_fails",
+                                   chat_stdout=_KIRO_VALID_STDOUT)
+
+    p = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+         "--out", str(out)],
+        capture_output=True, text=True, env=_stub_env(bin_dir))
+
+    assert p.returncode == 0, p.stderr
+    assert "kiro ACP 불가(" in p.stderr
+    assert "kiro-cli chat 폴백, 라벨링 비용 실측 없음" in p.stderr
+    assert "라벨링 실측 비용:" not in p.stderr   # REQ-017: 폴백엔 실측 줄이 없다
+    boundaries = json.loads(out.read_text())
+    assert boundaries["labeling_cost"] == {"source": "unavailable"}
+
+
+def test_kc_req015_both_fail_exit3(tmp_path):
+    """write_acp_stub(variant="acp_fails", chat_ok=False) → exit 3 (기존 외곽
+    except가 폴백 재실패를 잡는다 — K-10)."""
+    db, cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    write_acp_stub(bin_dir, variant="acp_fails", chat_ok=False)
+
+    p = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+         "--out", str(out)],
+        capture_output=True, text=True, env=_stub_env(bin_dir))
+
+    assert p.returncode == 3
+    assert "kiro ACP 불가(" in p.stderr   # 폴백 시도는 했다는 공시가 남는다
+    assert not out.exists()
+
+
+def test_kc_req016_labeling_cost_always_present(tmp_path):
+    """claude 러너(CC 입력) → labeling_cost=={"source":"unavailable"}; 기존
+    boundaries 키 불변(segmentation 소비 테스트 green 유지가 잠금)."""
+    runs = _cc_run_dir(tmp_path, "run1")
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    _write_stub(bin_dir, "claude", _VALID_STDOUT, tmp_path / "claude.called")
+
+    p = subprocess.run(
+        [str(BIN), "--runs", str(runs), "--run-id", "run1", "--profile", str(profile),
+         "--out", str(out)],
+        capture_output=True, text=True, env=_stub_env(bin_dir))
+
+    assert p.returncode == 0, p.stderr
+    boundaries = json.loads(out.read_text())
+    assert boundaries["labeling_cost"] == {"source": "unavailable"}
+    # 기존 키 불변 — labeling_cost 가산이 기존 소비 경로를 무파괴함을 못박는다.
+    assert boundaries["target"] == {"platform": "cc", "id": "run1", "n_turns": 2}
+    assert boundaries["runner"] == "claude"
+    assert boundaries["profile"] == "seg-test"
+    assert boundaries["generated_at"]
+    assert boundaries["segments"] == _VALID_STDOUT["segments"]
+
+
+def test_kc_req017_cost_notice_lines(tmp_path, monkeypatch):
+    """ACP 성공: 기존 _COST_NOTICE 문구 + 별도 실측 줄. 폴백: 기존 문구만."""
+    db, cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+
+    # ACP 성공 경로 — 기존 문구 + 별도의 두 번째 실측 줄.
+    monkeypatch.setattr(acp_stub_mod, "ANSWER_TEXT",
+                        json.dumps(_KIRO_VALID_STDOUT, ensure_ascii=False))
+    out_ok = tmp_path / "b_ok.json"
+    bin_ok = tmp_path / "bin_ok"
+    acp_stub_mod.write_acp_stub(bin_ok, variant="ok")
+    p_ok = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+         "--out", str(out_ok)],
+        capture_output=True, text=True, env=_stub_env(bin_ok))
+    assert p_ok.returncode == 0, p_ok.stderr
+    assert "측정 대상 비용과 무관하며 합산되지 않습니다" in p_ok.stderr   # 기존 REQ-023 문구
+    assert "라벨링 실측 비용:" in p_ok.stderr and "credits — 측정 대상 비용과 무관" in p_ok.stderr
+
+    # 폴백 경로 — 기존 문구만, 실측 줄 없음.
+    out_fb = tmp_path / "b_fb.json"
+    bin_fb = tmp_path / "bin_fb"
+    _write_acp_stub_with_chat_json(bin_fb, variant="acp_fails",
+                                   chat_stdout=_KIRO_VALID_STDOUT)
+    p_fb = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+         "--out", str(out_fb)],
+        capture_output=True, text=True, env=_stub_env(bin_fb))
+    assert p_fb.returncode == 0, p_fb.stderr
+    assert "측정 대상 비용과 무관하며 합산되지 않습니다" in p_fb.stderr
+    assert "라벨링 실측 비용:" not in p_fb.stderr

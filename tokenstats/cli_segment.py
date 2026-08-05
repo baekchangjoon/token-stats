@@ -12,6 +12,14 @@ core/kiro.py), 프로파일의 `[stage_schema]` 선언 어휘로 LLM 러너(core
 매번 명시하고, boundaries.json의 러너·생성 시각 메타로 분석 셀렉션에서 식별·
 제외할 수 있게 한다.
 
+**kiro ACP 디폴트 + chat 폴백 + labeling_cost(kirocrew REQ-014~017)**: 러너가
+`kiro`이면 먼저 ACP(`core/acp_runner.py::run_kiro_acp`)로 시도한다 — 성공하면
+credits 등 실측 usage를 boundaries.json의 `labeling_cost`로 pass-through하고
+실측 비용을 별도 stderr 줄로 병기한다. ACP가 실패하면(RunnerFailed) stderr에
+사유를 공시하고 기존 `kiro-cli chat` 폴백으로 내려간다(그 재실패는 기존
+exit 3 계약이 그대로 잡는다) — 이때·kiro 외 러너에서는 `labeling_cost`가
+`{"source": "unavailable"}`이다. `labeling_cost` 키는 항상 존재한다.
+
 종료코드: 0 성공 / 1 가드 위반(REQ-018) / 2 설정 오류(입력 쌍·프로파일) /
 3 러너 실패. 가드 위반(프롬프트·모델 문제)과 러너 실패(환경 문제)를 구분해야
 대응이 갈린다 — narrate와 동일 관례.
@@ -23,6 +31,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tokenstats.core.acp_runner import run_kiro_acp
 from tokenstats.core.cli_paths import exit2_if_outdir
 from tokenstats.core.kiro import load_conversation, to_sequence
 from tokenstats.core.profile import ProfileError, builtin_names, load_profile
@@ -132,8 +141,27 @@ def main(argv=None) -> int:
 
     print(_COST_NOTICE, file=sys.stderr)
 
+    # kirocrew REQ-014~017: kiro 러너는 ACP(run_kiro_acp) 경로를 먼저 시도한다
+    # — 성공하면 usage 메타(credits 등)를 labeling_cost로 pass-through하고
+    # 실측 비용을 별도 stderr 줄로 병기한다(REQ-017). ACP가 RunnerFailed로
+    # 실패하면(핸드셰이크 불가·metering 미수신 등) 기존 kiro-cli chat 폴백으로
+    # 내려간다(REQ-015) — 그 재실패는 기존 exit 3 계약(K-10)이 그대로 잡는다.
+    # kiro 외 러너는 labeling_cost가 항상 {"source": "unavailable"}이다(REQ-016).
+    prompt = build_prompt(seq, schema)
+    labeling_cost = {"source": "unavailable"}
     try:
-        stdout = run_runner(runner, build_prompt(seq, schema))
+        if runner == "kiro":
+            try:
+                stdout, usage = run_kiro_acp(prompt)
+                labeling_cost = dict(usage)   # credits/turn_duration_ms/context_usage_pct/source
+                print(f"라벨링 실측 비용: {usage['credits']} credits — 측정 대상 비용과 무관",
+                     file=sys.stderr)
+            except RunnerFailed as e:
+                print(f"kiro ACP 불가({e}) — kiro-cli chat 폴백, 라벨링 비용 실측 없음",
+                     file=sys.stderr)
+                stdout = run_runner(runner, prompt)   # 재실패는 바깥 except가 잡는다
+        else:
+            stdout = run_runner(runner, prompt)
     except RunnerFailed as e:
         print(f"tokenstats-segment: 러너 실패 — {e}", file=sys.stderr)
         return 3
@@ -158,6 +186,7 @@ def main(argv=None) -> int:
         "runner": runner,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "segments": segments,
+        "labeling_cost": labeling_cost,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(boundaries, ensure_ascii=False, indent=2))
