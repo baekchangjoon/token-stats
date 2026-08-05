@@ -209,15 +209,24 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: 실패 모드 전부 `RunnerFailed`: 실행 파일 부재, 스폰 실패, 핸드셰이크·
-  세션·프롬프트 타임아웃, 프로세스 비정상 종료, 빈 응답 텍스트. **stdout의
-  비-JSON 줄(로그 혼입)은 실패가 아니라 무시-계속**(리더가 크래시하지 않는다 —
-  ok 스텁이 이 케이스를 상시 방출해 검증). 클라이언트발 JSON-RPC 요청(id 있는
-  수신 메시지)에는 즉시 -32601 오류 응답(데드락 방지). 정리는 모든 경로에서
+  세션·프롬프트 타임아웃, 프로세스 비정상 종료, 빈 응답 텍스트, **metadata
+  미수신**(`_kiro.dev/metadata` 알림이 턴 동안 한 번도 오지 않음 — meteringUsage
+  프레임 0건. Task 4 self-review에서 발견된 신규 계약: 측정 실패를 `credits=0.0`
+  조용한 성공으로 반환하면 "0원 확정"으로 둔갑하므로 fail-fast한다. 실패 사유
+  문구에 "metering"을 포함해 다른 실패 사유와 구분 가능해야 한다 — Task 5가 이
+  사유를 chat 폴백 stderr 공시에 실어 노출한다). **stdout의 비-JSON 줄(로그
+  혼입)은 실패가 아니라 무시-계속**(리더가 크래시하지 않는다 — ok 스텁이 이
+  케이스를 상시 방출해 검증). 클라이언트발 JSON-RPC 요청(id 있는 수신
+  메시지)에는 즉시 -32601 오류 응답(데드락 방지). 정리는 모든 경로에서
   프로세스 terminate→kill + **임시 cwd rmtree**(자원 누수 방지), 리더 스레드
   daemon+join.
 - 수용기준:
   - Given 각 실패 모드 스텁(즉시 종료/무응답/빈 텍스트), When run_kiro_acp,
     Then RunnerFailed + 사유. (테스트명 `test_kc_req013a_*`)
+  - Given **metadata 미수신 스텁 변형**(`no_metadata` — 텍스트는 정상 방출,
+    `_kiro.dev/metadata` 0건), When run_kiro_acp, Then RunnerFailed + 사유에
+    "metering" 포함(credits=0으로 조용히 성공 반환하지 않음).
+    (테스트명 `test_kc_req013a_no_metadata_raises`)
   - Given **클라이언트발 요청 주입 스텁 변형**(prompt 처리 중 id 있는 요청
     1건 송신 — 스텁 사양의 명시 변형), When 실행, Then -32601 응답이 스텁에
     도달하고 턴이 정상 완료된다. (테스트명 `test_kc_req013b_*`)

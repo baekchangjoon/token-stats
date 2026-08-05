@@ -16,8 +16,13 @@
 
 variant(acp 분기 동작):
 
-- `"ok"`: 정상 왕복. initialize 응답 직후 **비-JSON 로그 줄 1개**를 섞어 방출해
-  리더의 "무시하고 계속" 계약을 상시 검증한다(REQ-013).
+- `"ok"`: 정상 왕복. initialize 응답 직후 **비-JSON 로그 줄 1개** + **JSON이지만
+  object가 아닌 배열 줄 1개**를 섞어 방출해 리더의 "무시하고 계속" 계약을
+  두 형태 모두 상시 검증한다(REQ-013).
+- `"no_metadata"`: 핸드셰이크·텍스트 응답은 정상이나 `_kiro.dev/metadata`
+  알림을 **한 번도** 방출하지 않는다 — "metering 미수신 시 credits=0을 조용히
+  성공 반환하지 않고 RunnerFailed로 fail-fast한다"는 계약(REQ-013 확장,
+  self-review 발견) 검증용.
 - `"late_metadata"`: `_kiro.dev/metadata` 알림을 session/prompt **응답 뒤**에
   방출 — 유예 드레인(REQ-012) 검증용.
 - `"multi_metadata"`: 응답 **전**에 부분 metadata(credit 절반, turnDurationMs
@@ -46,8 +51,8 @@ from pathlib import Path
 
 _HANDSHAKE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "acp" / "handshake.json"
 
-_VARIANTS = {"ok", "late_metadata", "multi_metadata", "client_request", "acp_fails", "empty",
-             "hang", "die"}
+_VARIANTS = {"ok", "late_metadata", "multi_metadata", "no_metadata", "client_request",
+             "acp_fails", "empty", "hang", "die"}
 
 ANSWER_TEXT = "stub kiro-cli 응답 텍스트"
 
@@ -140,8 +145,10 @@ def main():
     send({{"jsonrpc": "2.0", "id": req["id"], "result": INIT_RESULT}})
 
     if VARIANT == "ok":
-        # 비-JSON 로그 줄 혼입 — 리더의 "무시하고 계속" 계약 상시 검증(REQ-013).
+        # 비-JSON 로그 줄 + JSON이지만 object가 아닌 배열 줄 혼입 — 리더의
+        # "무시하고 계속" 계약을 두 형태 모두 상시 검증한다(REQ-013).
         print("[stub-log] noise line — not JSON-RPC", flush=True)
+        send([1, 2, "noise-array-frame-not-an-object"])
 
     # ---- session/new ----
     line = read_line()
@@ -215,6 +222,11 @@ def main():
         send({{"jsonrpc": "2.0", "id": req["id"], "result": {{"stopReason": "end_turn"}}}})
         time.sleep(0.3)
         emit_final_metadata(_total_credit() - half)  # 응답 후, turnDurationMs 포함(최종)
+    elif VARIANT == "no_metadata":
+        # 텍스트는 정상 방출하되 _kiro.dev/metadata를 한 번도 보내지 않는다 —
+        # metering 미수신 fail-fast 계약(REQ-013 확장) 검증용.
+        emit_update()
+        send({{"jsonrpc": "2.0", "id": req["id"], "result": {{"stopReason": "end_turn"}}}})
     else:
         emit_update()
         emit_metadata()

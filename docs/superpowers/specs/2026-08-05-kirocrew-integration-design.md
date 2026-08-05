@@ -163,9 +163,14 @@ kirocrew에 없음) — 독립 절이다. 단계 귀속(segmentation)과의 결�
   meteringUsage가 응답 뒤에 도착하는 순서 race 대비(순서-비의존 계약). 프로세스
   정리는 finally에서 terminate→(유예)→kill.
 - 실패 모드는 전부 `RunnerFailed`(core/runner.py의 것 재사용): 스폰 실패,
-  핸드셰이크/세션/프롬프트 타임아웃, 비정상 종료, 빈 텍스트. `--agent`는
-  넘기지 않는다(PoC 확인: 미지정이 가장 호환 — kirocrew 에이전트 설정 유무와
-  무관하게 동작).
+  핸드셰이크/세션/프롬프트 타임아웃, 비정상 종료, 빈 텍스트, **metadata
+  미수신**(Task 4 self-review 발견 — `_kiro.dev/metadata` 알림이 턴 동안 한
+  번도 오지 않으면 `credits=0.0`으로 조용히 성공 반환하지 않고 실패 처리한다.
+  사유: 위 "턴마다 방출한다"는 §배경 1의 불변식이 깨진 상태는 프로토콜 이상
+  징후이지 "크레딧 0"이 아니다 — fail-fast가 거짓 0보다 정직하다. 실패 사유에
+  "metering"을 포함해 다른 실패와 구분 가능해야 하고, cli_segment는 이 사유를
+  chat 폴백 stderr 공시에 실어 노출한다). `--agent`는 넘기지 않는다(PoC 확인:
+  미지정이 가장 호환 — kirocrew 에이전트 설정 유무와 무관하게 동작).
 
 **cli_segment 배선(폴백 정책).** **선택된 러너가 `kiro`이면**(플랫폼 기본이든
 `--runner kiro` 명시든 — 리뷰 반영) 다음 경로:
