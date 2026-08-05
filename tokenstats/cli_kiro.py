@@ -45,7 +45,8 @@ def _parse(argv):
                          "생략 시 KIROCREW_HOME(또는 ~/.kiro/crew) 자동 탐지를 시도한다"
                          " (kirocrew REQ-003~008)")
     ap.add_argument("--no-kirocrew", action="store_true",
-                    help="kiro-stats의 kirocrew 사용량 로그 자동 탐지만 억제한다"
+                    help="kiro-stats의 kirocrew 사용량 로그를 끈다 — 자동 탐지와"
+                         " 프로파일 [paths] 명시 지정 둘 다 억제"
                          "(결과는 소스 부재와 동일). --kirocrew-usage와 동시 지정은"
                          " exit 2 모순 처리, 프로파일 [paths] kirocrew_usage 대비는"
                          " CLI가 이긴다(억제 적용). tokenstats-segment의 ACP 라벨링"
