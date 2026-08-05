@@ -5,9 +5,12 @@ REQ-016(unknown 모드 비용 생략), REQ-017(설치된 콘솔 스크립트)을
 음성 통제(test_e2e_plan_no_usd_no_token_cols)가 정직성 게이트의 최종 관문이다.
 """
 import json
+import os
 import subprocess
 import textwrap
 from pathlib import Path
+
+import pytest
 
 from tests.fixtures.kiro import build
 from tests.fixtures.kirocrew import build as kcbuild
@@ -550,6 +553,47 @@ def test_kc_req005_explicit_missing_dir_exit2(tmp_path):
     assert str(a_file) in p2.stderr
 
 
+@pytest.mark.skipif(os.getuid() == 0, reason="root는 chmod 0o000를 무시(REQ-001 배경 동일 사유)")
+def test_kc_req005_explicit_permission_denied_exit2(tmp_path):
+    """리뷰 반영: is_dir()는 통과해도 열거(iterdir) 단계에서 권한으로 실패할 수
+    있다 — raw PermissionError traceback이 아니라 exit 2 + 사유(REQ-005와
+    동일 규약)."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="r5p")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "2026-08-01.jsonl").write_text("{}\n")
+    os.chmod(locked, 0o000)
+    try:
+        p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+                  "--kirocrew-usage", str(locked)], cwd=tmp_path)
+        assert p.returncode == 2
+        assert "Traceback" not in p.stderr
+        assert str(locked) in p.stderr
+    finally:
+        os.chmod(locked, 0o755)
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root는 chmod 0o000를 무시(REQ-001 배경 동일 사유)")
+def test_kc_req006_autodetect_permission_denied_no_crash(tmp_path, monkeypatch):
+    """자동 탐지는 kirocrew 미사용자에게 무해해야 한다(REQ-007 취지) — 기본
+    위치가 존재하지만 열거 권한이 없으면 exit 2로 막지 않고 조용히 미발동."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r6p")
+    home = tmp_path / "home_locked"
+    kc = home / "usage" / "tokens"
+    kc.mkdir(parents=True)
+    (kc / "2026-08-01.jsonl").write_text("{}\n")
+    os.chmod(kc, 0o000)
+    monkeypatch.setenv("KIROCREW_HOME", str(home))
+    try:
+        p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
+                 cwd=tmp_path)
+        assert p.returncode == 0, p.stderr
+        assert "Traceback" not in p.stderr
+        assert "kirocrew" not in json.loads(js.read_text())
+    finally:
+        os.chmod(kc, 0o755)
+
+
 def test_kc_req006_autodetect_and_precedence(tmp_path, monkeypatch):
     """KIROCREW_HOME→유효 픽스처 + 미선언 → 자동 사용 + auto_detected true +
     머리말 공시. 명시 A + env B(둘 다 유효) → A 사용·auto_detected false.
@@ -610,6 +654,7 @@ def test_kc_req007_absent_byte_identical(tmp_path):
     p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
              cwd=tmp_path)
     assert p.returncode == 0, p.stderr
+    assert p.stderr == "", "kirocrew 미도입 시 stderr도 byte 동일(빈 문자열)이어야 한다"
     golden = (GOLDEN / "kiro-stats.demo.md").read_text()
     assert out.read_text() == golden, "kirocrew 미선언·부재 시 기존 골든과 byte 동일해야 한다"
     assert "kirocrew" not in json.loads(js.read_text())

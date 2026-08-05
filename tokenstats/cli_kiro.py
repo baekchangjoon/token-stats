@@ -85,13 +85,25 @@ def main(argv=None) -> int:
         if not kc_dir.is_dir():           # 부재 + 파일 경로 모두 exit 2 (리뷰 반영)
             print(f"--kirocrew-usage 경로가 디렉터리가 아닙니다: {kc_dir}", file=sys.stderr)
             return 2
-        recs, nl, ns = crew_ledger.load_records(kc_dir)
+        try:
+            recs, nl, ns = crew_ledger.load_records(kc_dir)
+        except OSError as e:
+            # 리뷰 반영: is_dir()는 통과해도 열거(iterdir) 단계에서 권한 등으로
+            # 실패할 수 있다 — REQ-005와 동일하게 raw traceback 대신 exit 2 진단.
+            print(f"--kirocrew-usage 경로를 읽을 수 없습니다: {kc_dir} ({e})", file=sys.stderr)
+            return 2
         kirocrew_block = crew_view.build(recs, nl, ns, kc_dir.resolve(),
                                          auto_detected=False)   # 레코드 0이어도 빈 블록
     else:
         auto_dir = crew_ledger.default_usage_dir()
         if auto_dir.is_dir():
-            recs, nl, ns = crew_ledger.load_records(auto_dir)
+            try:
+                recs, nl, ns = crew_ledger.load_records(auto_dir)
+            except OSError:
+                # 자동 탐지는 kirocrew 미사용자에게 무해해야 한다(REQ-007) —
+                # 권한 등으로 열거가 실패해도 명시 경로처럼 exit 2로 막지 않고
+                # 조용히 미발동(부재와 동일 취급)한다.
+                recs = []
             if recs:                       # 유효 레코드 ≥1 게이트 (REQ-006)
                 kirocrew_block = crew_view.build(recs, nl, ns, auto_dir.resolve(),
                                                  auto_detected=True)
