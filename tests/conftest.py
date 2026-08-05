@@ -19,6 +19,15 @@ PY = str(REPO / ".venv" / "bin" / "python")
 SUT = REPO / "examples" / "demo" / "sut"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_kirocrew_home(monkeypatch, tmp_path):
+    """kirocrew REQ-011 — 개발 머신·CI의 실존 ~/.kiro/crew가 어떤 테스트에도
+    영향을 못 주도록 KIROCREW_HOME을 존재하지 않는 tmp 하위 경로로 고정한다.
+    함수 스코프 monkeypatch라 테스트별 자동 복원된다(누수 없음). 개별 테스트는
+    자기 monkeypatch.setenv/delenv로 덮어쓴다(REQ-002의 delenv 케이스 포함)."""
+    monkeypatch.setenv("KIROCREW_HOME", str(tmp_path / "no-kirocrew-here"))
+
+
 @pytest.fixture(scope="session")
 def repo() -> Path:
     return REPO
