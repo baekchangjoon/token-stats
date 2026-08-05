@@ -17,8 +17,15 @@ core/kiro.py), 프로파일의 `[stage_schema]` 선언 어휘로 LLM 러너(core
 credits 등 실측 usage를 boundaries.json의 `labeling_cost`로 pass-through하고
 실측 비용을 별도 stderr 줄로 병기한다. ACP가 실패하면(RunnerFailed) stderr에
 사유를 공시하고 기존 `kiro-cli chat` 폴백으로 내려간다(그 재실패는 기존
-exit 3 계약이 그대로 잡는다) — 이때·kiro 외 러너에서는 `labeling_cost`가
-`{"source": "unavailable"}`이다. `labeling_cost` 키는 항상 존재한다.
+exit 3 계약이 그대로 잡는다). `labeling_cost` 키는 항상 존재한다.
+
+**이중 과금 회계(kirocrew REQ-021, 증분 1)**: `labeling_cost`에 항상
+`acp_attempted` bool을 싣는다 — kiro 러너는 애초에 ACP를 시도하므로 초기값이
+`True`, kiro 외 러너는 `False`다. ACP가 턴을 과금한 **뒤** 실패해 chat 폴백이
+두 번째 과금 턴을 돌리는 경우가 있으므로(ACP metering 미수신 등), 폴백
+경로에서도 `acp_attempted`는 초기값(`True`)을 유지해 "ACP 턴이 이미 과금됐을
+수 있음"을 기계 판독 가능하게 보존한다 — ACP 성공 시에는 pass-through dict에
+`acp_attempted: True`를 추가한다.
 
 종료코드: 0 성공 / 1 가드 위반(REQ-018) / 2 설정 오류(입력 쌍·프로파일) /
 3 러너 실패. 가드 위반(프롬프트·모델 문제)과 러너 실패(환경 문제)를 구분해야
@@ -146,18 +153,26 @@ def main(argv=None) -> int:
     # 실측 비용을 별도 stderr 줄로 병기한다(REQ-017). ACP가 RunnerFailed로
     # 실패하면(핸드셰이크 불가·metering 미수신 등) 기존 kiro-cli chat 폴백으로
     # 내려간다(REQ-015) — 그 재실패는 기존 exit 3 계약(K-10)이 그대로 잡는다.
-    # kiro 외 러너는 labeling_cost가 항상 {"source": "unavailable"}이다(REQ-016).
+    # kirocrew REQ-021(증분 1): acp_attempted는 kiro 러너면 True로 시작한다 —
+    # ACP가 턴을 과금한 뒤 실패해 chat 폴백이 두 번째 과금 턴을 돌릴 수 있으므로,
+    # 폴백 경로에서도 이 값을 False로 되돌리지 않고 그대로 유지해 "ACP 턴이 이미
+    # 과금됐을 수 있음"을 보존한다. kiro 외 러너는 애초에 ACP를 시도하지 않으므로
+    # False다.
     prompt = build_prompt(seq, schema)
-    labeling_cost = {"source": "unavailable"}
+    labeling_cost = {"source": "unavailable", "acp_attempted": runner == "kiro"}
     try:
         if runner == "kiro":
             try:
                 stdout, usage = run_kiro_acp(prompt)
-                labeling_cost = dict(usage)   # credits/turn_duration_ms/context_usage_pct/source
+                # credits/turn_duration_ms/context_usage_pct/source pass-through
+                # + acp_attempted=True(REQ-021 — ACP가 실제로 성공했다는 확정값).
+                labeling_cost = dict(usage)
+                labeling_cost["acp_attempted"] = True
                 print(f"라벨링 실측 비용: {usage['credits']} credits — 측정 대상 비용과 무관",
                      file=sys.stderr)
             except RunnerFailed as e:
-                print(f"kiro ACP 불가({e}) — kiro-cli chat 폴백, 라벨링 비용 실측 없음",
+                print(f"kiro ACP 불가({e}) — kiro-cli chat 폴백, "
+                     "라벨링 비용 실측 불가(ACP 턴이 이미 과금됐을 수 있음)",
                      file=sys.stderr)
                 stdout = run_runner(runner, prompt)   # 재실패는 바깥 except가 잡는다
         else:

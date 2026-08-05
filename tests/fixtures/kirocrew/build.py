@@ -20,10 +20,10 @@ def token_record(**overrides) -> dict:
     return rec
 
 
-def write_shards(dir: Path, records_by_date: dict) -> None:
+def write_shards(usage_dir: Path, records_by_date: dict) -> None:
     """{"2026-08-01": [record, ...], ...} → 날짜별 샤드 기록."""
-    dir.mkdir(parents=True, exist_ok=True)
+    usage_dir.mkdir(parents=True, exist_ok=True)
     for date, records in records_by_date.items():
-        with open(dir / f"{date}.jsonl", "w", encoding="utf-8") as f:
+        with open(usage_dir / f"{date}.jsonl", "w", encoding="utf-8") as f:
             for r in records:
                 f.write(json.dumps(r) + "\n")

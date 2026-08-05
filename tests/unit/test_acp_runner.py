@@ -158,6 +158,21 @@ def test_kc_req013b_client_request_rejected(acp_stub, tmp_path, monkeypatch):
     assert received["error"]["code"] == -32601
 
 
+def test_wait_response_malformed_id_frame_fails_immediately(acp_stub):
+    """동승 정리(kirocrew 증분 1, design spec §7) — 대상 id 프레임에 result/error
+    둘 다 없으면(기형 응답) `_wait_response`가 남은 타임아웃을 다 기다리지 않고
+    즉시 RunnerFailed로 실패한다. REQ 미부여(지연시간 개선, "외부 관측 행위
+    불변"인 narrow edge — 최종 결과는 여전히 RunnerFailed→chat 폴백). timeout을
+    넉넉히 크게(10s) 줘도 훨씬 빠르게(<3s) 실패해야 가드가 실제로 즉시-실패
+    경로를 탔음을 증명한다(가드가 없다면 hang과 동일하게 10s까지 대기했을 것)."""
+    acp_stub(variant="malformed_id_frame")
+
+    t0 = time.monotonic()
+    with pytest.raises(RunnerFailed, match="기형"):
+        run_kiro_acp("아무 프롬프트", timeout=10.0, grace=0.2)
+    assert time.monotonic() - t0 < 3.0
+
+
 def test_kc_req018_fixture_meta_and_code_match(handshake):
     """handshake.json에 captured_at/kiro_cli_version 존재 + acp_runner가 보내는
     initialize 파라미터(protocolVersion·clientCapabilities)가 픽스처 캡처 요청과

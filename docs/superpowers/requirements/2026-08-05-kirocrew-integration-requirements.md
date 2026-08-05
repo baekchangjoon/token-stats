@@ -403,12 +403,12 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-018 | 캡처 픽스처 | tests/unit/test_acp_runner.py::test_kc_req018_* | integration | 🟢 green |
 | REQ-019 | 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kc_req019_docs_mention_new_contracts | E2E | 🟢 green |
 | REQ-020 | --no-kirocrew 억제 | tests/e2e/test_kiro_stats.py::test_kc_req020_* | E2E | 🟢 green |
-| REQ-021 | acp_attempted 회계 | tests/e2e/test_segment_cli.py::test_kc_req021_* | E2E | 🔴 red |
+| REQ-021 | acp_attempted 회계 | tests/e2e/test_segment_cli.py::test_kc_req021_* | E2E | 🟢 green |
 
-Coverage: 20/21 green — 증분 1(kirocrew-polish)에서 REQ-020·021 추가로 분모
-21(전부 Must). 본편 19/19는 2026-08-05 PR #2로 마감됐고, 증분 2건 중
-REQ-020은 이번 Task 7에서 🟢, REQ-021은 구현 대기(🔴). (design spec 비목표
-6항은 REQ 미생성.) Task 1: REQ-002·011 🟢.
+Coverage: 21/21 green — 증분 1(kirocrew-polish)에서 REQ-020·021 추가로 분모
+21(전부 Must). 본편 19/19는 2026-08-05 PR #2로 마감됐고, 증분 2건(REQ-020·021)
+모두 🟢로 마감돼 매트릭스 100% 완료. (design spec 비목표 6항은 REQ 미생성.)
+Task 1: REQ-002·011 🟢.
 Task 2: REQ-009·010은 unit green 상태였다가 이번 Task 3에서 E2E까지 통과해
 🟢로 전환. Task 3: REQ-001(E2E 절반 마감)·003~008(전량 신규 E2E)이 🟢로
 전환 — 11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개).
@@ -416,7 +416,11 @@ Task 4: REQ-012·013·018(ACP 러너 + 실기기 캡처 픽스처 + 스텁 서�
 전환 — 14/19. Task 5: REQ-014~017(cli_segment 배선 — kiro ACP 디폴트·chat
 폴백·labeling_cost·비용 문구 병기)이 🟢로 전환 — 18/19. Task 6: REQ-019
 (profile-schema.md/stats-json-contract.md/guide.md/README.md/SKILL.md 2종
-갱신 + 문서 게이트 테스트)이 🟢로 전환 — 19/19, 매트릭스 마감.
+갱신 + 문서 게이트 테스트)이 🟢로 전환 — 19/19. Task 7: REQ-020
+(`--no-kirocrew` 자동 탐지 억제)이 🟢로 전환 — 20/21. Task 8:
+REQ-021(`labeling_cost.acp_attempted` 이중 과금 회계 — ACP 성공/chat 폴백/
+kiro 외 러너 3상태 + K-19 문서 게이트 확장 + REQ-010 음성 통제 확장 +
+동승 정리)이 🟢로 전환 — 21/21, 매트릭스 100% 마감.
 
 ## 커버리지 규칙
 

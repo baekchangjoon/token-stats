@@ -222,11 +222,19 @@ def run_kiro_acp(prompt: str, timeout: float = 300.0, grace: float = 2.0) -> tup
             return False
 
         def _wait_response(target_id: int, phase: str) -> dict:
+            # 동승 정리(kirocrew 증분 1, design spec §7) — 대상 id 프레임에
+            # result/error 둘 다 없으면(기형 응답) 남은 전체 타임아웃을 다
+            # 기다리지 않고 즉시 실패한다. 파손 모드는 어차피 chat 폴백으로
+            # 흡수되므로 지연시간 개선일 뿐 실패 계약 자체는 바뀌지 않는다.
             while True:
                 obj = _next_frame(phase)
                 if _handle_if_client_request(obj):
                     continue
-                if obj.get("id") == target_id and ("result" in obj or "error" in obj):
+                if obj.get("id") == target_id:
+                    if "result" not in obj and "error" not in obj:
+                        raise RunnerFailed(
+                            f"ACP {phase} 응답 프레임이 기형(id={target_id} 매칭이지만 "
+                            f"result/error 둘 다 없음): {obj!r}")
                     if "error" in obj:
                         raise RunnerFailed(f"ACP {phase} 오류 응답: {obj['error']}")
                     result = obj["result"]

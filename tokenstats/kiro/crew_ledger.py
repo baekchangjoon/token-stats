@@ -18,7 +18,7 @@ def default_usage_dir() -> Path:
     return base / "usage" / "tokens"
 
 
-def load_records(dir: Path) -> tuple[list[dict], int, int]:
+def load_records(usage_dir: Path) -> tuple[list[dict], int, int]:
     """(tokens 레코드, 파싱 불가 줄 수, 실패 샤드 수).
 
     유효한 비-tokens 레코드는 정상 무시(무카운트) — kirocrew가 같은 샤드에
@@ -28,9 +28,9 @@ def load_records(dir: Path) -> tuple[list[dict], int, int]:
     records: list[dict] = []
     n_lines = 0
     n_shards = 0
-    if not dir.is_dir():                  # 방어 가드 — 독립 호출 안전 (리뷰 반영)
+    if not usage_dir.is_dir():            # 방어 가드 — 독립 호출 안전 (리뷰 반영)
         return records, n_lines, n_shards
-    for p in sorted(dir.iterdir()):
+    for p in sorted(usage_dir.iterdir()):
         if not _SHARD_RE.match(p.name):
             continue
         try:

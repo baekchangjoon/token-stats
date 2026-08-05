@@ -463,11 +463,12 @@ def test_kc_req014_acp_default_for_kiro(tmp_path, monkeypatch):
         # ACP 성공 시에만 찍힌다(chat 폴백은 이 줄을 내지 않는다).
         assert "라벨링 실측 비용:" in p.stderr
         boundaries = json.loads(out.read_text())
-        # REQ-016: ACP 성공 시 4개 키(credits/turn_duration_ms/context_usage_pct/
-        # source) 전부 — 부분 키만 있는 상태로 조용히 통과하면 안 된다.
+        # REQ-021: ACP 성공 시 5개 키(credits/turn_duration_ms/context_usage_pct/
+        # source/acp_attempted) 전부 — 부분 키만 있는 상태로 조용히 통과하면 안 된다.
         assert set(boundaries["labeling_cost"]) == {
-            "credits", "turn_duration_ms", "context_usage_pct", "source"}
+            "credits", "turn_duration_ms", "context_usage_pct", "source", "acp_attempted"}
         assert boundaries["labeling_cost"]["source"] == "acp_metering"
+        assert boundaries["labeling_cost"]["acp_attempted"] is True
 
 
 def test_kc_req015_chat_fallback(tmp_path):
@@ -487,10 +488,13 @@ def test_kc_req015_chat_fallback(tmp_path):
 
     assert p.returncode == 0, p.stderr
     assert "kiro ACP 불가(" in p.stderr
-    assert "kiro-cli chat 폴백, 라벨링 비용 실측 없음" in p.stderr
+    # REQ-021 개정 문구 — "라벨링 비용 실측 없음"(구 REQ-015 문구)을 대체한다.
+    assert ("kiro-cli chat 폴백, 라벨링 비용 실측 불가(ACP 턴이 이미 과금됐을 수 있음)"
+            in p.stderr)
     assert "라벨링 실측 비용:" not in p.stderr   # REQ-017: 폴백엔 실측 줄이 없다
     boundaries = json.loads(out.read_text())
-    assert boundaries["labeling_cost"] == {"source": "unavailable"}
+    # REQ-021: 폴백 경로는 ACP 턴이 이미 과금됐을 수 있음을 acp_attempted=True로 보존한다.
+    assert boundaries["labeling_cost"] == {"source": "unavailable", "acp_attempted": True}
 
 
 def test_kc_req015_both_fail_exit3(tmp_path):
@@ -528,7 +532,8 @@ def test_kc_req016_labeling_cost_always_present(tmp_path):
 
     assert p.returncode == 0, p.stderr
     boundaries = json.loads(out.read_text())
-    assert boundaries["labeling_cost"] == {"source": "unavailable"}
+    # REQ-021: kiro 외 러너는 애초에 ACP를 시도하지 않으므로 acp_attempted=False.
+    assert boundaries["labeling_cost"] == {"source": "unavailable", "acp_attempted": False}
     # 기존 키 불변 — labeling_cost 가산이 기존 소비 경로를 무파괴함을 못박는다.
     assert boundaries["target"] == {"platform": "cc", "id": "run1", "n_turns": 2}
     assert boundaries["runner"] == "claude"
@@ -568,3 +573,77 @@ def test_kc_req017_cost_notice_lines(tmp_path, monkeypatch):
     assert p_fb.returncode == 0, p_fb.stderr
     assert "측정 대상 비용과 무관하며 합산되지 않습니다" in p_fb.stderr
     assert "라벨링 실측 비용:" not in p_fb.stderr
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# kirocrew REQ-021 (증분 1) — 이중 과금 회계: labeling_cost.acp_attempted.
+# K-16~K-18은 위 test_kc_req014~016의 갱신 단언과 시나리오가 겹치지만,
+# 요구사항명세 추적 매트릭스가 REQ-021 → test_kc_req021_* 대응을 명시하므로
+# 전용 테스트로도 잠근다.
+# ══════════════════════════════════════════════════════════════════════════
+
+def test_kc_req021_fallback_marks_acp_attempted_true(tmp_path):
+    """K-16: ACP 실패 → chat 폴백 성공 → labeling_cost ==
+    {"source":"unavailable","acp_attempted":true} + 새 stderr 문구 — ACP 턴이
+    이미 과금됐을 수 있음을 기계 판독 가능하게 보존한다."""
+    db, cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    _write_acp_stub_with_chat_json(bin_dir, variant="acp_fails",
+                                   chat_stdout=_KIRO_VALID_STDOUT)
+
+    p = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+         "--out", str(out)],
+        capture_output=True, text=True, env=_stub_env(bin_dir))
+
+    assert p.returncode == 0, p.stderr
+    assert "kiro ACP 불가(" in p.stderr
+    assert ("kiro-cli chat 폴백, 라벨링 비용 실측 불가(ACP 턴이 이미 과금됐을 수 있음)"
+            in p.stderr)
+    boundaries = json.loads(out.read_text())
+    assert boundaries["labeling_cost"] == {"source": "unavailable", "acp_attempted": True}
+
+
+def test_kc_req021_non_kiro_runner_acp_attempted_false(tmp_path):
+    """K-17: claude 러너(비-kiro)는 애초에 ACP를 시도하지 않으므로
+    labeling_cost.acp_attempted == False."""
+    runs = _cc_run_dir(tmp_path, "run1")
+    profile = _profile_with_schema(tmp_path)
+    out = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    _write_stub(bin_dir, "claude", _VALID_STDOUT, tmp_path / "claude.called")
+
+    p = subprocess.run(
+        [str(BIN), "--runs", str(runs), "--run-id", "run1", "--profile", str(profile),
+         "--out", str(out)],
+        capture_output=True, text=True, env=_stub_env(bin_dir))
+
+    assert p.returncode == 0, p.stderr
+    boundaries = json.loads(out.read_text())
+    assert boundaries["labeling_cost"] == {"source": "unavailable", "acp_attempted": False}
+
+
+def test_kc_req021_acp_success_attempted_true_existing_keys_unchanged(tmp_path, monkeypatch):
+    """K-18: ACP 성공 → labeling_cost.acp_attempted == True + 기존 4키
+    (credits/turn_duration_ms/context_usage_pct/source) 불변."""
+    db, cid = _kiro_db(tmp_path)
+    profile = _profile_with_schema(tmp_path)
+    monkeypatch.setattr(acp_stub_mod, "ANSWER_TEXT",
+                        json.dumps(_KIRO_VALID_STDOUT, ensure_ascii=False))
+    out = tmp_path / "boundaries.json"
+    bin_dir = tmp_path / "bin"
+    acp_stub_mod.write_acp_stub(bin_dir, variant="ok")
+
+    p = subprocess.run(
+        [str(BIN), "--db", str(db), "--conversation-id", cid, "--profile", str(profile),
+         "--out", str(out)],
+        capture_output=True, text=True, env=_stub_env(bin_dir))
+
+    assert p.returncode == 0, p.stderr
+    boundaries = json.loads(out.read_text())
+    assert set(boundaries["labeling_cost"]) == {
+        "credits", "turn_duration_ms", "context_usage_pct", "source", "acp_attempted"}
+    assert boundaries["labeling_cost"]["acp_attempted"] is True
+    assert boundaries["labeling_cost"]["source"] == "acp_metering"
