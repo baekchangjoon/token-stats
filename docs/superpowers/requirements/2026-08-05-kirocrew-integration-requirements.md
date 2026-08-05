@@ -18,7 +18,10 @@
   `YYYY-MM-DD.jsonl` 파일만 대상(비날짜 `.jsonl` 무시·무카운트). records =
   `_type == "tokens"`인 dict만; `n_skipped_lines` = 파싱 불가 줄(JSONDecodeError·
   비-dict)만(유효한 비-tokens 레코드는 무카운트 정상 무시); `n_skipped_shards` =
-  파일 단위 실패(open/디코드 불가). 수치 필드는 coerce(int/float, bool 배제).
+  파일 단위 실패(open/디코드 불가). load_records는 **무가공 파싱 계층** — 수치
+  coerce(int/float 시도, bool→0, 변환 실패→0 — kirocrew 자체 계약과 동일한
+  0-강등)는 **집계 계층(crew_view, REQ-010에서 검증)**이 수행한다(플랜 리뷰
+  판정으로 책임 확정). 존재하지 않는 디렉터리 입력은 `([], 0, 0)` 방어 반환.
 - 수용기준:
   - Given 정상 레코드·비-tokens 레코드·깨진 줄·비날짜 파일·열리지 않는 샤드가
     섞인 픽스처, When load_records, Then records에 tokens만, 카운터가 각각
@@ -66,9 +69,12 @@
 ### REQ-005 — 명시 경로 부재 → exit 2
 - 유형: Functional
 - 우선순위: Must
-- 설명: 명시된 디렉터리가 없으면 exit 2 + 사유(기존 경로 명시 실패 규약).
+- 설명: 명시된 경로가 디렉터리가 아니면(부재 또는 파일) exit 2 + 사유
+  (기존 경로 명시 실패 규약 — `is_dir()` 검사, 플랜 리뷰 반영).
 - 수용기준:
-  - Given 존재하지 않는 경로 명시, When kiro-stats, Then exit 2 + 경로 명시 사유.
+  - Given 존재하지 않는 경로 명시, When kiro-stats, Then exit 2 + 사유.
+  - Given 파일 경로 명시(디렉터리 아님), When kiro-stats, Then exit 2 + 사유
+    (NotADirectoryError 크래시 아님).
 - 검증 레벨: E2E black-box (K-3)
 
 ### REQ-006 — 미선언 자동 탐지 (디폴트 정책)
@@ -152,9 +158,13 @@
 - 수용기준:
   - Given 워크드 예시 픽스처, When `--json`, Then 위 스키마·수치와 정확 일치.
   - Given 부재 상황, When `--json`, Then `kirocrew` 키 없음.
-  - **음성 통제**: Given ACP 라벨링을 포함한 어떤 실행이든, When stats.json
-    검사, Then `labeling_cost`류 수치가 `kirocrew`/`views` 어디에도 합산·유입
-    되지 않는다(boundaries 메타 전용 — 이중 계상 금지).
+  - **음성 통제**: Given 렌더 상황, When stats.json 직렬화 문자열 검사, Then
+    `"labeling_cost"`/`"acp_metering"` 문자열 부재(boundaries 메타 전용 — 현재
+    구조상 유입 경로가 없어 항진에 가깝지만 향후 파이프라인 통합 회귀 신호로
+    존치, 플랜 리뷰 판정).
+  - Given 수치 필드가 bool/문자열/None인 tokens 레코드, When 집계, Then
+    coerce 계약(bool→0, "7"→7, 변환 불가→0)대로 집계되고 크래시하지 않는다
+    (REQ-001에서 이관된 coerce 책임의 검증 지점).
 - 검증 레벨: E2E black-box (K-2)
 
 ### REQ-011 — 테스트 헤르메틱 격리
@@ -176,7 +186,9 @@
 ### REQ-012 — `run_kiro_acp` 정상 경로
 - 유형: Functional
 - 우선순위: Must
-- 설명: `tokenstats/core/acp_runner.py::run_kiro_acp(prompt, timeout=300)` —
+- 설명: `tokenstats/core/acp_runner.py::run_kiro_acp(prompt, timeout=300,
+  grace=2.0)` (grace = 응답 후 알림 드레인 유예 — 큐가 비고 credits 확보 시
+  조기 반환, 테스트는 짧게 주입) —
   `kiro-cli acp` 스폰 → initialize(protocolVersion "2025-08-22",
   clientCapabilities {fs:{readTextFile:false,writeTextFile:false},
   terminal:false}) → session/new({cwd: 전용 임시 디렉터리, mcpServers: []}) →
@@ -197,9 +209,12 @@
 - 유형: Functional
 - 우선순위: Must
 - 설명: 실패 모드 전부 `RunnerFailed`: 실행 파일 부재, 스폰 실패, 핸드셰이크·
-  세션·프롬프트 타임아웃, 프로세스 비정상 종료, 빈 응답 텍스트. 클라이언트발
-  JSON-RPC 요청(id 있는 수신 메시지)에는 즉시 -32601 오류 응답(데드락 방지).
-  프로세스 정리는 모든 경로에서 terminate→kill.
+  세션·프롬프트 타임아웃, 프로세스 비정상 종료, 빈 응답 텍스트. **stdout의
+  비-JSON 줄(로그 혼입)은 실패가 아니라 무시-계속**(리더가 크래시하지 않는다 —
+  ok 스텁이 이 케이스를 상시 방출해 검증). 클라이언트발 JSON-RPC 요청(id 있는
+  수신 메시지)에는 즉시 -32601 오류 응답(데드락 방지). 정리는 모든 경로에서
+  프로세스 terminate→kill + **임시 cwd rmtree**(자원 누수 방지), 리더 스레드
+  daemon+join.
 - 수용기준:
   - Given 각 실패 모드 스텁(즉시 종료/무응답/빈 텍스트), When run_kiro_acp,
     Then RunnerFailed + 사유. (테스트명 `test_kc_req013a_*`)
