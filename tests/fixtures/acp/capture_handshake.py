@@ -132,6 +132,7 @@ def _capture() -> dict:
         init_resp = recv(1, "initialize")
 
         session_req = send("session/new", {"cwd": tmp_cwd, "mcpServers": []}, 2)
+        session_req["params"]["cwd"] = "<tmpdir>"  # 로컬 임시 경로 마스킹(캡처마다 값이 바뀌어 diff 노이즈가 되는 것을 방지)
         session_resp = recv(2, "session/new")
         # session/new 응답은 handshake.json에 전문을 커밋하지 않는다 — 실 응답에는
         # 이 계정에 설정된 agent/mode 로스터 전체(이름·설명 등)가 담기는데 REQ-018은

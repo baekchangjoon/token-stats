@@ -51,7 +51,7 @@
       "id": 2,
       "method": "session/new",
       "params": {
-        "cwd": "/var/folders/1p/ftkqwkys1zzd7sy638yfgsqr0000gn/T/acp-capture-54_muh1c",
+        "cwd": "<tmpdir>",
         "mcpServers": []
       }
     },
