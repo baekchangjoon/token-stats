@@ -20,7 +20,8 @@ from tokenstats.core.version import tokenstats_version
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.core import domain, kiro
-from tokenstats.kiro import approx_view, ledger_join, ledger_view, marker_view, report, stats_json
+from tokenstats.kiro import (approx_view, crew_ledger, crew_view, ledger_join,
+                             ledger_view, marker_view, report, stats_json)
 from tokenstats.segment.consume import BoundariesError
 
 
@@ -39,6 +40,10 @@ def _parse(argv):
                     help="프로파일 TOML — [paths] 해석뿐 아니라 [markers]/[stage_schema]/"
                          "[classify] 도메인 섹션도 적용한다 (generalization REQ-012, "
                          "usability REQ-015 대체)")
+    ap.add_argument("--kirocrew-usage", type=Path, default=None,
+                    help="kirocrew 사용량 로그 디렉터리(<data_home>/usage/tokens) — "
+                         "생략 시 KIROCREW_HOME(또는 ~/.kiro/crew) 자동 탐지를 시도한다"
+                         " (kirocrew REQ-003~008)")
     return ap.parse_args(argv)
 
 
@@ -56,7 +61,7 @@ def main(argv=None) -> int:
             print(str(e), file=sys.stderr)
             return 2
         apply_profile_paths(args, profile,
-                            ["db", "ledger", "endpoints", "out", "json"])
+                            ["db", "ledger", "endpoints", "out", "json", "kirocrew_usage"])
     if exit2_if_missing(args, ["db", "ledger", "out"], "kiro-stats"):
         return 2
     if exit2_if_outdir("kiro-stats", ("--out", args.out), ("--json", args.json)):
@@ -71,6 +76,26 @@ def main(argv=None) -> int:
     if args.endpoints is not None and not args.endpoints.exists():
         print(f"--endpoints 경로가 없습니다: {args.endpoints}", file=sys.stderr)
         return 2
+
+    # kirocrew REQ-003~008: 사용량 로그 소스 선택 — 명시(CLI/[paths]) > 자동 탐지
+    # > 부재. 명시가 env 파생 기본을 항상 이긴다(REQ-006).
+    kirocrew_block = None
+    kc_dir = args.kirocrew_usage
+    if kc_dir is not None:
+        if not kc_dir.is_dir():           # 부재 + 파일 경로 모두 exit 2 (리뷰 반영)
+            print(f"--kirocrew-usage 경로가 디렉터리가 아닙니다: {kc_dir}", file=sys.stderr)
+            return 2
+        recs, nl, ns = crew_ledger.load_records(kc_dir)
+        kirocrew_block = crew_view.build(recs, nl, ns, kc_dir.resolve(),
+                                         auto_detected=False)   # 레코드 0이어도 빈 블록
+    else:
+        auto_dir = crew_ledger.default_usage_dir()
+        if auto_dir.is_dir():
+            recs, nl, ns = crew_ledger.load_records(auto_dir)
+            if recs:                       # 유효 레코드 ≥1 게이트 (REQ-006)
+                kirocrew_block = crew_view.build(recs, nl, ns, auto_dir.resolve(),
+                                                 auto_detected=True)
+
     try:
         rows = load_ledger(args.ledger)
         units, warnings = ledger_join.join(rows, args.db)
@@ -197,7 +222,7 @@ def main(argv=None) -> int:
     stats = stats_json.build(dataset={"db": str(args.db), "ledger": str(args.ledger)},
                              billing=billing, ledger_v=lv, marker_v=mv,
                              warnings=warnings, limits=limits, approx=av,
-                             segmentation=segmentation)
+                             segmentation=segmentation, kirocrew=kirocrew_block)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report.build(stats, profile=profile))
     print(f"written: {args.out}")

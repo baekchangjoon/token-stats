@@ -10,9 +10,11 @@ import textwrap
 from pathlib import Path
 
 from tests.fixtures.kiro import build
+from tests.fixtures.kirocrew import build as kcbuild
 
 REPO = Path(__file__).resolve().parent.parent.parent
 PY = str(REPO / ".venv" / "bin" / "python")
+GOLDEN = REPO / "tests" / "golden"
 
 
 def _run(args, cwd):
@@ -488,3 +490,249 @@ def test_seg_req007_approx_stage_rows_follow_rules(tmp_path):
     # idx7(verify 매칭)~idx9(무매칭, 전방귀속) → beta_r 2개
     assert approx["stages"]["alpha_r"]["n_turns"] == 3
     assert approx["stages"]["beta_r"]["n_turns"] == 2
+
+
+# ── kirocrew REQ-001·003~010: 소스 선택 매트릭스 + E2E ────────────────────
+
+def _min_fixture(tmp_path, prefix="k"):
+    """--db/--ledger/--out 최소 유효 픽스처(공통 전제) — (db, led, out, js) 반환."""
+    conv = build.plan_conv()
+    db, led, out, js = (tmp_path/f"{prefix}_k.sqlite3", tmp_path/f"{prefix}_l.jsonl",
+                        tmp_path/f"{prefix}_r.md", tmp_path/f"{prefix}_r.json")
+    build.build_sqlite(db, [(f"/p/{prefix}/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+    return db, led, out, js
+
+
+def test_kc_req003_explicit_dir_renders_section(tmp_path):
+    """명시 경로+유효 레코드 → 절 존재 + exit 0 (게이팅만 — 내용은 req009)."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r3")
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [kcbuild.token_record()]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "## kirocrew 사용량 로그 (measured)" in out.read_text()
+    assert "kirocrew" in json.loads(js.read_text())
+
+
+def test_kc_req004_explicit_empty_dir_renders_empty_section(tmp_path):
+    """명시 경로 존재·레코드 0 → n_records=0 절 렌더 + exit 0."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r4")
+    kc_dir = tmp_path / "kc-empty"
+    kc_dir.mkdir()
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "n_records: 0" in out.read_text()
+    stats = json.loads(js.read_text())
+    assert stats["kirocrew"]["n_records"] == 0
+    assert stats["kirocrew"]["auto_detected"] is False
+
+
+def test_kc_req005_explicit_missing_dir_exit2(tmp_path):
+    """명시 경로 부재 → exit 2 + 사유."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="r5")
+    missing = tmp_path / "does-not-exist"
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--kirocrew-usage", str(missing)], cwd=tmp_path)
+    assert p.returncode == 2
+    assert "Traceback" not in p.stderr
+    assert str(missing) in p.stderr
+
+    # 파일 경로(디렉터리 아님)도 exit 2 — NotADirectoryError 크래시가 아니라 진단.
+    a_file = tmp_path / "a-file.txt"
+    a_file.write_text("이것은 디렉터리가 아니다")
+    p2 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(a_file)], cwd=tmp_path)
+    assert p2.returncode == 2
+    assert "Traceback" not in p2.stderr
+    assert str(a_file) in p2.stderr
+
+
+def test_kc_req006_autodetect_and_precedence(tmp_path, monkeypatch):
+    """KIROCREW_HOME→유효 픽스처 + 미선언 → 자동 사용 + auto_detected true +
+    머리말 공시. 명시 A + env B(둘 다 유효) → A 사용·auto_detected false.
+    기본 위치 빈 샤드만 → 미발동."""
+    db, led, _, _ = _min_fixture(tmp_path, prefix="r6")
+
+    # (a) KIROCREW_HOME → 유효 픽스처 + 미선언 → 자동 사용.
+    home_a = tmp_path / "home_a"
+    kc_a = home_a / "usage" / "tokens"
+    kcbuild.write_shards(kc_a, {"2026-08-01": [kcbuild.token_record()]})
+    monkeypatch.setenv("KIROCREW_HOME", str(home_a))
+    out_a, js_a = tmp_path/"a.md", tmp_path/"a.json"
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out_a), "--json", str(js_a)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert f"자동 탐지: {kc_a.resolve()}" in out_a.read_text()
+    stats_a = json.loads(js_a.read_text())
+    assert stats_a["kirocrew"]["auto_detected"] is True
+
+    # (b) 명시 A + env B(둘 다 유효) → 명시가 env 파생 기본을 항상 이긴다.
+    explicit_dir = tmp_path / "explicit"
+    kcbuild.write_shards(explicit_dir, {"2026-08-01": [kcbuild.token_record(credits=0.5)]})
+    home_b = tmp_path / "home_b"
+    kc_b = home_b / "usage" / "tokens"
+    kcbuild.write_shards(kc_b, {"2026-08-01": [kcbuild.token_record(credits=0.9)]})
+    monkeypatch.setenv("KIROCREW_HOME", str(home_b))
+    out_b, js_b = tmp_path/"b.md", tmp_path/"b.json"
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out_b), "--json", str(js_b),
+              "--kirocrew-usage", str(explicit_dir)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    stats_b = json.loads(js_b.read_text())
+    assert stats_b["kirocrew"]["auto_detected"] is False
+    assert stats_b["kirocrew"]["source_dir"] == str(explicit_dir.resolve())
+
+    # (c) 기본 위치에 빈 샤드만(유효 레코드 0 — 전부 파싱 불가 줄) → 미발동.
+    home_c = tmp_path / "home_c"
+    kc_c = home_c / "usage" / "tokens"
+    kc_c.mkdir(parents=True)
+    (kc_c / "2026-08-01.jsonl").write_text("not-json\n")
+    monkeypatch.setenv("KIROCREW_HOME", str(home_c))
+    out_c, js_c = tmp_path/"c.md", tmp_path/"c.json"
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out_c), "--json", str(js_c)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "kirocrew" not in json.loads(js_c.read_text())
+    assert "kirocrew 사용량 로그" not in out_c.read_text()
+
+
+def test_kc_req007_absent_byte_identical(tmp_path):
+    """미선언+부재(autouse 격리) → 리포트·JSON이 kirocrew 도입 전과 동일:
+    stats.json에 kirocrew 키 없음 + 기존 골든 테스트 green이 이를 잠근다."""
+    build.reset_rng()
+    conv = build.bedrock_conv()
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    golden = (GOLDEN / "kiro-stats.demo.md").read_text()
+    assert out.read_text() == golden, "kirocrew 미선언·부재 시 기존 골든과 byte 동일해야 한다"
+    assert "kirocrew" not in json.loads(js.read_text())
+
+
+def test_kc_req008_paths_key_and_cli_precedence(tmp_path):
+    """[paths] kirocrew_usage 상대경로 → TOML 기준 해석; CLI 동시 지정 시 CLI 승."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r8")
+
+    prof_dir = tmp_path / "profdir"
+    prof_dir.mkdir()
+    rel_kc = prof_dir / "rel-kc"        # TOML과 같은 디렉터리 — 상대경로로 선언
+    kcbuild.write_shards(rel_kc, {"2026-08-01": [kcbuild.token_record()]})
+    prof_path = prof_dir / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcprof"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [paths]
+        kirocrew_usage = "rel-kc"
+        """))
+
+    # (a) CLI 인자 없이 — [paths] 상대경로가 TOML 위치 기준으로 해석된다.
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--profile", str(prof_path)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    stats = json.loads(js.read_text())
+    assert stats["kirocrew"]["source_dir"] == str(rel_kc.resolve())
+
+    # (b) CLI 인자와 [paths] 동시 지정 — CLI가 이긴다.
+    cli_kc = tmp_path / "cli-kc"
+    kcbuild.write_shards(cli_kc, {"2026-08-01": [kcbuild.token_record(credits=0.7)]})
+    out2, js2 = tmp_path/"r8b.md", tmp_path/"r8b.json"
+    p2 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out2), "--json", str(js2),
+               "--profile", str(prof_path), "--kirocrew-usage", str(cli_kc)], cwd=tmp_path)
+    assert p2.returncode == 0, p2.stderr
+    stats2 = json.loads(js2.read_text())
+    assert stats2["kirocrew"]["source_dir"] == str(cli_kc.resolve())
+
+
+def test_kc_req001_e2e_mixed_shards_counters_propagate(tmp_path):
+    """혼입 샤드(깨진 줄+깨진 심링크) 명시 → exit 0 + 카운터가 리포트·JSON에 전파."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r1")
+    kc_dir = tmp_path / "kc-mixed"
+    kc_dir.mkdir()
+    ok = json.dumps(kcbuild.token_record(credits=0.1))
+    other = json.dumps({"_type": "meta", "x": 1})            # 유효 비-tokens — 무카운트
+    (kc_dir / "2026-08-01.jsonl").write_text(
+        "\n".join([ok, "not-json", other, json.dumps([1, 2])]) + "\n")
+    (kc_dir / "notes.jsonl").write_text(ok + "\n")            # 비날짜 — 무시·무카운트
+    (kc_dir / "2026-08-02.jsonl").symlink_to(kc_dir / "missing-target.jsonl")  # 깨진 심링크
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    stats = json.loads(js.read_text())
+    kc = stats["kirocrew"]
+    assert kc["n_records"] == 1
+    assert kc["n_skipped_lines"] == 2       # "not-json" + 비-dict([1,2])
+    assert kc["n_skipped_shards"] == 1      # 깨진 심링크 샤드
+    md = out.read_text()
+    assert "n_records: 1" in md and "n_skipped_lines: 2" in md and "n_skipped_shards: 1" in md
+
+
+def test_kc_req009_req010_e2e_worked_example(tmp_path):
+    """워크드 예시 픽스처 → 리포트 구성 요소 전부(개별 assert 라벨) + JSON 스키마
+    정확 일치 + 절 위치(근사 토큰 뒤·한계 앞) + 음성 통제: stats.json 직렬화
+    문자열에 "labeling_cost"/"acp_metering" 부재(현재 구조상 유입 경로가 없어
+    항진에 가깝지만, 향후 파이프라인 통합 시 회귀 신호로 존치 — 리뷰 판정)."""
+    # plan_conv를 써서 approx 절이 함께 렌더되게 한다 — 절 위치(근사 뒤·한계 앞) 검증용.
+    build.reset_rng()
+    conv = build.plan_conv(context_usage=[1.1, 1.2, 1.3])
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+
+    kc_dir = tmp_path / "kc-worked"
+    records = [
+        kcbuild.token_record(slot="s2", provider="acp", credits=0.03, context_used=100,
+                             context_window=200000, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s2", provider="acp", credits=0.04, context_used=250,
+                             context_window=200000, ts="2026-08-01T11:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="claude_code", input=10, output=5,
+                             cost=0.01, ts="2026-08-01T12:00:00+09:00"),
+    ]
+    kcbuild.write_shards(kc_dir, {"2026-08-01": records})
+
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir)], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+
+    md = out.read_text()
+    stats = json.loads(js.read_text())
+    raw = js.read_text()
+
+    # ── stats.json 스키마·수치(REQ-010) ──
+    kc = stats["kirocrew"]
+    assert kc["attribution"] == "measured", "attribution"
+    assert kc["cost_basis"] == "provider_reported", "cost_basis"
+    assert kc["source_dir"] == str(kc_dir.resolve()), "source_dir 절대경로"
+    assert kc["auto_detected"] is False, "auto_detected"
+    assert kc["total"] == {"turns": 3, "credits": 0.07, "input": 10, "output": 5,
+                           "cache_read": 0, "cache_create": 0, "cost_usd": 0.01}, "total"
+    assert kc["slots"][0]["slot"] == "s2", "top slot"
+    assert kc["slots"][0]["peak_context_used"] == 250, "peak_context_used"
+
+    # ── 리포트 구성 요소(REQ-009, 개별 assert 라벨) ──
+    assert "## kirocrew 사용량 로그 (measured)" in md, "절 제목"
+    assert "provider 보고값" in md, "cost 정직 라벨"
+    assert "원장 분석" not in md.split("## kirocrew")[1], "기존 절과의 혼동 방지"
+    assert "| 2026-08-01 | acp |" in md, "일별×provider 행"
+    assert "| 2026-08-01 | claude_code |" in md, "일별×provider 행(claude_code)"
+    assert "n_records: 3" in md, "카운터 공시"
+    assert "| s2 |" in md, "slot 표"
+
+    # ── 절 위치: 근사 토큰 절 뒤·한계 절 앞 ──
+    idx_approx = md.index("## 근사 토큰")
+    idx_kc = md.index("## kirocrew 사용량 로그")
+    idx_limits = md.index("## 한계 (limits)")
+    assert idx_approx < idx_kc < idx_limits, "절 순서: 근사 토큰 < kirocrew < 한계"
+
+    # ── 음성 통제: 향후 파이프라인 통합 회귀 신호(현재는 유입 경로 없음) ──
+    assert "labeling_cost" not in raw, "labeling_cost 미유입"
+    assert "acp_metering" not in raw, "acp_metering 미유입"
