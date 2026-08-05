@@ -783,6 +783,60 @@ def test_kc_req009_req010_e2e_worked_example(tmp_path):
     assert "acp_metering" not in raw, "acp_metering 미유입"
 
 
+# ── kirocrew REQ-020 (증분 1): --no-kirocrew 자동 탐지 억제 ────────────────
+
+def test_kc_req020_no_kirocrew_suppresses_autodetect(tmp_path, monkeypatch):
+    """K-13: 기본 위치에 유효 레코드가 있어도 --no-kirocrew면 자동 탐지가
+    발동하지 않는다 — 리포트·JSON에 kirocrew 없음, exit 0."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r20a")
+    home = tmp_path / "home_no_kc"
+    kc = home / "usage" / "tokens"
+    kcbuild.write_shards(kc, {"2026-08-01": [kcbuild.token_record()]})
+    monkeypatch.setenv("KIROCREW_HOME", str(home))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--no-kirocrew"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "kirocrew" not in json.loads(js.read_text())
+    assert "kirocrew 사용량 로그" not in out.read_text()
+
+
+def test_kc_req020_no_kirocrew_and_explicit_dir_exit2(tmp_path):
+    """K-14: --no-kirocrew와 --kirocrew-usage 동시 지정 → 모순 exit 2."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="r20b")
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [kcbuild.token_record()]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--no-kirocrew", "--kirocrew-usage", str(kc_dir)], cwd=tmp_path)
+    assert p.returncode == 2
+    assert "Traceback" not in p.stderr
+    assert "--no-kirocrew" in p.stderr and "--kirocrew-usage" in p.stderr
+
+
+def test_kc_req020_no_kirocrew_beats_profile_paths(tmp_path):
+    """K-15: 프로파일 [paths] kirocrew_usage + CLI --no-kirocrew → CLI 승
+    (억제 적용, 프로파일 키 무시) — exit 0 + kirocrew 없음."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="r20c")
+    prof_dir = tmp_path / "profdir20"
+    prof_dir.mkdir()
+    rel_kc = prof_dir / "rel-kc"
+    kcbuild.write_shards(rel_kc, {"2026-08-01": [kcbuild.token_record()]})
+    prof_path = prof_dir / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcprof20"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [paths]
+        kirocrew_usage = "rel-kc"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--profile", str(prof_path), "--no-kirocrew"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "kirocrew" not in json.loads(js.read_text())
+    assert "kirocrew 사용량 로그" not in out.read_text()
+
+
 def test_kc_req019_docs_mention_new_contracts():
     """REQ-019: 문서-동작 일치 — 각 문서에 신 계약 핵심 문자열이 존재한다
     (지어낸 문자열이 아니라 실제로 갱신된 산문을 대조 — 개별 assert 라벨)."""

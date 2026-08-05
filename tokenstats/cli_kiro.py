@@ -44,11 +44,26 @@ def _parse(argv):
                     help="kirocrew 사용량 로그 디렉터리(<data_home>/usage/tokens) — "
                          "생략 시 KIROCREW_HOME(또는 ~/.kiro/crew) 자동 탐지를 시도한다"
                          " (kirocrew REQ-003~008)")
+    ap.add_argument("--no-kirocrew", action="store_true",
+                    help="kiro-stats의 kirocrew 사용량 로그 자동 탐지만 억제한다"
+                         "(결과는 소스 부재와 동일). --kirocrew-usage와 동시 지정은"
+                         " exit 2 모순 처리, 프로파일 [paths] kirocrew_usage 대비는"
+                         " CLI가 이긴다(억제 적용). tokenstats-segment의 ACP 라벨링"
+                         "(실제 크레딧 소비)에는 영향을 주지 않는다 — 그쪽 옵트아웃은"
+                         " 미대상 (kirocrew REQ-020)")
     return ap.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = _parse(argv if argv is not None else sys.argv[1:])
+    # kirocrew REQ-020: 모순검사는 apply_profile_paths(프로파일 병합) 이전, 인자
+    # 파싱 직후에 수행해야 한다 — 병합 후에는 args.kirocrew_usage가 CLI 명시
+    # 유래인지 프로파일 유래인지 구분할 수 없어 K-15(CLI 승)가 잘못 exit 2로
+    # 떨어진다(design "구현 순서 제약" 반영).
+    if args.no_kirocrew and args.kirocrew_usage is not None:
+        print("--no-kirocrew와 --kirocrew-usage는 동시에 지정할 수 없습니다"
+              "(자동 탐지 억제와 명시 지정이 모순)", file=sys.stderr)
+        return 2
     # generalization REQ-012가 usability REQ-015("[paths] 해석 용도만")를 대체한다 —
     # --profile 이 주어지면 [paths] 뿐 아니라 [markers]/[stage_schema]/[classify]도
     # marker_view/report에 전달돼 적용된다. [paths]만 있는 프로파일은 그 섹션들이
@@ -60,8 +75,12 @@ def main(argv=None) -> int:
         except ProfileError as e:
             print(str(e), file=sys.stderr)
             return 2
-        apply_profile_paths(args, profile,
-                            ["db", "ledger", "endpoints", "out", "json", "kirocrew_usage"])
+        path_keys = ["db", "ledger", "endpoints", "out", "json"]
+        # kirocrew REQ-020: --no-kirocrew면 프로파일 [paths] kirocrew_usage를
+        # 아예 병합 대상에서 뺀다(CLI 승 — 억제 적용, 프로파일 키 무시).
+        if not args.no_kirocrew:
+            path_keys.append("kirocrew_usage")
+        apply_profile_paths(args, profile, path_keys)
     if exit2_if_missing(args, ["db", "ledger", "out"], "kiro-stats"):
         return 2
     if exit2_if_outdir("kiro-stats", ("--out", args.out), ("--json", args.json)):
@@ -79,35 +98,40 @@ def main(argv=None) -> int:
 
     # kirocrew REQ-003~008: 사용량 로그 소스 선택 — 명시(CLI/[paths]) > 자동 탐지
     # > 부재. 명시가 env 파생 기본을 항상 이긴다(REQ-006).
+    # kirocrew REQ-020: --no-kirocrew는 명시/자동 탐지 분기를 통째로 건너뛰고
+    # kirocrew_block = None을 고정한다(부재와 동일 경로) — 위에서 이미 모순검사를
+    # 통과했고 프로파일 [paths] kirocrew_usage도 병합 대상에서 뺐으므로, 여기
+    # 도달 시점엔 args.no_kirocrew만 보면 된다.
     kirocrew_block = None
-    kc_dir = args.kirocrew_usage
-    if kc_dir is not None:
-        if not kc_dir.is_dir():           # 부재 + 파일 경로 모두 exit 2 (리뷰 반영)
-            print(f"--kirocrew-usage 경로가 디렉터리가 아닙니다: {kc_dir}", file=sys.stderr)
-            return 2
-        try:
-            recs, nl, ns = crew_ledger.load_records(kc_dir)
-        except OSError as e:
-            # 리뷰 반영: is_dir()는 통과해도 열거(iterdir) 단계에서 권한 등으로
-            # 실패할 수 있다 — REQ-005와 동일하게 raw traceback 대신 exit 2 진단.
-            print(f"--kirocrew-usage 경로를 읽을 수 없습니다: {kc_dir} ({e})", file=sys.stderr)
-            return 2
-        kirocrew_block = crew_view.build(recs, nl, ns, kc_dir.resolve(),
-                                         auto_detected=False)   # 레코드 0이어도 빈 블록
-    else:
-        auto_dir = crew_ledger.default_usage_dir()
-        if auto_dir.is_dir():
-            recs, nl, ns = [], 0, 0         # except 경로에서도 바인딩 보장(pyright)
+    if not args.no_kirocrew:
+        kc_dir = args.kirocrew_usage
+        if kc_dir is not None:
+            if not kc_dir.is_dir():           # 부재 + 파일 경로 모두 exit 2 (리뷰 반영)
+                print(f"--kirocrew-usage 경로가 디렉터리가 아닙니다: {kc_dir}", file=sys.stderr)
+                return 2
             try:
-                recs, nl, ns = crew_ledger.load_records(auto_dir)
-            except OSError:
-                # 자동 탐지는 kirocrew 미사용자에게 무해해야 한다(REQ-007) —
-                # 권한 등으로 열거가 실패해도 명시 경로처럼 exit 2로 막지 않고
-                # 조용히 미발동(부재와 동일 취급)한다.
-                recs = []
-            if recs:                       # 유효 레코드 ≥1 게이트 (REQ-006)
-                kirocrew_block = crew_view.build(recs, nl, ns, auto_dir.resolve(),
-                                                 auto_detected=True)
+                recs, nl, ns = crew_ledger.load_records(kc_dir)
+            except OSError as e:
+                # 리뷰 반영: is_dir()는 통과해도 열거(iterdir) 단계에서 권한 등으로
+                # 실패할 수 있다 — REQ-005와 동일하게 raw traceback 대신 exit 2 진단.
+                print(f"--kirocrew-usage 경로를 읽을 수 없습니다: {kc_dir} ({e})", file=sys.stderr)
+                return 2
+            kirocrew_block = crew_view.build(recs, nl, ns, kc_dir.resolve(),
+                                             auto_detected=False)   # 레코드 0이어도 빈 블록
+        else:
+            auto_dir = crew_ledger.default_usage_dir()
+            if auto_dir.is_dir():
+                recs, nl, ns = [], 0, 0         # except 경로에서도 바인딩 보장(pyright)
+                try:
+                    recs, nl, ns = crew_ledger.load_records(auto_dir)
+                except OSError:
+                    # 자동 탐지는 kirocrew 미사용자에게 무해해야 한다(REQ-007) —
+                    # 권한 등으로 열거가 실패해도 명시 경로처럼 exit 2로 막지 않고
+                    # 조용히 미발동(부재와 동일 취급)한다.
+                    recs = []
+                if recs:                       # 유효 레코드 ≥1 게이트 (REQ-006)
+                    kirocrew_block = crew_view.build(recs, nl, ns, auto_dir.resolve(),
+                                                     auto_detected=True)
 
     try:
         rows = load_ledger(args.ledger)
