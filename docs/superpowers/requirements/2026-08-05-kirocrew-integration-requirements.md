@@ -330,22 +330,23 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-009 | 렌더 계약 | tests/unit/test_crew_view.py::test_kc_req009_* + tests/e2e/test_kiro_stats.py::test_kc_req009_* | unit+E2E | 🟢 green |
 | REQ-010 | stats.json 블록 | tests/unit/test_crew_view.py::test_kc_req010_* + tests/e2e/test_kiro_stats.py::test_kc_req010_* | unit+E2E | 🟢 green |
 | REQ-011 | 헤르메틱 격리 | tests/unit/test_crew_ledger.py::test_kc_req011_* | integration | 🟢 green |
-| REQ-012 | run_kiro_acp 정상 | tests/unit/test_acp_runner.py::test_kc_req012_* | integration | 🔴 planned |
-| REQ-013 | run_kiro_acp 가드 | tests/unit/test_acp_runner.py::test_kc_req013_* | integration | 🔴 planned |
+| REQ-012 | run_kiro_acp 정상 | tests/unit/test_acp_runner.py::test_kc_req012_* | integration | 🟢 green |
+| REQ-013 | run_kiro_acp 가드 | tests/unit/test_acp_runner.py::test_kc_req013a_*·test_kc_req013b_* | integration | 🟢 green |
 | REQ-014 | kiro ACP 디폴트 | tests/e2e/test_segment_cli.py::test_kc_req014_* | E2E | 🔴 planned |
 | REQ-015 | chat 폴백 | tests/e2e/test_segment_cli.py::test_kc_req015_* | E2E | 🔴 planned |
 | REQ-016 | labeling_cost | tests/e2e/test_segment_cli.py::test_kc_req016_* | E2E | 🔴 planned |
 | REQ-017 | 문구 유지+병기 | tests/e2e/test_segment_cli.py::test_kc_req017_* | E2E | 🔴 planned |
-| REQ-018 | 캡처 픽스처 | tests/unit/test_acp_runner.py::test_kc_req018_* | integration | 🔴 planned |
+| REQ-018 | 캡처 픽스처 | tests/unit/test_acp_runner.py::test_kc_req018_* | integration | 🟢 green |
 | REQ-019 | 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kc_req019_docs_* | E2E | 🔴 planned |
 
-Coverage: 11/19 green (58%) — target 100% (대상: Must 19 — Should/Could/Won't
+Coverage: 14/19 green (74%) — target 100% (대상: Must 19 — Should/Could/Won't
 없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢. Task 2:
 REQ-009·010은 unit green 상태였다가 이번 Task 3에서 E2E까지 통과해 🟢로
 전환. Task 3: REQ-001(E2E 절반 마감)·003~008(전량 신규 E2E)이 🟢로 전환 —
-11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개). 잔여 8개
-(REQ-012~019, ACP 러너/labeling_cost/문서 동기화)는 이 미션의 후속 태스크
-범위.
+11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개). Task 4:
+REQ-012·013·018(ACP 러너 + 실기기 캡처 픽스처 + 스텁 서버)이 🟢로 전환 —
+14/19. 잔여 5개(REQ-014~017·019, cli_segment 배선/labeling_cost/문구
+병기/문서 동기화)는 이 미션의 후속 태스크(Task 5+) 범위.
 
 ## 커버리지 규칙
 

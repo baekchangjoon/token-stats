@@ -1,0 +1,78 @@
+{
+  "captured_at": "2026-08-05",
+  "kiro_cli_version": "kiro-cli 2.16.1",
+  "initialize": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-08-22",
+        "clientCapabilities": {
+          "fs": {
+            "readTextFile": false,
+            "writeTextFile": false
+          },
+          "terminal": false
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "result": {
+        "protocolVersion": 1,
+        "agentCapabilities": {
+          "loadSession": true,
+          "promptCapabilities": {
+            "image": true,
+            "audio": false,
+            "embeddedContext": false
+          },
+          "mcpCapabilities": {
+            "http": true,
+            "sse": false
+          },
+          "sessionCapabilities": {},
+          "auth": {}
+        },
+        "authMethods": [],
+        "agentInfo": {
+          "name": "Kiro CLI Agent",
+          "title": "Kiro CLI Agent",
+          "version": "2.16.1"
+        }
+      },
+      "id": 1
+    }
+  },
+  "session_new": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "session/new",
+      "params": {
+        "cwd": "/var/folders/1p/ftkqwkys1zzd7sy638yfgsqr0000gn/T/acp-capture-54_muh1c",
+        "mcpServers": []
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "sessionId_present": true
+      }
+    }
+  },
+  "metadata_example": {
+    "contextUsagePercentage": 3.5739998817443848,
+    "meteringUsage": [
+      {
+        "value": 0.02880384444444444,
+        "unit": "credit",
+        "unitPlural": "credits"
+      }
+    ],
+    "turnDurationMs": 2700
+  },
+  "metadata_captured_at": "2026-08-05"
+}
