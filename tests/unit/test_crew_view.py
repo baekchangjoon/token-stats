@@ -19,6 +19,9 @@ def _worked_records():
 
 def test_kc_req010_worked_example_block():
     block = build(_worked_records(), 0, 0, Path("/x"), auto_detected=False)
+    assert set(block) == {"attribution", "cost_basis", "source_dir",
+                          "auto_detected", "n_records", "n_skipped_lines",
+                          "n_skipped_shards", "daily", "slots", "total"}
     assert block["attribution"] == "measured"
     assert block["cost_basis"] == "provider_reported"
     assert block["total"] == {"turns": 3, "credits": 0.07, "input": 10,
@@ -30,6 +33,22 @@ def test_kc_req010_worked_example_block():
     day = block["daily"]["2026-08-01"]
     assert day["acp"]["credits"] == 0.07 and day["acp"]["turns"] == 2
     assert day["claude_code"]["cost_usd"] == 0.01
+
+
+def test_kc_req010_peak_tiebreak_keeps_known_window():
+    """peak_context_used 동률 시 먼저 관측된 context_window를 유지한다 —
+    나중 레코드가 context_window를 미보고(0)해도 이미 아는 값을 잃지 않아야
+    한다(8fe1714의 tie-break 수정에 대한 잠금 테스트 — >=로 되돌리면 나중
+    레코드의 0이 덮어써 실패한다)."""
+    recs = [
+        token_record(slot="s1", context_used=250, context_window=200000),
+        token_record(slot="s1", context_used=250, context_window=0),
+    ]
+    block = build(recs, 0, 0, Path("/x"), auto_detected=False)
+    slot = block["slots"][0]
+    assert slot["slot"] == "s1"
+    assert slot["peak_context_used"] == 250
+    assert slot["context_window"] == 200000
 
 
 def test_kc_req010_slot_tiebreak_and_top8():
