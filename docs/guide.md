@@ -288,6 +288,15 @@ kirocrew 경유(내부적으로 ACP — Agent Client Protocol)로 실행한 이�
 명시 경로가 존재하지만 레코드가 0건(빈 디렉터리·전부 깨진 줄)이면 exit 2가
 아니라 `n_records: 0` 빈 절이 렌더된다 — 경로 자체는 유효하기 때문이다.
 
+**권한 실패는 명시/자동 탐지에서 처리가 갈린다(의도적 비대칭)**: `is_dir()`는
+통과해도 그 안의 파일을 여는(iterdir) 단계에서 권한 등으로 실패
+(`OSError`)할 수 있다 — 명시 경로에서는 이 실패가 exit 2 + 사유로 그대로
+드러나지만, 자동 탐지 경로에서는 조용히 미발동(레코드 0건·소스 부재와 동일
+취급)으로 삼킨다. 명시는 사용자가 그 경로를 쓰겠다고 선언한 것이라 실패를
+숨기지 않고, 자동 탐지는 선택적 부가 계층이라 kirocrew 미사용자에게 소음을
+내지 않는다는 원칙(REQ-007)을 따른 결과다(`tokenstats/cli_kiro.py`의 두
+`except OSError` 분기 주석과 같은 논지).
+
 **절 구성**: "## kirocrew 사용량 로그 (measured)" 절이 근사 토큰 절(있으면)
 뒤·한계(limits) 절 앞에 렌더된다 — 일별×provider 표(턴·credits·input·output·
 cache_read·cache_write·cost_usd), 합계 행, `n_records`/`n_skipped_lines`/
