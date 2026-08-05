@@ -408,11 +408,13 @@ kiro-stats stats.json 전체 어디에도 존재하지 않는다 — 이 두 키
 ### attribution 값 어휘 (4종)
 
 `segmentation`/`approx`/`views.*`가 공통으로 쓰는 어휘다. 셋이 같은 문자열을
-쓰므로 `tokenstats-narrate`가 서술 규칙을 값 하나로 분기할 수 있다.
+쓰므로 `tokenstats-narrate`가 서술 규칙을 값 하나로 분기할 수 있다. 위
+`kirocrew` 블록의 `attribution`도 이 표의 값 집합(항상 `"measured"` —
+kirocrew 원장의 턴 단위 실측이므로)을 그대로 쓴다.
 
 | 값 | 뜻 | 등장 위치 |
 |---|---|---|
-| `measured` | 실행 시점에 심은 마커·원장 실측 | `segmentation.attribution`(mode="markers"), 뷰 A `attribution` |
+| `measured` | 실행 시점에 심은 마커·원장 실측 | `segmentation.attribution`(mode="markers"), 뷰 A `attribution`, `kirocrew.attribution` |
 | `heuristic` | 수동 선언 규칙(`[marker_sets]`)의 결정적 사후 적용 | `segmentation.attribution`(mode="rules"), 뷰 A `attribution` |
 | `approx` | `context_usage_percentage`/`response_size` 기반 근사(측정 아님, $ 환산 없음) | `approx.attribution` |
 | `llm` | LLM이 산출하고 기계 가드를 통과한 경계(`tokenstats-segment`) | `segmentation.attribution`(mode="llm") |
