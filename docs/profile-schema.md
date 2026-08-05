@@ -170,6 +170,10 @@ token-stats: `ledger`/`runs`/`endpoints`/`sut`/`out`/`json`, stage-stats:
 자동 탐지·폴백 계약 상세는 `docs/guide.md`의 "kirocrew 사용량 로그" 절과
 `docs/stats-json-contract.md`의 `kirocrew` 블록 절 참고.
 
+CLI `--no-kirocrew`(kirocrew REQ-020)를 지정하면 이 `[paths] kirocrew_usage`
+값은 병합 단계에서부터 무시된다 — CLI가 자동 탐지·명시 지정 둘 다를 억제하고
+승리한다(기존 "CLI 인자가 프로파일보다 우선" 원칙의 연장).
+
 ```toml
 [paths]
 ledger = "examples/demo/run_ledger.jsonl"
