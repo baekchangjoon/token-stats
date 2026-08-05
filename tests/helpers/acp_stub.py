@@ -23,6 +23,10 @@ variant(acp 분기 동작):
   알림을 **한 번도** 방출하지 않는다 — "metering 미수신 시 credits=0을 조용히
   성공 반환하지 않고 RunnerFailed로 fail-fast한다"는 계약(REQ-013 확장,
   self-review 발견) 검증용.
+- `"bad_metering"`: `_kiro.dev/metadata` 알림은 정상 방출하되 `meteringUsage`
+  의 credit 엔트리 `value`를 수치가 아닌 문자열(`"abc"`)로 방출한다 —
+  `float()` 변환 실패를 트레이스백이 아니라 `RunnerFailed`로 흡수하는 방어
+  계약(final-fix I1) 검증용.
 - `"late_metadata"`: `_kiro.dev/metadata` 알림을 session/prompt **응답 뒤**에
   방출 — 유예 드레인(REQ-012) 검증용.
 - `"multi_metadata"`: 응답 **전**에 부분 metadata(credit 절반, turnDurationMs
@@ -51,8 +55,8 @@ from pathlib import Path
 
 _HANDSHAKE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "acp" / "handshake.json"
 
-_VARIANTS = {"ok", "late_metadata", "multi_metadata", "no_metadata", "client_request",
-             "acp_fails", "empty", "hang", "die"}
+_VARIANTS = {"ok", "late_metadata", "multi_metadata", "no_metadata", "bad_metering",
+             "client_request", "acp_fails", "empty", "hang", "die"}
 
 ANSWER_TEXT = "stub kiro-cli 응답 텍스트"
 
@@ -210,7 +214,18 @@ def main():
         meta["meteringUsage"] = [{{"value": value, "unit": "credit", "unitPlural": "credits"}}]
         send({{"jsonrpc": "2.0", "method": "_kiro.dev/metadata", "params": meta}})
 
-    if VARIANT == "late_metadata":
+    def emit_bad_metadata():
+        # credit 엔트리 value가 수치가 아닌 문자열 — acp_runner의
+        # "ACP metering value가 수치가 아님" 방어 경로(final-fix I1) 검증용.
+        meta = {{"sessionId": session_id,
+                "meteringUsage": [{{"value": "abc", "unit": "credit", "unitPlural": "credits"}}]}}
+        send({{"jsonrpc": "2.0", "method": "_kiro.dev/metadata", "params": meta}})
+
+    if VARIANT == "bad_metering":
+        emit_update()
+        emit_bad_metadata()
+        send({{"jsonrpc": "2.0", "id": req["id"], "result": {{"stopReason": "end_turn"}}}})
+    elif VARIANT == "late_metadata":
         emit_update()
         send({{"jsonrpc": "2.0", "id": req["id"], "result": {{"stopReason": "end_turn"}}}})
         time.sleep(0.3)

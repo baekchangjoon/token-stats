@@ -94,22 +94,40 @@ def run_kiro_acp(prompt: str, timeout: float = 300.0, grace: float = 2.0) -> tup
             )
         except OSError as e:
             raise RunnerFailed(f"'{_EXE} acp' 스폰 실패(OS): {e}")
+        if proc.stdin is None or proc.stdout is None:
+            raise RunnerFailed(
+                f"'{_EXE} acp' 프로세스에 stdin/stdout 파이프가 없음(예상 밖 Popen 상태)")
+        # 위 가드로 non-None임이 확정된 스트림을 별도 지역 변수로 뽑아둔다 —
+        # pyright의 Optional narrowing은 중첩 함수(클로저) 안의 `proc.stdin`
+        # 참조까지는 전파되지 않으므로(클로저는 나중에 실행될 수 있어 narrowing이
+        # 그 시점까지 안전하다고 보장할 수 없음), 클로저가 캡처하는 지역 변수
+        # 쪽으로 non-Optional 타입을 확정해 넘긴다.
+        proc_stdin = proc.stdin
+        proc_stdout = proc.stdout
 
         q: "queue.Queue" = queue.Queue()
 
         def _read_loop():
             try:
-                for line in iter(proc.stdout.readline, ""):
-                    s = line.strip()
-                    if not s:
-                        continue
-                    try:
-                        obj = json.loads(s)
-                    except json.JSONDecodeError:
-                        continue  # 비-JSON 로그 혼입 — 무시하고 계속(크래시 금지)
-                    if not isinstance(obj, dict):
-                        continue  # JSON이지만 object가 아님(배열/스칼라/null) — 동일 취급
-                    q.put(obj)
+                try:
+                    for line in iter(proc_stdout.readline, ""):
+                        s = line.strip()
+                        if not s:
+                            continue
+                        try:
+                            obj = json.loads(s)
+                        except json.JSONDecodeError:
+                            continue  # 비-JSON 로그 혼입 — 무시하고 계속(크래시 금지)
+                        if not isinstance(obj, dict):
+                            continue  # JSON이지만 object가 아님(배열/스칼라/null) — 동일 취급
+                        q.put(obj)
+                except (ValueError, OSError):
+                    # 메인 스레드가 finally에서 proc.stdout.close()를 부르는 타이밍과
+                    # 이 스레드의 readline()이 겹치면 "read of closed file"(ValueError)
+                    # 이나 OSError가 날 수 있다 — 그냥 스레드 종료 신호로 취급하고
+                    # stderr로 새는 트레이스백을 막는다(리더 스레드는 daemon이라
+                    # 어차피 곧 죽는다).
+                    pass
             finally:
                 q.put(None)  # stdout EOF/프로세스 종료 신호(dict가 아니므로 데이터 프레임과 구분됨)
 
@@ -121,18 +139,24 @@ def run_kiro_acp(prompt: str, timeout: float = 300.0, grace: float = 2.0) -> tup
         def _send(method: str, params: dict, msg_id: int) -> None:
             msg = {"jsonrpc": "2.0", "id": msg_id, "method": method, "params": params}
             try:
-                proc.stdin.write(json.dumps(msg) + "\n")
-                proc.stdin.flush()
+                proc_stdin.write(json.dumps(msg) + "\n")
+                proc_stdin.flush()
             except (BrokenPipeError, OSError) as e:
                 raise RunnerFailed(f"ACP 요청 전송 실패({method}): {e}")
 
         def _send_error(msg_id, code: int, message: str) -> None:
             err = {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
             try:
-                proc.stdin.write(json.dumps(err) + "\n")
-                proc.stdin.flush()
+                proc_stdin.write(json.dumps(err) + "\n")
+                proc_stdin.flush()
             except (BrokenPipeError, OSError):
                 pass  # 파이프가 이미 죽었으면 무시 — 후속 대기가 타임아웃/EOF로 처리
+
+        def _is_plain_number(value) -> bool:
+            # bool은 int의 서브클래스라 isinstance(v, (int, float))만으로는
+            # True/False가 새어 들어온다 — labeling_cost 등 하류 수치 필드로
+            # bool이 흘러가는 타입 오염을 막는다.
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
 
         def _apply_side_effects(obj: dict) -> None:
             nonlocal metadata_seen
@@ -140,13 +164,31 @@ def run_kiro_acp(prompt: str, timeout: float = 300.0, grace: float = 2.0) -> tup
             params = obj.get("params") or {}
             if method == "_kiro.dev/metadata":
                 metadata_seen = True
-                if "contextUsagePercentage" in params:
-                    usage["context_usage_pct"] = params["contextUsagePercentage"]
-                for m in params.get("meteringUsage") or []:
-                    if m.get("unit") == "credit":
-                        usage["credits"] += float(m.get("value") or 0.0)
-                if "turnDurationMs" in params:
-                    usage["turn_duration_ms"] = params["turnDurationMs"]
+                context_usage_pct = params.get("contextUsagePercentage")
+                if _is_plain_number(context_usage_pct):
+                    usage["context_usage_pct"] = context_usage_pct
+
+                metering_usage = params.get("meteringUsage")
+                if metering_usage is not None and not isinstance(metering_usage, list):
+                    raise RunnerFailed(
+                        "ACP metering 형식 이상 — meteringUsage가 list가 아님: "
+                        f"{metering_usage!r}")
+                for metering_entry in metering_usage or []:
+                    if not isinstance(metering_entry, dict) or metering_entry.get("unit") != "credit":
+                        continue
+                    raw_credit_value = metering_entry.get("value")
+                    try:
+                        credit_value = (float(raw_credit_value)
+                                        if raw_credit_value is not None else 0.0)
+                    except (TypeError, ValueError):
+                        raise RunnerFailed(
+                            "ACP metering value가 수치가 아님 — "
+                            f"{raw_credit_value!r}")
+                    usage["credits"] += credit_value
+
+                turn_duration_ms = params.get("turnDurationMs")
+                if _is_plain_number(turn_duration_ms):
+                    usage["turn_duration_ms"] = turn_duration_ms
             elif method == "session/update":
                 update = params.get("update") or {}
                 if update.get("sessionUpdate") == "agent_message_chunk":

@@ -101,6 +101,16 @@ def test_kc_req013a_no_metadata_raises(acp_stub):
         run_kiro_acp("아무 프롬프트", timeout=5.0, grace=0.2)
 
 
+def test_kc_req013a_bad_metering_raises(acp_stub):
+    """bad_metering 스텁(credit 엔트리 value가 수치가 아닌 문자열) →
+    `float()` 변환 실패가 트레이스백(예: ValueError)이 아니라 RunnerFailed로
+    흡수됨(final-fix I1) + 사유에 "수치가 아님"이 포함."""
+    acp_stub(variant="bad_metering")
+
+    with pytest.raises(RunnerFailed, match="수치가 아님"):
+        run_kiro_acp("아무 프롬프트", timeout=5.0, grace=0.2)
+
+
 @pytest.mark.parametrize("variant", ["acp_fails", "empty", "die"])
 def test_kc_req013a_failure_modes(acp_stub, variant):
     """acp_fails/empty/die 각 스텁 → RunnerFailed + 사유."""
