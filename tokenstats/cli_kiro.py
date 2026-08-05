@@ -97,6 +97,7 @@ def main(argv=None) -> int:
     else:
         auto_dir = crew_ledger.default_usage_dir()
         if auto_dir.is_dir():
+            recs, nl, ns = [], 0, 0         # except 경로에서도 바인딩 보장(pyright)
             try:
                 recs, nl, ns = crew_ledger.load_records(auto_dir)
             except OSError:
