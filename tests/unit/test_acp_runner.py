@@ -90,6 +90,17 @@ def test_kc_req012_multi_metadata_frames_summed(acp_stub, handshake):
     assert usage["turn_duration_ms"] == me["turnDurationMs"]
 
 
+def test_kc_req013a_no_metadata_raises(acp_stub):
+    """no_metadata 스텁(텍스트는 정상, _kiro.dev/metadata 0건) → RunnerFailed +
+    사유에 "metering"이 포함(다른 실패 사유와 구분 가능해야 함 — Task 5가 이
+    사유를 stderr 폴백 공시에 실을 예정). "측정 실패를 0원 확정으로 둔갑시키지
+    않는다"는 계약(self-review 발견, REQ-013 확장)의 직접 검증."""
+    acp_stub(variant="no_metadata")
+
+    with pytest.raises(RunnerFailed, match="metering"):
+        run_kiro_acp("아무 프롬프트", timeout=5.0, grace=0.2)
+
+
 @pytest.mark.parametrize("variant", ["acp_fails", "empty", "die"])
 def test_kc_req013a_failure_modes(acp_stub, variant):
     """acp_fails/empty/die 각 스텁 → RunnerFailed + 사유."""

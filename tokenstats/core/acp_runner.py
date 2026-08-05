@@ -234,8 +234,11 @@ def run_kiro_acp(prompt: str, timeout: float = 300.0, grace: float = 2.0) -> tup
         if not text:
             raise RunnerFailed("ACP 세션이 빈 응답 텍스트를 반환했습니다")
         if not metadata_seen:
+            # 사유 문구에 "metering"을 포함해 다른 실패(핸드셰이크 타임아웃 등)와
+            # 구분 가능하게 한다 — Task 5는 이 사유를 stderr 폴백 공시에 실어
+            # ACP 폴백 원인을 사람이 읽을 수 있게 노출한다.
             raise RunnerFailed(
-                "ACP 턴에서 _kiro.dev/metadata 알림을 한 번도 받지 못함 — "
+                "ACP metering 미수신(_kiro.dev/metadata 알림을 한 번도 받지 못함) — "
                 "credits를 실측하지 못했으므로 0으로 보고하지 않고 실패 처리")
 
         usage["source"] = "acp_metering"
