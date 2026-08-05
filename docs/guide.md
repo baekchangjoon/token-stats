@@ -260,3 +260,66 @@ stage-stats --profile my-experiment.toml --runs runs/ --reps 1 2 3 --out report.
 분석 대상 프로젝트의 Claude Code 세션 key(작업 디렉터리) 밖에서 실행하는 것을
 권장한다** — 같은 프로젝트 디렉터리에서 라벨링 세션을 돌리면 그 트랜스크립트가
 `tokenstats-ledger`의 다음 원장 스캔에 실험 run처럼 섞여 들어갈 위험이 있다.
+
+## 11. kirocrew 사용량 로그 (measured)
+
+[kirocrew](https://github.com/kirodotdev/kirocrew)는 kiro-cli를 감싸는
+래퍼로, 실행할 때마다 turn 단위 provider 사용량(credits·토큰·cost_usd)을
+`<data_home>/usage/tokens/YYYY-MM-DD.jsonl`에 남긴다. **전제: kiro-cli를
+kirocrew 경유(내부적으로 ACP — Agent Client Protocol)로 실행한 이력이 있어야
+이 로그가 생긴다** — kiro-cli를 직접(`kiro-cli chat` 등) 실행한 세션은 이
+로그에 안 남는다. `kiro-stats`는 이 로그를 대화·원장과는 별개인 독립 절로
+집계해 보여준다(§9의 마커 전달 흐름과는 무관 — 그쪽은 `experiment.toml`
+기반 단계 마커 실측이고, 이 절은 kirocrew가 자체적으로 낸 provider
+사용량이다).
+
+**데이터 출처 지정 — 3단계 우선순위**:
+
+1. **명시** — `--kirocrew-usage <dir>` 또는 프로파일 `[paths] kirocrew_usage`
+   (`docs/profile-schema.md` 참고, CLI 인자가 우선). 경로가 디렉터리가
+   아니면(부재·파일) exit 2.
+2. **자동 탐지** — 미선언이면 `$KIROCREW_HOME`(설정 시) 또는 `~/.kiro/crew`
+   아래 `usage/tokens`를 본다. **유효 파싱 레코드가 ≥1개일 때만 발동**한다 —
+   디렉터리·파일이 있어도 레코드가 0건이면 조용히 미발동(kirocrew 미사용자에게
+   무해). 발동하면 리포트 절 머리말에 "자동 탐지: <경로>"가 찍힌다.
+3. **부재** — 명시도 자동 탐지도 없으면 리포트·`stats.json` 양쪽에서
+   kirocrew 관련 내용이 전부 빠진다(기존 골든과 byte 동일 — 하위호환).
+
+명시 경로가 존재하지만 레코드가 0건(빈 디렉터리·전부 깨진 줄)이면 exit 2가
+아니라 `n_records: 0` 빈 절이 렌더된다 — 경로 자체는 유효하기 때문이다.
+
+**절 구성**: "## kirocrew 사용량 로그 (measured)" 절이 근사 토큰 절(있으면)
+뒤·한계(limits) 절 앞에 렌더된다 — 일별×provider 표(턴·credits·input·output·
+cache_read·cache_write·cost_usd), 합계 행, `n_records`/`n_skipped_lines`/
+`n_skipped_shards` 카운터, slot 상위 8 표. `cost_usd`는 provider 자체
+보고값(청구 실측 아님)이고 credits가 backend metering 실측이다 —
+`stats.json`의 최상위 `kirocrew` 블록에 같은 수치가 기계 판독용으로도
+실린다(스키마: `docs/stats-json-contract.md`).
+
+**ACP 라벨링(`tokenstats-segment`)**: `tokenstats-segment --runner kiro`
+(또는 Kiro 입력에서 `--runner` 생략)는 라벨링 프롬프트를 먼저 **ACP** 경로
+(`kiro-cli acp`, `tokenstats/core/acp_runner.py::run_kiro_acp`)로 시도한다 —
+성공하면 그 라벨링 턴의 실측 usage(credits·turn_duration_ms·
+context_usage_pct)를 ACP 스트림에서 직접 받는다. 실패하면(`RunnerFailed` —
+kiro-cli 부재, 핸드셰이크·타임아웃, metering 미수신 등) stderr에 사유를
+공시("kiro ACP 불가(<사유>) — kiro-cli chat 폴백, 라벨링 비용 실측 없음")한
+뒤 기존 `kiro-cli chat` 폴백으로 내려간다 — 그 재실패는 기존 exit 3 계약이
+그대로 잡는다.
+
+**`labeling_cost` 메타(`boundaries.json`)**: `tokenstats-segment`가 만드는
+`boundaries.json`에는 `labeling_cost` 키가 **항상** 존재한다 — ACP 성공 시
+`{"credits": ..., "turn_duration_ms": ..., "context_usage_pct": ...,
+"source": "acp_metering"}`, 그 외(chat 폴백·kiro 외 러너)는
+`{"source": "unavailable"}`. ACP로 크레딧이 확정되면 기존 비용 분리 문구
+("주의: 이 라벨링 실행의 비용...")와는 **별도의 stderr 줄**로 실측 비용을
+병기한다("라벨링 실측 비용: N credits — 측정 대상 비용과 무관"). 이
+`labeling_cost`는 `boundaries.json` 전용 메타다 — kiro-stats `stats.json`의
+`kirocrew` 블록과는 완전히 별개 산출물이며 서로 섞이지 않는다
+(`docs/stats-json-contract.md` "음성 명시" 참고).
+
+**재캡처 러너북**: ACP `initialize` 파라미터(`protocolVersion` 등)는
+`tests/fixtures/acp/handshake.json`에 실기기 캡처값으로 고정돼 있다. kiro-cli
+업그레이드로 acp_runner 테스트가 깨지면 `tests/fixtures/acp/
+capture_handshake.py`(전제: 이 머신에 로그인된 `kiro-cli`가 PATH에 있어야
+함)를 다시 실행해 `handshake.json`을 갱신한다 — 정기 CI가 아니라 수동
+러너북이다(CI에는 실기기 kiro-cli가 없다).

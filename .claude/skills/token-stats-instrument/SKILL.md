@@ -62,4 +62,14 @@ description: >
 명시한다 — 이미 끝난 rep을 지금 당장 대략이라도 보고 싶다면 대안으로
 `tokenstats-segment`(LLM 사후 라벨링, `attribution: "llm"`) → `[marker_sets]`
 규칙으로 굳혀 나머지 rep에 결정적 적용하는 하이브리드 절차(`docs/guide.md` §10)를
-안내할 수 있다는 것도 함께 언급한다.
+안내할 수 있다는 것도 함께 언급한다. 대상 실험이 Kiro라면 `tokenstats-segment`의
+라벨링 자체가 kiro-cli ACP 경로로 먼저 시도되어(실패 시 chat 폴백) 그 라벨링
+실행의 실측 비용(credits)이 `boundaries.json`의 `labeling_cost`에 남는다는
+것도 함께 안내한다 — 측정 대상 실험 비용과는 무관하며 합산되지 않는다
+(`docs/guide.md` §11).
+
+Kiro 실험을 [kirocrew](https://github.com/kirodotdev/kirocrew) 경유(ACP)로
+돌렸다면 계측을 따로 준비하지 않아도 kiro-stats가 그 provider 사용량 로그를
+자동 탐지해 별도 절로 보여준다는 것도 참고로 언급할 수 있다 — 이 스킬의
+계측(마커·프로파일)과는 독립적인 경로다(`.claude/skills/kiro-stats/SKILL.md`
+§4, `docs/guide.md` §11).
