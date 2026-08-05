@@ -5,17 +5,22 @@ crew_ledger.load_records가 넘긴 무가공 tokens 레코드를 일별×provide
 run_ledger와는 조인하지 않는 독립 절이다(design spec §1 "범위 한정").
 
 수치 coerce 책임은 여기 있다 — load_records는 무가공 파싱 계층이라 문자열
-숫자·bool·None이 그대로 섞여 들어올 수 있다. `_num`이 kirocrew 자체의
-`_coerce_int` 계약과 동일한 0-강등을 적용한다(bool도 포함 — bool은 int의
-서브클래스라 그대로 두면 True가 1로 새어든다).
+숫자·bool·None이 그대로 섞여 들어올 수 있다. `_num`은 kirocrew 자체의
+`_coerce_int`와 같은 0-강등 실패 정책(bool도 포함 — bool은 int의 서브클래스라
+그대로 두면 True가 1로 새어든다)을 따르되, 반환형은 "숫자 또는 0"이지 항상
+int는 아니다(정수 문자열은 int, 소수 문자열은 float로 남는다).
 """
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-_BUCKET_FIELDS = ("turns", "credits", "input", "output", "cache_read",
-                   "cache_create", "cost_usd")
 _FLOAT_FIELDS = ("credits", "cost_usd")
+_TOP_SLOTS = 8
+_ROUND_NDIGITS = 10
+
+
+def _round10(x: float) -> float:
+    return round(x, _ROUND_NDIGITS)
 
 
 def _num(rec: dict, key: str):
@@ -61,17 +66,21 @@ def _accumulate(bucket: dict, rec: dict) -> None:
     bucket["cost_usd"] += _num(rec, "cost")
 
 
-def _finalize(bucket: dict) -> dict:
+def _finalize(bucket: dict) -> None:
     # float 합산 잔차 방어(리뷰 정정 반영) — 이 워크드 쌍(0.03+0.04)은 우연히
     # 정확하지만 다른 조합(예: 0.1+0.2)은 잔차가 생긴다.
     for field in _FLOAT_FIELDS:
-        bucket[field] = round(bucket[field], 10)
-    return bucket
+        bucket[field] = _round10(bucket[field])
 
 
-def build(records, n_skipped_lines: int, n_skipped_shards: int,
+def build(records: list[dict], n_skipped_lines: int, n_skipped_shards: int,
           source_dir: Path, auto_detected: bool) -> dict:
-    """stats.json `kirocrew` 블록 전체(요구사항 REQ-010 스키마)."""
+    """stats.json `kirocrew` 블록 전체(요구사항 REQ-010 스키마).
+
+    turns는 레코드의 raw `turns` 필드가 아니라 **버킷에 속한 레코드 개수**다
+    (kirocrew TurnUsage.num_turns 잔재를 소비하지 않는다). `slots`는 credits
+    내림차순·동률 slot id 오름차순으로 정렬한 뒤 상위 `_TOP_SLOTS`개로 자른
+    부분집합이며, 전체 slot 합계가 아니다(합계는 `total`을 봐야 한다)."""
     daily: dict = defaultdict(lambda: defaultdict(_empty_bucket))
     total = _empty_bucket()
     slot_agg: dict = {}          # slot -> {"turns": int, "credits": float}
@@ -88,8 +97,11 @@ def build(records, n_skipped_lines: int, n_skipped_shards: int,
         s["turns"] += 1
         s["credits"] += _num(rec, "credits")
         ctx_used = _num(rec, "context_used")
-        peak_used, _peak_window = slot_peak.get(slot, (0, 0))
-        if ctx_used >= peak_used:
+        # 첫 레코드는 무조건 기준선으로 잡는다. 이후는 엄격 초과(>)일 때만
+        # 갱신한다 — 동률이면 먼저 본 레코드의 context_window를 유지한다
+        # (나중 레코드가 context_window 미보고=0이면 알던 값을 잃는 리뷰
+        # 지적 반영).
+        if slot not in slot_peak or ctx_used > slot_peak[slot][0]:
             slot_peak[slot] = (ctx_used, _num(rec, "context_window"))
 
     for providers in daily.values():
@@ -101,11 +113,11 @@ def build(records, n_skipped_lines: int, n_skipped_shards: int,
     for slot, s in slot_agg.items():
         peak_used, context_window = slot_peak[slot]
         slots.append({"slot": slot, "turns": s["turns"],
-                      "credits": round(s["credits"], 10),
+                      "credits": _round10(s["credits"]),
                       "peak_context_used": peak_used,
                       "context_window": context_window})
     slots.sort(key=lambda s: (-s["credits"], s["slot"]))
-    slots = slots[:8]
+    slots = slots[:_TOP_SLOTS]
 
     return {
         "attribution": "measured",
@@ -133,7 +145,7 @@ def render(block: dict) -> list[str]:
         " 토큰+cost_usd만 채워지는 것이 정상입니다.",
     ]
     if block.get("auto_detected"):
-        lines.append(f"- 자동 탐지: {block['source_dir']}")
+        lines.append(f"- 자동 탐지: {block.get('source_dir', '?')}")
 
     lines += ["", "| 날짜 | provider | 턴 | credits | input | output |"
                     " cache_read | cache_write | cost_usd |",
