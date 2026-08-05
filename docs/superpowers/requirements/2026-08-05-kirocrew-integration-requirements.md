@@ -327,8 +327,8 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-006 | 자동 탐지 | tests/e2e/test_kiro_stats.py::test_kc_req006_* | E2E | 🔴 planned |
 | REQ-007 | 부재 시 byte 동일 | tests/e2e/test_kiro_stats.py::test_kc_req007_* + 기존 골든 | E2E | 🔴 planned |
 | REQ-008 | [paths] 키 | tests/e2e/test_kiro_stats.py::test_kc_req008_* | E2E | 🔴 planned |
-| REQ-009 | 렌더 계약 | tests/e2e/test_kiro_stats.py::test_kc_req009_* | E2E | 🔴 planned |
-| REQ-010 | stats.json 블록 | tests/e2e/test_kiro_stats.py::test_kc_req010_* | E2E | 🔴 planned |
+| REQ-009 | 렌더 계약 | tests/unit/test_crew_view.py::test_kc_req009_* + tests/e2e/test_kiro_stats.py::test_kc_req009_* | unit+E2E | 🟡 partial (unit green, E2E는 Task 3) |
+| REQ-010 | stats.json 블록 | tests/unit/test_crew_view.py::test_kc_req010_* + tests/e2e/test_kiro_stats.py::test_kc_req010_* | unit+E2E | 🟡 partial (unit green, E2E는 Task 3) |
 | REQ-011 | 헤르메틱 격리 | tests/unit/test_crew_ledger.py::test_kc_req011_* | integration | 🟢 green |
 | REQ-012 | run_kiro_acp 정상 | tests/unit/test_acp_runner.py::test_kc_req012_* | integration | 🔴 planned |
 | REQ-013 | run_kiro_acp 가드 | tests/unit/test_acp_runner.py::test_kc_req013_* | integration | 🔴 planned |
@@ -341,7 +341,9 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 
 Coverage: 2/19 green (11%) — target 100% (대상: Must 19 — Should/Could/Won't
 없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢, REQ-001은
-unit 절반만 green이라 🟡(E2E 절반은 Task 3)로 커버리지 분자 미포함.
+unit 절반만 green이라 🟡(E2E 절반은 Task 3)로 커버리지 분자 미포함. Task 2:
+REQ-009·010도 같은 사유로 🟡(crew_view 집계·렌더 unit green, E2E는 Task 3)
+— 커버리지 분자 미포함, 2/19 유지.
 
 ## 커버리지 규칙
 
