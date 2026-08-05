@@ -337,7 +337,7 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-007 | 부재 시 byte 동일 | tests/e2e/test_kiro_stats.py::test_kc_req007_* + 기존 골든 | E2E | 🟢 green |
 | REQ-008 | [paths] 키 | tests/e2e/test_kiro_stats.py::test_kc_req008_* | E2E | 🟢 green |
 | REQ-009 | 렌더 계약 | tests/unit/test_crew_view.py::test_kc_req009_* + tests/e2e/test_kiro_stats.py::test_kc_req009_* | unit+E2E | 🟢 green |
-| REQ-010 | stats.json 블록 | tests/unit/test_crew_view.py::test_kc_req010_* + tests/e2e/test_kiro_stats.py::test_kc_req010_* | unit+E2E | 🟢 green |
+| REQ-010 | stats.json 블록 | tests/unit/test_crew_view.py::test_kc_req010_* + tests/e2e/test_kiro_stats.py::test_kc_req009_req010_e2e_worked_example | unit+E2E | 🟢 green |
 | REQ-011 | 헤르메틱 격리 | tests/unit/test_crew_ledger.py::test_kc_req011_* | integration | 🟢 green |
 | REQ-012 | run_kiro_acp 정상 | tests/unit/test_acp_runner.py::test_kc_req012_* | integration | 🟢 green |
 | REQ-013 | run_kiro_acp 가드 | tests/unit/test_acp_runner.py::test_kc_req013a_*·test_kc_req013b_* | integration | 🟢 green |
