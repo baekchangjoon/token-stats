@@ -346,17 +346,18 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-016 | labeling_cost | tests/e2e/test_segment_cli.py::test_kc_req016_* | E2E | 🟢 green |
 | REQ-017 | 문구 유지+병기 | tests/e2e/test_segment_cli.py::test_kc_req017_* | E2E | 🟢 green |
 | REQ-018 | 캡처 픽스처 | tests/unit/test_acp_runner.py::test_kc_req018_* | integration | 🟢 green |
-| REQ-019 | 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kc_req019_docs_* | E2E | 🔴 planned |
+| REQ-019 | 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kc_req019_docs_mention_new_contracts | E2E | 🟢 green |
 
-Coverage: 18/19 green (95%) — target 100% (대상: Must 19 — Should/Could/Won't
-없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢. Task 2:
-REQ-009·010은 unit green 상태였다가 이번 Task 3에서 E2E까지 통과해 🟢로
-전환. Task 3: REQ-001(E2E 절반 마감)·003~008(전량 신규 E2E)이 🟢로 전환 —
-11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개). Task 4:
-REQ-012·013·018(ACP 러너 + 실기기 캡처 픽스처 + 스텁 서버)이 🟢로 전환 —
-14/19. Task 5: REQ-014~017(cli_segment 배선 — kiro ACP 디폴트·chat 폴백·
-labeling_cost·비용 문구 병기)이 🟢로 전환 — 18/19. 잔여 1개(REQ-019, 문서
-동기화)는 이 미션의 후속 태스크 범위.
+Coverage: 19/19 green (100%) — target 100% 달성 (대상: Must 19 — Should/Could/
+Won't 없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢.
+Task 2: REQ-009·010은 unit green 상태였다가 이번 Task 3에서 E2E까지 통과해
+🟢로 전환. Task 3: REQ-001(E2E 절반 마감)·003~008(전량 신규 E2E)이 🟢로
+전환 — 11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개).
+Task 4: REQ-012·013·018(ACP 러너 + 실기기 캡처 픽스처 + 스텁 서버)이 🟢로
+전환 — 14/19. Task 5: REQ-014~017(cli_segment 배선 — kiro ACP 디폴트·chat
+폴백·labeling_cost·비용 문구 병기)이 🟢로 전환 — 18/19. Task 6: REQ-019
+(profile-schema.md/stats-json-contract.md/guide.md/README.md/SKILL.md 2종
+갱신 + 문서 게이트 테스트)이 🟢로 전환 — 19/19, 매트릭스 마감.
 
 ## 커버리지 규칙
 

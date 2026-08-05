@@ -158,7 +158,17 @@ CLI 경로 인자의 기본값. **CLI 인자가 항상 우선**하고, 상대경
 위치 기준으로 해석하며 `~`를 확장한다. 각 CLI는 자기가 아는 키만 쓴다 —
 token-stats: `ledger`/`runs`/`endpoints`/`sut`/`out`/`json`, stage-stats:
 `runs`/`endpoints`/`sut`/`out`/`json`, kiro-stats: `db`/`ledger`/`endpoints`/
-`out`/`json`. 값은 문자열이어야 하며 아니면 로드가 exit 2로 실패한다.
+`out`/`json`/`kirocrew_usage`(kirocrew REQ-008 — 아래 참고). 값은 문자열이어야
+하며 아니면 로드가 exit 2로 실패한다.
+
+`kirocrew_usage`는 kiro-stats만 쓰는 키로, `--kirocrew-usage` CLI 인자와 같은
+값을 받는다(CLI가 우선) — kirocrew(https://github.com/kirodotdev/kirocrew)가
+`<data_home>/usage/tokens/YYYY-MM-DD.jsonl`에 남기는 turn 단위 provider
+사용량 로그 디렉터리를 가리킨다. 상대경로는 다른 `[paths]` 키와 동일하게
+이 TOML 파일 위치 기준으로 해석된다. 생략하면 kiro-stats가
+`$KIROCREW_HOME`(또는 `~/.kiro/crew`) 아래 `usage/tokens`를 자동 탐지한다 —
+자동 탐지·폴백 계약 상세는 `docs/guide.md`의 "kirocrew 사용량 로그" 절과
+`docs/stats-json-contract.md`의 `kirocrew` 블록 절 참고.
 
 ```toml
 [paths]

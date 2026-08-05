@@ -64,7 +64,18 @@ Code 세션용이지만 `tokenstats/profiles/demo.toml`(동봉 `examples/demo/`�
 mode=… (라벨: …)` 줄과 `stats.json.segmentation`이 항상 어느 모드로 집계됐는지
 알려준다.
 
-## 4. 결과 전달
+## 4. kirocrew 사용량 로그(있으면, 옵셔널)
+
+[kirocrew](https://github.com/kirodotdev/kirocrew) 경유(ACP)로 kiro-cli를
+실행한 이력이 있으면 `--kirocrew-usage <dir>`(또는 `[paths] kirocrew_usage`)
+로 그 provider 사용량 로그 디렉터리를 명시할 수 있다 — 미선언이면
+`$KIROCREW_HOME`(또는 `~/.kiro/crew`) 아래 `usage/tokens`를 자동 탐지한다
+(레코드가 있을 때만 발동, 없으면 조용히 무시돼 kirocrew 미사용자에게
+무해하다). 발동하면 리포트에 "kirocrew 사용량 로그 (measured)" 절이
+따로 추가된다 — 대화·원장과는 조인하지 않는 독립 절이다. 상세는
+`docs/guide.md`("kirocrew 사용량 로그") 참고.
+
+## 5. 결과 전달
 
 - 리포트의 **과금모드**를 먼저 알린다: `plan_credit`(토큰 미저장 — $·토큰
   열이 원래 없음), `bedrock_token`(단계별 USD 렌더), `mixed`/`unknown`(비용
@@ -76,3 +87,5 @@ mode=… (라벨: …)` 줄과 `stats.json.segmentation`이 항상 어느 모드
   이 절도 생략됐으면 그 사유를 그대로 전달한다.
 - 단계 표·산출물 표를 2~4문장으로 요약하고 리포트 파일을 전달한다.
 - `limits` 항목(EP 교차보정 비활성, 리전 서차지 미반영 등)을 한 줄씩 전달한다.
+- "kirocrew 사용량 로그 (measured)" 절이 있으면(위 §4) 그 provider별 credits/
+  cost_usd도 함께 전달한다 — 대화·원장 분석과는 무관한 별도 실측치임을 밝힌다.

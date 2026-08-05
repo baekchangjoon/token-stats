@@ -192,6 +192,11 @@ rep을 측정 의도로 선언했지만 데이터에는 1회분만 있다). `--s
   과금모드 자동 판정 하의 도메인 기본 단가로 계산되는 별도 체계다(`docs/profile-schema.md`
   참고).
 
+[kirocrew](https://github.com/kirodotdev/kirocrew) 경유로 kiro-cli를 실행한
+이력이 있으면 `kiro-stats`가 그 turn 단위 provider 사용량 로그를 `--kirocrew-usage`
+(미선언 시 자동 탐지)로 읽어 별도 "kirocrew 사용량 로그 (measured)" 절에 보여준다
+— 상세는 `docs/guide.md` §11 참고.
+
 `--endpoints`를 생략하면 EP 교차보정이 비활성화되며, 그 사실을 `ep_cross_correction_disabled`
 limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profile`의 `[stage_schema]`가
 선언됐는데 데이터의 마커가 그 스키마와 전혀 안 맞아 파이프라인 run이 하나도 안 잡히면,

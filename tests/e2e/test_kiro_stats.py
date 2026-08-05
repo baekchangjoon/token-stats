@@ -781,3 +781,44 @@ def test_kc_req009_req010_e2e_worked_example(tmp_path):
     # ── 음성 통제: 향후 파이프라인 통합 회귀 신호(현재는 유입 경로 없음) ──
     assert "labeling_cost" not in raw, "labeling_cost 미유입"
     assert "acp_metering" not in raw, "acp_metering 미유입"
+
+
+def test_kc_req019_docs_mention_new_contracts():
+    """REQ-019: 문서-동작 일치 — 각 문서에 신 계약 핵심 문자열이 존재한다
+    (지어낸 문자열이 아니라 실제로 갱신된 산문을 대조 — 개별 assert 라벨)."""
+    profile_schema = (REPO / "docs" / "profile-schema.md").read_text()
+    stats_contract = (REPO / "docs" / "stats-json-contract.md").read_text()
+    guide = (REPO / "docs" / "guide.md").read_text()
+    readme = (REPO / "README.md").read_text()
+    kiro_stats_skill = (REPO / ".claude" / "skills" / "kiro-stats" / "SKILL.md").read_text()
+    instrument_skill = (REPO / ".claude" / "skills" / "token-stats-instrument" /
+                        "SKILL.md").read_text()
+
+    # docs/profile-schema.md — [paths] kiro-stats 소유 키 목록에 kirocrew_usage.
+    assert "kirocrew_usage" in profile_schema, "profile-schema.md: kirocrew_usage 키"
+
+    # docs/stats-json-contract.md — kirocrew 블록 스키마 + dataset.ledger와 무관한
+    # 교차 참조 + labeling_cost는 boundaries.json 전용이라는 음성 명시.
+    assert "`kirocrew`" in stats_contract, "stats-json-contract.md: kirocrew 블록 절"
+    assert "dataset.ledger" in stats_contract.split("### `kirocrew`")[1].split(
+        "### attribution")[0], "stats-json-contract.md: dataset.ledger 무관 교차 참조"
+    kc_section = stats_contract.split("### `kirocrew`")[1].split("### attribution")[0]
+    assert "labeling_cost" in kc_section and "boundaries.json" in kc_section, \
+        "stats-json-contract.md: labeling_cost는 boundaries 전용 음성 명시"
+
+    # docs/guide.md — 사용량 로그 절: 데이터 출처(ACP 경유 전제)·자동 탐지·
+    # ACP 라벨링·폴백·labeling_cost·재캡처 러너북 참조.
+    assert "kirocrew 사용량 로그" in guide, "guide.md: 사용량 로그 절 제목"
+    guide_section = guide.split("## 11. kirocrew 사용량 로그")[1]
+    assert "자동 탐지" in guide_section, "guide.md: 자동 탐지"
+    assert "labeling_cost" in guide_section, "guide.md: labeling_cost"
+    assert "acp_metering" in guide_section, "guide.md: acp_metering"
+    assert "chat 폴백" in guide_section, "guide.md: chat 폴백"
+    assert "capture_handshake.py" in guide_section, "guide.md: 재캡처 러너북 참조"
+
+    # README.md — kirocrew 연동 1~2줄.
+    assert "kirocrew" in readme, "README.md: kirocrew 언급"
+
+    # SKILL.md 2종 — 관련 절.
+    assert "kirocrew" in kiro_stats_skill, "kiro-stats SKILL.md: kirocrew 절"
+    assert "kirocrew" in instrument_skill, "token-stats-instrument SKILL.md: kirocrew 절"

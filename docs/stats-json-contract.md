@@ -347,6 +347,64 @@ context_usage_percentage`/`response_size`로 **근사 규모**를 낸다. 이 �
 - **`$` 환산은 절대 없다** — 크레딧 단가를 알 수 없어 지어낸 값이 되므로
   근사 토큰을 달러로 바꾸지 않는다(정직 게이트).
 
+### `kirocrew` — kirocrew 사용량 로그 블록 (kirocrew REQ-010)
+
+`--kirocrew-usage`(또는 `[paths] kirocrew_usage` — `docs/profile-schema.md`
+참고) 명시, 또는 미선언 시 기본 위치(`$KIROCREW_HOME/usage/tokens` 또는
+`~/.kiro/crew/usage/tokens`)에 유효 레코드가 ≥1개 있으면 최상위 `kirocrew`
+블록이 실린다. **`dataset.ledger`·`views.*`와는 조인하지 않는 독립 블록이다**
+— `dataset.ledger`가 가리키는 run_ledger.jsonl은 `conversation_id`로
+`views.ledger`/`views.marker`를 만드는 입력이고, `kirocrew` 블록은 kirocrew가
+남기는 turn 단위 provider 사용량 로그를 그 원장·대화와 전혀 별개로 집계한
+것이라 둘 사이에 교차 참조가 없다(같은 stats.json 안에 나란히 있을 뿐,
+같은 turn·conversation을 가리킨다는 보장이 없다). 미선언(또는 소스
+부재/유효 레코드 0)이면 `kirocrew` 키 자체가 없다 — 하위호환 byte 동일
+(kirocrew REQ-007).
+
+```jsonc
+"kirocrew": {
+  "attribution": "measured",
+  "cost_basis": "provider_reported",
+  "source_dir": "/abs/path/usage/tokens",   // 실제로 읽은 디렉터리(항상 절대경로)
+  "auto_detected": false,                    // 명시(CLI/[paths])면 false, 자동 탐지면 true
+  "n_records": 3, "n_skipped_lines": 0, "n_skipped_shards": 0,
+  "daily": {
+    "2026-08-01": {
+      "acp": {"turns": 2, "credits": 0.07, "input": 0, "output": 0,
+              "cache_read": 0, "cache_create": 0, "cost_usd": 0.0},
+      "claude_code": {"turns": 1, "credits": 0.0, "input": 10, "output": 5,
+                      "cache_read": 0, "cache_create": 0, "cost_usd": 0.01}
+    }
+  },
+  "slots": [
+    // credits 내림차순(동률은 slot id 오름차순) 상위 8개 — 전체 slot
+    // 합계가 아니다. 전체 합은 total을 본다.
+    {"slot": "s2", "turns": 2, "credits": 0.07,
+     "peak_context_used": 250, "context_window": 200000}
+  ],
+  "total": {"turns": 3, "credits": 0.07, "input": 10, "output": 5,
+            "cache_read": 0, "cache_create": 0, "cost_usd": 0.01}
+}
+```
+
+- `daily.<날짜>.<provider>`/`total`의 버킷 필드는 항상 `{turns, credits, input,
+  output, cache_read, cache_create, cost_usd}` 7키다. 리포트 md는
+  `cache_create`를 `cache_write` 열 제목으로 표시한다(기존 cache_write 표기
+  관례와 통일한 의도적 표시 매핑 — JSON 필드명 자체는 `cache_create` 그대로).
+- `cost_usd`는 provider 자체 보고값이지 청구 실측이 아니다(credits가 backend
+  metering 실측치). provider별 상보 채움이 정상이다 — `acp`는 credits만,
+  `claude_code`/`bedrock`은 토큰+cost_usd만 채워진다.
+- `slots`는 `slot_agg`를 credits 내림차순으로 정렬한 뒤 상위 8개만 자른
+  부분집합이다(REQ-010 워크드 예시가 손계산 정본).
+
+**음성 명시**: `labeling_cost`/`acp_metering` 키는 이 `kirocrew` 블록에도
+kiro-stats stats.json 전체 어디에도 존재하지 않는다 — 이 두 키는
+`tokenstats-segment`가 만드는 **`boundaries.json`(별도 산출물)의 라벨링 비용
+메타 전용**이다(kirocrew REQ-016, `docs/guide.md`의 "kirocrew 사용량 로그"
+절 참고). `kirocrew` stats.json 블록은 사용량 로그 집계이고 `boundaries.json`의
+`labeling_cost`는 `tokenstats-segment` 라벨링 실행 1회의 ACP 실측 비용이다 —
+서로 다른 산출물이며 절대 섞이지 않는다.
+
 ### attribution 값 어휘 (4종)
 
 `segmentation`/`approx`/`views.*`가 공통으로 쓰는 어휘다. 셋이 같은 문자열을
