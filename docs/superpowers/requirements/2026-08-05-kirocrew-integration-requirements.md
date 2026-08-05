@@ -319,16 +319,16 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 샤드 파싱 계약 | tests/unit/test_crew_ledger.py::test_kc_req001_* + tests/e2e/test_kiro_stats.py::test_kc_req001_e2e_* | integration+E2E | 🟡 partial (unit green, E2E는 Task 3) |
+| REQ-001 | 샤드 파싱 계약 | tests/unit/test_crew_ledger.py::test_kc_req001_* + tests/e2e/test_kiro_stats.py::test_kc_req001_e2e_* | integration+E2E | 🟢 green |
 | REQ-002 | 기본 위치 해석 | tests/unit/test_crew_ledger.py::test_kc_req002_* | integration | 🟢 green |
-| REQ-003 | 명시+유효 렌더 | tests/e2e/test_kiro_stats.py::test_kc_req003_* | E2E | 🔴 planned |
-| REQ-004 | 빈 절 렌더 | tests/e2e/test_kiro_stats.py::test_kc_req004_* | E2E | 🔴 planned |
-| REQ-005 | 명시 부재 exit 2 | tests/e2e/test_kiro_stats.py::test_kc_req005_* | E2E | 🔴 planned |
-| REQ-006 | 자동 탐지 | tests/e2e/test_kiro_stats.py::test_kc_req006_* | E2E | 🔴 planned |
-| REQ-007 | 부재 시 byte 동일 | tests/e2e/test_kiro_stats.py::test_kc_req007_* + 기존 골든 | E2E | 🔴 planned |
-| REQ-008 | [paths] 키 | tests/e2e/test_kiro_stats.py::test_kc_req008_* | E2E | 🔴 planned |
-| REQ-009 | 렌더 계약 | tests/unit/test_crew_view.py::test_kc_req009_* + tests/e2e/test_kiro_stats.py::test_kc_req009_* | unit+E2E | 🟡 partial (unit green, E2E는 Task 3) |
-| REQ-010 | stats.json 블록 | tests/unit/test_crew_view.py::test_kc_req010_* + tests/e2e/test_kiro_stats.py::test_kc_req010_* | unit+E2E | 🟡 partial (unit green, E2E는 Task 3) |
+| REQ-003 | 명시+유효 렌더 | tests/e2e/test_kiro_stats.py::test_kc_req003_* | E2E | 🟢 green |
+| REQ-004 | 빈 절 렌더 | tests/e2e/test_kiro_stats.py::test_kc_req004_* | E2E | 🟢 green |
+| REQ-005 | 명시 부재 exit 2 | tests/e2e/test_kiro_stats.py::test_kc_req005_* | E2E | 🟢 green |
+| REQ-006 | 자동 탐지 | tests/e2e/test_kiro_stats.py::test_kc_req006_* | E2E | 🟢 green |
+| REQ-007 | 부재 시 byte 동일 | tests/e2e/test_kiro_stats.py::test_kc_req007_* + 기존 골든 | E2E | 🟢 green |
+| REQ-008 | [paths] 키 | tests/e2e/test_kiro_stats.py::test_kc_req008_* | E2E | 🟢 green |
+| REQ-009 | 렌더 계약 | tests/unit/test_crew_view.py::test_kc_req009_* + tests/e2e/test_kiro_stats.py::test_kc_req009_* | unit+E2E | 🟢 green |
+| REQ-010 | stats.json 블록 | tests/unit/test_crew_view.py::test_kc_req010_* + tests/e2e/test_kiro_stats.py::test_kc_req010_* | unit+E2E | 🟢 green |
 | REQ-011 | 헤르메틱 격리 | tests/unit/test_crew_ledger.py::test_kc_req011_* | integration | 🟢 green |
 | REQ-012 | run_kiro_acp 정상 | tests/unit/test_acp_runner.py::test_kc_req012_* | integration | 🔴 planned |
 | REQ-013 | run_kiro_acp 가드 | tests/unit/test_acp_runner.py::test_kc_req013_* | integration | 🔴 planned |
@@ -339,11 +339,13 @@ kiro-stats는 기존 계약상 `--db`/`--ledger`/`--out`이 필수다 — 모든
 | REQ-018 | 캡처 픽스처 | tests/unit/test_acp_runner.py::test_kc_req018_* | integration | 🔴 planned |
 | REQ-019 | 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kc_req019_docs_* | E2E | 🔴 planned |
 
-Coverage: 2/19 green (11%) — target 100% (대상: Must 19 — Should/Could/Won't
-없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢, REQ-001은
-unit 절반만 green이라 🟡(E2E 절반은 Task 3)로 커버리지 분자 미포함. Task 2:
-REQ-009·010도 같은 사유로 🟡(crew_view 집계·렌더 unit green, E2E는 Task 3)
-— 커버리지 분자 미포함, 2/19 유지.
+Coverage: 11/19 green (58%) — target 100% (대상: Must 19 — Should/Could/Won't
+없음. design spec 비목표 6항은 REQ 미생성). Task 1: REQ-002·011 🟢. Task 2:
+REQ-009·010은 unit green 상태였다가 이번 Task 3에서 E2E까지 통과해 🟢로
+전환. Task 3: REQ-001(E2E 절반 마감)·003~008(전량 신규 E2E)이 🟢로 전환 —
+11/19(REQ-001~002·003~011 중 REQ-011 헤르메틱 격리 포함 총 11개). 잔여 8개
+(REQ-012~019, ACP 러너/labeling_cost/문서 동기화)는 이 미션의 후속 태스크
+범위.
 
 ## 커버리지 규칙
 

@@ -2,7 +2,7 @@
 
 
 def build(dataset, billing, ledger_v, marker_v, warnings, limits, approx=None,
-          segmentation=None) -> dict:
+          segmentation=None, kirocrew=None) -> dict:
     """kiro-stats 분석 결과를 stats.json 봉투로 패킹한다.
 
     Args:
@@ -19,10 +19,14 @@ def build(dataset, billing, ledger_v, marker_v, warnings, limits, approx=None,
             `[segmentation]` 미선언 기본값({"mode": "markers", "attribution":
             "measured"})으로 채운다 — approx와 달리 최상위 "segmentation" 키는
             언제나 존재한다.
+        kirocrew: crew_view.build() 결과(kirocrew REQ-010). None이면 최상위
+            "kirocrew" 키 자체를 만들지 않는다 — 미선언+소스 부재/자동탐지 미발동
+            (kirocrew REQ-007, 하위호환 byte 동일 잠금). approx·views.*와 분리된
+            독립 최상위 블록으로만 넣는다(design spec §1 범위 한정).
 
     Returns:
         dict: 봉투 {schema_version, tool, dataset, billing, views, warnings, limits,
-            segmentation[, approx]}
+            segmentation[, approx][, kirocrew]}
     """
     out = {"schema_version": 1, "tool": "kiro-stats", "dataset": dataset,
            "billing": billing,
@@ -31,4 +35,6 @@ def build(dataset, billing, ledger_v, marker_v, warnings, limits, approx=None,
            "segmentation": segmentation or {"mode": "markers", "attribution": "measured"}}
     if approx is not None:
         out["approx"] = approx
+    if kirocrew is not None:
+        out["kirocrew"] = kirocrew
     return out

@@ -1,5 +1,6 @@
 """kiro-stats 리포트 md — 표·수치·limits[]만. 인과 해석 산문 없음."""
 from tokenstats.core import domain
+from tokenstats.kiro import crew_view
 
 
 def collect_limits(billing) -> list[dict]:
@@ -138,6 +139,9 @@ def build(stats: dict, profile=None) -> str:
         # cli_kiro.py의 stderr 1줄 + stats.json(mv 그대로 반영)과 함께 3면 노출.
         L += [""] + [f"- **생략** — {s['conversation_id']}: {s['reason']}" for s in skipped]
     L += _approx_section(stats.get("approx"), profile=profile)
+    if stats.get("kirocrew") is not None:
+        # kirocrew REQ-009: 절 위치 — 근사 토큰 절 뒤·한계 절 앞.
+        L += crew_view.render(stats["kirocrew"])
     L += ["", "## 한계 (limits)", "", "| code | message |", "|---|---|"]
     for lim in stats.get("limits", []):
         L.append(f"| {lim['code']} | {lim['message']} |")
