@@ -276,3 +276,97 @@ provider_reported 라벨, apply_profile_paths 키 목록 명시, labeling_cost �
 확정+캡처 픽스처, 클라이언트발 요청 -32601 거부, cwd 임시 디렉터리·사용량
 로그 오염 없음 근거, 스킵 카운터 줄/샤드 분리, 스텁 ACP 서버 계약 구체화,
 source_dir 절대경로.
+
+## 증분 1 — kirocrew-polish (2026-08-05)
+
+머지된 본편(REQ-001~019) 위의 소규모 증분이다. 동기 2건: ① 자동 탐지가
+옵트아웃 없이 리포트를 바꾸는 정책의 균형추(`--no-kirocrew` — 본편 리스크
+절에서 Could로 미룬 항목의 확정), ② 최종 리뷰 트리아지에서 식별된 이중 과금
+회계 공백(ACP가 턴을 과금한 **후** 실패하면 chat 폴백이 두 번째 과금 턴을
+돌리는데 `labeling_cost`는 `{"source":"unavailable"}`뿐이라 ACP 시도 사실이
+소실된다). 부수 정리(문서 1줄·러너북 주기·내부 rename·기형 응답 가드)를
+같은 증분에 동승시킨다.
+
+### 5. `--no-kirocrew` 자동 탐지 억제 (kiro-stats)
+
+- `kiro-stats --no-kirocrew` → kirocrew 사용량 로그 **자동 탐지를 억제**한다.
+  결과는 "부재"와 동일: 리포트·stats.json 양쪽에서 kirocrew 관련 내용이 전부
+  빠진다(기존 골든과 byte 동일 경로).
+- **명시 소스와의 상호작용 — 두 사례를 구분한다**:
+  - CLI `--kirocrew-usage`와 동시 지정: **exit 2 모순 처리**. 같은 명령줄에서
+    "이 디렉터리를 써라"와 "쓰지 마라"를 동시에 선언한 것은 설정 오류다(exit
+    규약: 설정 2). stderr 사유 1줄.
+  - 프로파일 `[paths] kirocrew_usage`만 선언된 경우: **CLI가 이긴다** —
+    억제가 적용되고 프로파일 키는 무시된다. 기존 확립 우선순위("CLI 인자가
+    프로파일보다 우선")의 일관 적용이며, 공유 프로파일을 쓰되 이번 실행만
+    끄고 싶은 사용자의 실사용 경로다.
+- 미지정 시 현행 동작 그대로(자동 탐지 디폴트 불변).
+- **구현 순서 제약(리뷰 반영)**: 모순검사(exit 2)는 `apply_profile_paths`
+  (프로파일 병합) **이전**, 인자 파싱 직후에 수행해야 한다 — 병합 후에는
+  `args.kirocrew_usage`가 CLI 명시 유래인지 프로파일 유래인지 구분할 수 없어
+  K-15(CLI 승)가 잘못 exit 2로 떨어진다.
+- **적용 범위(리뷰 반영)**: 이 플래그는 **kiro-stats의 사용량 로그 자동
+  탐지만** 억제한다 — `tokenstats-segment`의 ACP-우선 라벨링(실제 크레딧을
+  소비하는 쪽)에는 영향을 주지 않는다. 그쪽 옵트아웃(예: `--no-acp`)은 후속
+  후보로 requirements 명시 배제에 기록한다. guide/도움말에 이 범위를 명시한다.
+
+### 6. 이중 과금 회계 (`labeling_cost.acp_attempted`)
+
+- `boundaries.json`의 `labeling_cost`에 `"acp_attempted": true/false` 필드를
+  **항상** 추가한다:
+  - ACP 성공: `{credits, turn_duration_ms, context_usage_pct,
+    source:"acp_metering", acp_attempted: true}`.
+  - kiro 러너 chat 폴백: `{"source":"unavailable", "acp_attempted": true}` —
+    ACP 턴이 이미 과금됐을 수 있음을 기계 판독 가능하게 보존한다.
+  - kiro 외 러너: `{"source":"unavailable", "acp_attempted": false}`.
+- stderr 폴백 문구를 조정한다: "kiro ACP 불가(<사유>) — kiro-cli chat 폴백,
+  라벨링 비용 실측 불가(ACP 턴이 이미 과금됐을 수 있음)". 본편 REQ-015의
+  문구("라벨링 비용 실측 없음")를 **개정**하는 것이며, 기존 문구 단언
+  테스트는 새 문구로 갱신한다.
+- 합산 금지 원칙 불변 — labeling_cost는 boundaries 메타 전용. stats.json
+  음성 통제(본편 REQ-010의 정직 게이트 관례)에 `"acp_attempted"` 문자열
+  부재 단언을 추가한다(리뷰 반영).
+- **exit 3 경로(리뷰 반영)**: ACP·chat 모두 실패하면 boundaries.json 자체가
+  생성되지 않으므로 labeling_cost/acp_attempted는 적용 대상 외다.
+
+### 7. 동승 정리 (요구사항 비대상 — plan 태스크로만 추적)
+
+- guide §11에 ACP 경로 최악 대기 1줄(ACP 300초 + chat 폴백 300초 ≈ 600초).
+- guide §11 재캡처 러너북에 주기 명시(분기 1회 수동 재캡처 권고) — 캘린더
+  등록 대신 문서 명시(가벼운 쪽 선택).
+- `tokenstats/kiro/crew_ledger.py::load_records(dir)` 파라미터명 `usage_dir`
+  rename(내장 `dir` 셰이딩 제거) + `tests/fixtures/kirocrew/build.py::
+  write_shards` 동일 — 외부 관측 행위 불변(키워드 호출부 부재 확인 전제).
+- `acp_runner._wait_response`: 대상 id 프레임에 `result`/`error` 둘 다 없는
+  기형 응답 → 대기 지속 대신 **즉시 RunnerFailed**(파손 모드는 어차피 chat
+  폴백이라 안전). **분류 정정(리뷰 반영)**: 이 변경은 "외부 관측 행위
+  불변"이 아니라 **지연시간 개선**이다 — 현재는 전체 타임아웃(300초)까지
+  대기 후에야 실패하지만 변경 후 즉시 실패한다. 최종 결과(RunnerFailed →
+  chat 폴백)와 기존 REQ-013 실패 계약 범위는 불변인 narrow edge라 별도
+  REQ는 만들지 않되, 단위 테스트가 **즉시 실패**(타임아웃 대기 없음)를
+  단언한다.
+
+### 증분 1 E2E / 수용 테스트 명세
+
+| ID | 시나리오 | 기대 |
+|---|---|---|
+| K-13 | `--no-kirocrew` + 기본 위치에 유효 레코드(KIROCREW_HOME 픽스처) | 자동 탐지 미발동 — 리포트·JSON에 kirocrew 없음, exit 0 |
+| K-14 | `--no-kirocrew --kirocrew-usage <dir>` 동시 지정 | exit 2 + 모순 사유 |
+| K-15 | `--no-kirocrew` + 프로파일 `[paths] kirocrew_usage` | 억제 적용(CLI 승) — kirocrew 없음, exit 0 |
+| K-16 | ACP 실패 → chat 폴백 성공 | labeling_cost == {"source":"unavailable","acp_attempted":true} + 새 stderr 문구 |
+| K-17 | claude 러너(비-kiro) | labeling_cost == {"source":"unavailable","acp_attempted":false} |
+| K-18 | ACP 성공 | labeling_cost.acp_attempted == true(기존 키 불변) |
+| K-19 | 문서 게이트 | guide §11에 --no-kirocrew·acp_attempted·최악 대기·재캡처 주기 문자열 존재 **+ 구 stderr 문구("라벨링 비용 실측 없음") 부재 + profile-schema.md의 --no-kirocrew 상호작용 문구 존재**(리뷰 반영 — 기존 test_kc_req019 확장으로 잠근다) |
+
+### 증분 1 리뷰 기록 (2026-08-05, 3-벤더)
+
+Sonnet(본)·Gemini 3.5 Flash(High)·Sonnet(Cursor 인증 실패 폴백 — 상습).
+판정: Gemini 5건 전부 기각(전부 "스펙에 있는데 코드 미구현" 유형 — 증분 1은
+구현 전 스펙이므로 결함이 아니라 Task 7/8의 작업 목록 그 자체; 단 구현 대상
+파일·라인 실측 대조는 유효). Sonnet 본 6건 채택: REQ-014 키 집합 단언 회귀
+명시(critical), K-19 태스크 연결, 커버리지 분모 19→21, 모순검사의
+apply_profile_paths 이전 수행 명시, _wait_response 가드 "지연시간 개선"
+재분류, REQ-016 개정 표식. Sonnet 폴백 6건 채택: --no-kirocrew 적용 범위
+비대칭 명시(+segment ACP 옵트아웃 후속 후보), guide 구 stderr 인용 전체
+교체+부재 단언, profile-schema 문구 게이트, 가드 재분류(중복), exit 3 경로
+명시, REQ-010 음성 통제에 acp_attempted 확장. 기각 0(Sonnet 계열).
