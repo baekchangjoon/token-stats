@@ -44,6 +44,9 @@ variant(acp 분기 동작):
 - `"hang"`: 어떤 요청에도 응답하지 않고 stdin만 읽으며 대기(타임아웃 유도 —
   테스트는 `run_kiro_acp(timeout=...)`을 짧게 주입해 스위트 지연을 막는다).
 - `"die"`: session/prompt 요청을 받는 즉시(응답 없이) 비정상 종료.
+- `"malformed_id_frame"`: initialize 요청에 id는 매칭하지만 `result`/`error`
+  둘 다 없는 기형 응답 프레임을 보낸 뒤 더는 응답하지 않는다(동승 정리 —
+  `acp_runner._wait_response`의 즉시-실패 가드 검증용, design spec §7).
 
 스텁의 정상 응답 텍스트는 이 모듈의 `ANSWER_TEXT` 상수로 노출한다(테스트가 정확
 일치를 단언할 수 있도록).
@@ -56,7 +59,7 @@ from pathlib import Path
 _HANDSHAKE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "acp" / "handshake.json"
 
 _VARIANTS = {"ok", "late_metadata", "multi_metadata", "no_metadata", "bad_metering",
-             "client_request", "acp_fails", "empty", "hang", "die"}
+             "client_request", "acp_fails", "empty", "hang", "die", "malformed_id_frame"}
 
 ANSWER_TEXT = "stub kiro-cli 응답 텍스트"
 
@@ -146,6 +149,16 @@ def main():
     if line is None:
         return
     req = json.loads(line)
+
+    if VARIANT == "malformed_id_frame":
+        # id는 매칭하지만 result/error 둘 다 없는 기형 프레임 — 즉시-실패
+        # 가드(acp_runner._wait_response)를 검증한다. 이후로는 응답하지 않는다
+        # (가드가 없다면 부모가 전체 타임아웃까지 대기하게 된다).
+        send({{"jsonrpc": "2.0", "id": req["id"]}})
+        while read_line() is not None:
+            pass
+        return
+
     send({{"jsonrpc": "2.0", "id": req["id"], "result": INIT_RESULT}})
 
     if VARIANT == "ok":

@@ -723,8 +723,9 @@ def test_kc_req001_e2e_mixed_shards_counters_propagate(tmp_path):
 def test_kc_req009_req010_e2e_worked_example(tmp_path):
     """워크드 예시 픽스처 → 리포트 구성 요소 전부(개별 assert 라벨) + JSON 스키마
     정확 일치 + 절 위치(근사 토큰 뒤·한계 앞) + 음성 통제: stats.json 직렬화
-    문자열에 "labeling_cost"/"acp_metering" 부재(현재 구조상 유입 경로가 없어
-    항진에 가깝지만, 향후 파이프라인 통합 시 회귀 신호로 존치 — 리뷰 판정)."""
+    문자열에 "labeling_cost"/"acp_metering"/"acp_attempted"(kirocrew REQ-021)
+    부재(현재 구조상 유입 경로가 없어 항진에 가깝지만, 향후 파이프라인 통합 시
+    회귀 신호로 존치 — 리뷰 판정)."""
     # plan_conv를 써서 approx 절이 함께 렌더되게 한다 — 절 위치(근사 뒤·한계 앞) 검증용.
     build.reset_rng()
     conv = build.plan_conv(context_usage=[1.1, 1.2, 1.3])
@@ -781,6 +782,7 @@ def test_kc_req009_req010_e2e_worked_example(tmp_path):
     # ── 음성 통제: 향후 파이프라인 통합 회귀 신호(현재는 유입 경로 없음) ──
     assert "labeling_cost" not in raw, "labeling_cost 미유입"
     assert "acp_metering" not in raw, "acp_metering 미유입"
+    assert "acp_attempted" not in raw, "acp_attempted 미유입 (kirocrew REQ-021)"
 
 
 # ── kirocrew REQ-020 (증분 1): --no-kirocrew 자동 탐지 억제 ────────────────
@@ -838,8 +840,11 @@ def test_kc_req020_no_kirocrew_beats_profile_paths(tmp_path):
 
 
 def test_kc_req019_docs_mention_new_contracts():
-    """REQ-019: 문서-동작 일치 — 각 문서에 신 계약 핵심 문자열이 존재한다
-    (지어낸 문자열이 아니라 실제로 갱신된 산문을 대조 — 개별 assert 라벨)."""
+    """REQ-019(+ 증분 1 K-19 확장, REQ-021): 문서-동작 일치 — 각 문서에 신 계약
+    핵심 문자열이 존재한다(지어낸 문자열이 아니라 실제로 갱신된 산문을 대조 —
+    개별 assert 라벨). K-19: guide §11의 --no-kirocrew/acp_attempted/최악
+    대기/재캡처 주기 문자열 존재 + 구 stderr 문구("라벨링 비용 실측 없음")
+    부재 + profile-schema.md의 --no-kirocrew 상호작용 문구 존재."""
     profile_schema = (REPO / "docs" / "profile-schema.md").read_text()
     stats_contract = (REPO / "docs" / "stats-json-contract.md").read_text()
     guide = (REPO / "docs" / "guide.md").read_text()
@@ -848,8 +853,10 @@ def test_kc_req019_docs_mention_new_contracts():
     instrument_skill = (REPO / ".claude" / "skills" / "token-stats-instrument" /
                         "SKILL.md").read_text()
 
-    # docs/profile-schema.md — [paths] kiro-stats 소유 키 목록에 kirocrew_usage.
+    # docs/profile-schema.md — [paths] kiro-stats 소유 키 목록에 kirocrew_usage
+    # + --no-kirocrew 상호작용 문구(REQ-020, K-19 확장).
     assert "kirocrew_usage" in profile_schema, "profile-schema.md: kirocrew_usage 키"
+    assert "no-kirocrew" in profile_schema, "profile-schema.md: --no-kirocrew 상호작용 문구"
 
     # docs/stats-json-contract.md — kirocrew 블록 스키마 + dataset.ledger와 무관한
     # 교차 참조 + labeling_cost는 boundaries.json 전용이라는 음성 명시.
@@ -869,6 +876,13 @@ def test_kc_req019_docs_mention_new_contracts():
     assert "acp_metering" in guide_section, "guide.md: acp_metering"
     assert "chat 폴백" in guide_section, "guide.md: chat 폴백"
     assert "capture_handshake.py" in guide_section, "guide.md: 재캡처 러너북 참조"
+    # K-19(REQ-021 문서 게이트 확장) — --no-kirocrew·acp_attempted·최악 대기·
+    # 재캡처 주기 문자열 + 구 stderr 문구("라벨링 비용 실측 없음") 부재.
+    assert "no-kirocrew" in guide_section, "guide.md: --no-kirocrew"
+    assert "acp_attempted" in guide_section, "guide.md: acp_attempted"
+    assert "600" in guide_section, "guide.md: ACP 경로 최악 대기(~600초)"
+    assert "분기" in guide_section, "guide.md: 재캡처 주기(분기 1회)"
+    assert "라벨링 비용 실측 없음" not in guide, "guide.md: 구 stderr 문구 부재(REQ-021 개정)"
 
     # README.md — kirocrew 연동 1~2줄.
     assert "kirocrew" in readme, "README.md: kirocrew 언급"

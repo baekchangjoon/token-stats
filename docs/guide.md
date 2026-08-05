@@ -323,24 +323,41 @@ cache_read·cache_write·cost_usd), 합계 행, `n_records`/`n_skipped_lines`/
 성공하면 그 라벨링 턴의 실측 usage(credits·turn_duration_ms·
 context_usage_pct)를 ACP 스트림에서 직접 받는다. 실패하면(`RunnerFailed` —
 kiro-cli 부재, 핸드셰이크·타임아웃, metering 미수신 등) stderr에 사유를
-공시("kiro ACP 불가(<사유>) — kiro-cli chat 폴백, 라벨링 비용 실측 없음")한
-뒤 기존 `kiro-cli chat` 폴백으로 내려간다 — 그 재실패는 기존 exit 3 계약이
-그대로 잡는다.
+공시("kiro ACP 불가(<사유>) — kiro-cli chat 폴백, 라벨링 비용 실측 불가(ACP
+턴이 이미 과금됐을 수 있음)")한 뒤 기존 `kiro-cli chat` 폴백으로 내려간다 —
+그 재실패는 기존 exit 3 계약이 그대로 잡는다. **최악의 경우 대기 시간은
+ACP 타임아웃(기본 300초) + chat 폴백 타임아웃(기본 300초) ≈ 600초다** —
+ACP가 완전히 응답 불능(hang)이면 그 백스톱까지 기다린 뒤에야 폴백이
+시작되기 때문이다.
 
-**`labeling_cost` 메타(`boundaries.json`)**: `tokenstats-segment`가 만드는
-`boundaries.json`에는 `labeling_cost` 키가 **항상** 존재한다 — ACP 성공 시
-`{"credits": ..., "turn_duration_ms": ..., "context_usage_pct": ...,
-"source": "acp_metering"}`, 그 외(chat 폴백·kiro 외 러너)는
-`{"source": "unavailable"}`. ACP로 크레딧이 확정되면 기존 비용 분리 문구
-("주의: 이 라벨링 실행의 비용...")와는 **별도의 stderr 줄**로 실측 비용을
-병기한다("라벨링 실측 비용: N credits — 측정 대상 비용과 무관"). 이
-`labeling_cost`는 `boundaries.json` 전용 메타다 — kiro-stats `stats.json`의
-`kirocrew` 블록과는 완전히 별개 산출물이며 서로 섞이지 않는다
-(`docs/stats-json-contract.md` "음성 명시" 참고).
+**`labeling_cost` 메타(`boundaries.json`) — 이중 과금 회계
+(kirocrew REQ-021)**: `tokenstats-segment`가 만드는 `boundaries.json`에는
+`labeling_cost` 키가 **항상** 존재하고, 그 안의 `acp_attempted`(bool)로
+"ACP를 시도했는가"를 기계 판독 가능하게 기록한다 — 3가지 상태:
+
+| 경로 | `labeling_cost` |
+|---|---|
+| ACP 성공 | `{"credits": ..., "turn_duration_ms": ..., "context_usage_pct": ..., "source": "acp_metering", "acp_attempted": true}` |
+| kiro 러너, chat 폴백(ACP 실패) | `{"source": "unavailable", "acp_attempted": true}` |
+| kiro 외 러너(애초에 ACP 미시도) | `{"source": "unavailable", "acp_attempted": false}` |
+
+폴백 경로에서도 `acp_attempted`가 `true`인 이유: ACP가 라벨링 턴을 이미
+과금한 **뒤** 실패해 chat 폴백이 두 번째 과금 턴을 돌릴 수 있다(이중 과금)
+— `source: "unavailable"`만으로는 이 사실이 소실되므로, `acp_attempted`가
+그 흔적을 보존한다. ACP·chat 둘 다 실패하면 exit 3이고 `boundaries.json`
+자체가 생성되지 않으므로 이 표는 적용 대상 외다.
+
+ACP로 크레딧이 확정되면 기존 비용 분리 문구("주의: 이 라벨링 실행의
+비용...")와는 **별도의 stderr 줄**로 실측 비용을 병기한다("라벨링 실측
+비용: N credits — 측정 대상 비용과 무관"). 이 `labeling_cost`는
+`boundaries.json` 전용 메타다 — kiro-stats `stats.json`의 `kirocrew` 블록과는
+완전히 별개 산출물이며 서로 섞이지 않는다(`docs/stats-json-contract.md`
+"음성 명시" 참고).
 
 **재캡처 러너북**: ACP `initialize` 파라미터(`protocolVersion` 등)는
 `tests/fixtures/acp/handshake.json`에 실기기 캡처값으로 고정돼 있다. kiro-cli
 업그레이드로 acp_runner 테스트가 깨지면 `tests/fixtures/acp/
 capture_handshake.py`(전제: 이 머신에 로그인된 `kiro-cli`가 PATH에 있어야
 함)를 다시 실행해 `handshake.json`을 갱신한다 — 정기 CI가 아니라 수동
-러너북이다(CI에는 실기기 kiro-cli가 없다).
+러너북이다(CI에는 실기기 kiro-cli가 없다). **재캡처 주기: 분기(3개월) 1회
+수동 재캡처를 권고한다** — 캘린더 등록 대신 이 문서 명시로 갈음한다.
