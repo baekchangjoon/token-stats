@@ -108,7 +108,13 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
   나열. reason 필드는 배제 필터로 쓰지 않는다(실측상 ACP 유래 부모 세션도
   "subagent"로 기록 — 나열 노출로 사용자 구분만 돕는다).
 - `list_sessions`의 `.json` 메타 파싱 실패·필수 필드 누락 세션은 방어적으로
-  스킵하고 카운터로 공시한다(리뷰 반영 — C-13).
+  스킵하고 카운터로 공시한다(리뷰 반영 — C-13). 자동 매칭은 **메타 시간 창
+  사전 필터로 후보를 좁힌 뒤 해당 세션의 jsonl만 로드**하고, exit 2 진단
+  나열은 상한(예: 20건 + 총건수)을 둔다(리뷰 반영 — 대규모 디렉터리 방어).
+  auto_match 반환·진단에는 대응 SessionMeta(title·reason)를 동반한다.
+- 원장 레코드의 수치 필드(credits 등)는 무가공이므로(bool·문자열 혼입 가능 —
+  crew_ledger 계약) **crew_view._num류 방어 coerce를 재사용/이식**해
+  합산한다(리뷰 반영).
 - 조인 결과: `[(AcpTurn, record)]` — 순서 1:1.
 
 ### 3. 턴 분류 (마커+rules)
@@ -125,8 +131,17 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
   **지원 술어 범위(리뷰 반영 — 명시 한정)**: 멤버십 술어 전부
   (`cmd_contains`/`cmd_regex` — tool_calls[].command 대상,
   `path_contains`/`path_suffix`/`path_regex` — tool_calls[].path 대상,
-  `tool_names` — tool_calls[].name 대상, ACP 네이티브 도구명 그대로 비교)
-  + 경계 술어 `after_turn`(AcpTurn.index 기준). **`subagent_boundary`는
+  `tool_names` — **캐논 도구명으로 매핑 후 비교**(리뷰 반영 — 기존 계약 준수:
+  `tokenstats/core/kiro.py _TOOL_MAP` 확장 재사용, fs_write→Write·
+  use_subagent→Task·execute_bash/shell→Bash; 미지 이름은 원문 그대로))
+  + 경계 술어 `after_turn`. **after_turn의 ACP 의미(리뷰 반영 — 의도적
+  이탈 명시)**: 기존 세그먼테이션의 캐논 시퀀스(a+r 턴) 인덱스가 아니라
+  **AcpTurn(Prompt 턴) 1기준 인덱스**다 — ACP 세션엔 캐논 시퀀스가 없고
+  재구성은 복잡도 대비 이득이 낮다. profile-schema의 acp_marker_set 절에
+  이 차이를 명시한다. 규칙 평가는
+  `tokenstats/segment/rules.py::label_turns`의 sentinel+any() 패턴
+  (`calls = tool_calls or [("","","")]`)을 재사용해 다중 tool_calls의 OR
+  평가와 0-tool_calls 턴의 위치 술어 평가를 보장한다(리뷰 반영). **`subagent_boundary`는
   미지원**(ACP 세션엔 CC Task 호출 개념이 없다 — 선언돼 있으면 그 규칙만
   무시가 아니라 exit 2 + 사유로 정직 실패). 사용할 셋 이름은
   `[segmentation] acp_marker_set = "<이름>"` 키(신규, 선택)로 지정 — 미선언
@@ -189,9 +204,13 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
   `kirocrew_usage`와 동일하게 병합에서 제외한다(리뷰 반영 — CLI 승 일관).
   `--acp-session`/`--slot`/`--calibration-total`은 `--acp-sessions` 없이
   지정되면 exit 2.
-- **검사 배치(리뷰 반영 — REQ-020 함정 회피)**: ① 구문 모순 검사
-  (`--no-kirocrew` × `--acp-sessions`/`--kirocrew-usage`, 신규 옵션 간 의존)는
-  **인자 파싱 직후, `apply_profile_paths` 이전**. ② 의미 검사("kirocrew 소스
+- **검사 배치(리뷰 반영 2차 정정 — [paths] 활성화와의 정합)**: ① 구문 모순
+  검사는 **CLI 인자만으로 판정 가능한 `--no-kirocrew` × CLI(`--acp-sessions`|
+  `--kirocrew-usage`) 모순만** 파싱 직후(`apply_profile_paths` 이전)에
+  수행한다. **신규 옵션 간 의존 검사(--slot 필수·종속 옵션)는 병합 이후로
+  이동한다** — `[paths] acp_sessions`만으로 기능이 활성화될 수 있어 병합
+  전 검사는 프로파일 경로 사용자를 잘못 거부한다(리뷰 반영). ② 의미 검사
+  ("kirocrew 소스
   부재", 슬롯 존재(부재 시 exit 2 + 원장 슬롯 목록), 세션 파일 존재, 조인 수
   일치, **`--acp-sessions` 경로 부재·비디렉터리·열거 불가 exit 2 + 사유**)는
   소스 해석·kirocrew 블록 산출 **이후**. 두 부류를 코드에서 분리 배치한다.

@@ -53,8 +53,8 @@
 **Interfaces (Produces — 이후 task가 그대로 소비):**
 ```python
 # tokenstats/kiro/acp_sessions.py
-WRITE_TOOLS = frozenset({"fs_write"})       # kcal REQ-001 — kiro.py _TOOL_MAP 선례
-SUBAGENT_TOOL = "use_subagent"              # kcal REQ-008 판정 기준 (정확 일치)
+WRITE_TOOLS = frozenset({"fs_write"})   # kcal REQ-001 — tokenstats/core/kiro.py _TOOL_MAP 선례
+SUBAGENT_TOOL = "use_subagent"          # kcal REQ-008 판정 기준 (정확 일치)
 
 @dataclasses.dataclass
 class AcpToolCall:
@@ -102,10 +102,11 @@ def write_session(dir, session_id, turns, *, created_at, updated_at,
     tool_calls 항목: {"name","command","path"|"file_path"} — write/비-write 구분 생성."""
 ```
 
-- [ ] **Step 1**: `schema_snapshot.json` 작성 — design §배경 3 스냅샷의 새니타이즈
-  최소 재현(각 kind 1라인 + 메타 7필드, 개인 경로 제거 — `captured_at: "2026-08-06"`,
-  `kiro_cli_version: "2.16.x"` 메타 포함). 빌더는 이 스냅샷의 키 구조와 일치해야
-  한다(테스트로 잠금).
+- [ ] **Step 1**: `schema_snapshot.json` 작성 — 명시적 envelope 구조(리뷰 반영):
+  `{"capture_metadata": {"captured_at": "2026-08-06", "kiro_cli_version":
+  "2.16.x"}, "session_meta": {<메타 7필드 새니타이즈 예시>}, "jsonl_records":
+  [<각 kind 1라인>]}`. 스키마 잠금 테스트는 `session_meta`/`jsonl_records`
+  하위 키만 빌더 산출과 비교한다(capture_metadata는 비교 제외).
 - [ ] **Step 2**: 실패 테스트 작성 (`tests/unit/test_acp_sessions.py`) — 핵심 단언:
 ```python
 def test_kcal_req001_parse_contract(tmp_path):
@@ -136,10 +137,14 @@ def test_kcal_req002_list_and_broken_meta(tmp_path): ...   # (metas, n_skipped_m
 
 ### Task 2: domain 키 확장 + 조인·분류·계산 코어
 
-**REQ-IDs:** REQ-005(코어), REQ-006, REQ-007(코어)
+**REQ-IDs:** REQ-003/004(코어 — E2E는 Task 3), REQ-005(코어), REQ-006(unit —
+E2E는 Task 3), REQ-007(코어), REQ-008/009(코어 계산 — 렌더·블록은 Task 3)
 
 **Files:**
-- Modify: `tokenstats/core/domain.py` (Segmentation·allow-list·from_toml)
+- Modify: `tokenstats/core/domain.py` (Segmentation·allow-list·from_toml —
+  `acp_marker_set: str | None = None`, 형제 필드 `marker_set` 관례 통일)
+- Modify: `tokenstats/core/profile.py` (로드 시 acp_marker_set 타입·
+  marker_sets 존재 검증 — 기존 marker_set 검증(145-149행) 선례)
 - Create: `tokenstats/kiro/calibration.py`
 - Test: `tests/unit/test_domain_config.py`(추가),
   `tests/unit/test_calibration.py`(신규)
@@ -163,35 +168,48 @@ def join_explicit(session: AcpSession, records: list[dict]) -> list[JoinedTurn]:
     """records는 이미 slot+provider=='acp' 필터·ts 정렬 완료 전제.
     수 불일치 → CalibrationError."""
 
-def auto_match(metas, sessions_dir, records) -> tuple[AcpSession, dict]:
-    """후보별 load_session(스냅샷 재사용 — kcal REQ-004). 유일 후보 반환
-    (session, diagnostics). 0건/2건+ → CalibrationError(진단 포함)."""
+def auto_match(metas, sessions_dir, records) -> tuple[AcpSession, SessionMeta, dict]:
+    """메타 시간창 사전 필터 → 통과 후보만 load_session(그 스냅샷 재사용 —
+    kcal REQ-004). 유일 후보의 (session, meta, diagnostics) 반환. 0건/2건+ →
+    CalibrationError(진단: 탈락 사유/통과 후보 나열, 상한 20건+총건수)."""
 
 def classify_turns(joined, marker_re, marker_set, stage_schema) -> list[JoinedTurn]:
-    """지속형: 이벤트 턴부터 다음 이벤트 전까지 라벨·source 상속 (kcal REQ-005)."""
+    """지속형: 이벤트 턴부터 다음 이벤트 전까지 라벨·source 상속 (kcal REQ-005).
+    rules 평가는 segment/rules.py::label_turns의 sentinel+any() 패턴 재사용
+    (calls = tool_calls or [("","","")]) — 다중 호출 OR + 0-호출 턴 위치 술어
+    보장. tool_name은 core/kiro.py _TOOL_MAP 캐논명으로 매핑 후 비교.
+    after_turn은 AcpTurn.index(Prompt 1기준 — 의도적 이탈, 문서 명시)."""
 
-def build_view(joined, calibration_total, session_id, slot, counters) -> dict:
-    """리포트 절+stats.json 블록용 view 데이터 — attribution 유도(rules 기여 시
-    heuristic), estimate 진리표(design §4), 30% 경고 플래그, stage_schema 정렬."""
+def build_view(joined, calibration_total, session_id, slot,
+               counters: dict) -> dict:
+    """counters = {"n_skipped_lines": int, "n_unknown_kind": int,
+    "n_skipped_meta": int}. 리포트 절+stats.json 블록용 view 데이터 —
+    attribution 유도(rules 기여 시 heuristic), estimate 진리표(design §4),
+    30% 경고 플래그, stage_schema 정렬. credits 등 수치 필드는
+    crew_view._num류 방어 coerce로 합산(무가공 원장 전제 — 리뷰 반영)."""
 ```
 
-- [ ] **Step 1**: `test_domain_config.py`에 실패 테스트 —
+- [ ] **Step 1**: `test_domain_config.py`에 실패 테스트 (시그니처는 실코드
+  `segmentation_from_toml(raw, base_dir)` — 리뷰 반영) —
 ```python
-def test_kcal_req006_acp_marker_set_key():
-    seg = domain.segmentation_from_toml({"acp_marker_set": "grb"})
+def test_kcal_req006_acp_marker_set_key(tmp_path):
+    seg = domain.segmentation_from_toml({"acp_marker_set": "grb"}, tmp_path)
     assert seg.acp_marker_set == "grb"
 
-def test_kcal_req006_existing_keys_unchanged(): ...   # demo 등 기존 로드 회귀 없음
+def test_kcal_req006_existing_keys_unchanged(tmp_path): ...  # 기존 로드 회귀 없음
+def test_kcal_req006_profile_validates_undefined_set(): ...  # profile.py 로드 시 미정의 셋 거부
 ```
 - [ ] **Step 2**: domain.py 확장(green) — `Segmentation(acp_marker_set: str = "")` +
   allow-list `{"mode", "marker_set", "boundaries", "acp_marker_set"}`.
 - [ ] **Step 3**: `test_calibration.py` 실패 테스트 — join 수 불일치/provider 필터/
-  auto_match 유일·0건(탈락 사유)·2건+/지속형 상속·rules 폴백·subagent_boundary
-  exit 사유/진리표 3행/attribution 유도/30% 경계(30.0%는 경고 없음, 30.1% 경고)/
-  after_turn·tool_names·path_* write 한정. 각 단언은 요구사항명세 REQ-004~007
-  수용기준 문면을 따른다.
-- [ ] **Step 4**: calibration.py 구현 → green → 매트릭스 REQ-006 🟢·REQ-005/007
-  🟡(코어 — E2E는 Task 3), 커밋
+  auto_match 유일·0건(탈락 사유)·2건+(메타 시간창 사전 필터·진단 상한 포함)/
+  지속형 상속·rules 폴백(캐논 tool_names·sentinel 0-호출 after_turn)·
+  subagent_boundary exit 사유/진리표 3행/attribution 유도/30% 경계(30.0%
+  경고 없음, 30.1% 경고)/path_* write 한정/수치 coerce(credits가 bool·문자열)/
+  **시간 경계 단위 테스트**(Z vs +09:00 동치·양 끝 포함·1µs 밖 비겹침·naive
+  거부 — 리뷰 반영). 각 단언은 요구사항명세 REQ-004~007 수용기준 문면을 따른다.
+- [ ] **Step 4**: calibration.py 구현 → green → 매트릭스 REQ-005/006/007 전부
+  🟡(코어·unit — E2E 마감은 Task 3, 리뷰 반영: REQ-006도 E2E 전까지 🟡), 커밋
   `feat(kiro): 캘리브레이션 코어(조인·분류·계산) + acp_marker_set 키 (kcal REQ-005~007)`.
 
 ### Task 3: cli_kiro 배선 — 옵션·검사 2계층·렌더·stats.json + E2E 전체
@@ -200,8 +218,9 @@ def test_kcal_req006_existing_keys_unchanged(): ...   # demo 등 기존 로드 �
 REQ-011, REQ-012 (+REQ-001 E2E 절반 마감)
 
 **Files:**
-- Modify: `tokenstats/cli_kiro.py`, `tokenstats/kiro/crew_view.py`(렌더 헬퍼
-  재사용 시) 또는 `calibration.py` 내 렌더 함수
+- Modify: `tokenstats/cli_kiro.py`, `tokenstats/kiro/report.py`(절 삽입 —
+  kirocrew 절과 limits 사이, 리뷰 반영), `tokenstats/kiro/stats_json.py`
+  (`kiro_calibration` 블록 전달), `calibration.py` 내 렌더 함수
 - Modify: `tokenstats/core/cli_paths.py` 소비부(`[paths] acp_sessions` 키)
 - Test: `tests/e2e/test_kiro_stats.py`(추가)
 
@@ -209,13 +228,15 @@ REQ-011, REQ-012 (+REQ-001 E2E 절반 마감)
 `crew_ledger.load_records`, `apply_profile_paths`, kirocrew 절 렌더 위치.
 
 - [ ] **Step 1**: CLI 옵션 4종 추가(`--acp-sessions`(Path)·`--acp-session`(str)·
-  `--slot`(str)·`--calibration-total`(float)) + **구문 검사 3종**(파싱 직후,
-  프로파일 병합 이전 — REQ-010 ①②③; `--no-kirocrew` 시 `[paths]`에서
-  `kirocrew_usage`와 함께 `acp_sessions`도 병합 제외 — REQ-012).
-- [ ] **Step 2**: **의미 검사**(kirocrew 블록 산출 이후 — REQ-010 ④⑤⑥:
-  total 유한 양수 검증 포함 C-19) → 조인·분류·계산 → 절 렌더(kirocrew 절 뒤,
-  머리말 문구·카운터 3종·⚠표기·경고·"unclassified" 리터럴 행) → stats.json
-  `kiro_calibration` 블록.
+  `--slot`(str)·`--calibration-total`(float)) + **파싱 직후 검사는 REQ-010 ①
+  (CLI `--no-kirocrew` × CLI acp 옵션 모순)만**. `--no-kirocrew` 시 `[paths]`
+  에서 `kirocrew_usage`와 함께 `acp_sessions`도 병합 제외(REQ-012). **의존
+  검사 ②③은 병합 이후**([paths] acp_sessions 활성화 지원 — 리뷰 반영).
+- [ ] **Step 2**: **병합 후 의존 검사(②③) + 의미 검사**(kirocrew 블록 산출
+  이후 — REQ-010 ④⑤⑥: total 유한 양수 검증 포함 C-19) → 조인·분류·계산 →
+  절 렌더(report.py — kirocrew 절과 limits 사이, 머리말 문구·카운터 3종·
+  ⚠표기·경고·"unclassified" 리터럴 행) → stats_json.py에 `kiro_calibration`
+  블록 전달.
 - [ ] **Step 3**: E2E 실패 테스트 일괄 작성 — `test_kcal_req003_*`(명시 조인·
   C-18 혼재·부재·수 불일치), `test_kcal_req004_*`(유일·0건·2건+·C-13),
   `test_kcal_req005_*`(C-14 상속·C-6 rules·술어 양음성·subagent_boundary),
@@ -266,3 +287,14 @@ REQ-011, REQ-012 (+REQ-001 E2E 절반 마감)
 전 태스크 후: 전체 스위트 green → 최종 전체 브랜치 리뷰(스펙 준수+품질) →
 fix wave → PR #4 → CI green → 인박스 1회(safe_default=리베이스 머지) →
 리베이스 머지 → 워크트리 제거 → 문서 Drive/Evernote 업로드.
+
+## 리뷰 기록 (2026-08-06, 3-벤더 — 신 지침 구성)
+
+Sonnet(본) + Gemini(gemini-3.6-flash-high) + GPT(gpt-5.6-sol-high, cursor).
+22건 판정: 21 채택 / 1 부분 기각(대규모 디렉터리 성능 테스트 — 비례성; 사전
+필터·진단 상한은 채택). 주요 반영: 의존 검사 병합 후 이동([paths] 활성화
+정합), tool_names 캐논 매핑, after_turn ACP 의미(Prompt 인덱스) 문서화 이탈,
+segmentation_from_toml 시그니처 정정, report.py/stats_json.py 파일 목록 추가,
+_num coerce·rules sentinel 패턴 인용, profile.py 로드 검증, REQ-011 결정적
+기준 정정, 시간 경계 단위 테스트, 스냅샷 envelope, auto_match 메타 동반,
+REQ-006 🟡 유지, Task 2 REQ-IDs 확장. design·requirements에 동일 역전파.
