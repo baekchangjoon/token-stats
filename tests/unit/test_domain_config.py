@@ -356,6 +356,17 @@ acp_marker_set = "nope"
 """)
 
 
+def test_kcal_req006_profile_validates_non_string_acp_marker_set(tmp_path):
+    """acp_marker_set이 문자열이 아니면(예: 정수) profile.py 로드 시 정직하게
+    실패한다 — [marker_sets]에 없는 이름과는 별개의 타입 검증 경로다(Task 2
+    품질 리뷰 반영: 커버리지 갭)."""
+    with pytest.raises(ProfileError, match="acp_marker_set"):
+        _load(tmp_path, """
+[segmentation]
+acp_marker_set = 123
+""")
+
+
 # ------------------------------------------- 커스텀 마커+단계 체계 통합 (합성 run)
 
 def _write_custom_run(runs, run_id):
