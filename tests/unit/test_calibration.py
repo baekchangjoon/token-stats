@@ -192,6 +192,28 @@ def test_kcal_req004_auto_match_individual_corruption_skipped_not_fatal(monkeypa
     assert session.session_id == "good"
 
 
+def test_kcal_req004_auto_match_all_candidates_broken_zero_candidates(monkeypatch):
+    """전 후보가 AcpSessionError로 파손된 경우도 0건 경로다 — exit 2 사유에
+    '파손' 리터럴 + 각 세션 id가 나열된다(Task 2 품질 리뷰 반영: 커버리지 갭 —
+    기존 zero_candidates 테스트는 턴 수 불일치/시간 불겹침만 섞였고, '전부
+    파손'만인 경로는 미검증이었다)."""
+    metas = [_meta("broken-a", created_at=_T0, updated_at=_T0 + timedelta(minutes=20)),
+             _meta("broken-b", created_at=_T0, updated_at=_T0 + timedelta(minutes=20))]
+    records = [_record(ts="2026-08-01T19:00:00+09:00"),
+              _record(ts="2026-08-01T19:10:00+09:00")]
+
+    def _load(_dir, sid):
+        raise AcpSessionError(f"세션 파일 없음: {sid}")
+
+    monkeypatch.setattr(cal, "load_session", _load)
+
+    with pytest.raises(cal.CalibrationError) as exc:
+        cal.auto_match(metas, "unused", records)
+    msg = str(exc.value)
+    assert msg.count("파손") == 2
+    assert "broken-a" in msg and "broken-b" in msg
+
+
 def test_kcal_req004_auto_match_diagnostic_cap_at_20_plus_total(monkeypatch):
     n = 25
     records = [_record(ts="2026-08-01T19:00:00+09:00"), _record(ts="2026-08-01T19:10:00+09:00")]
