@@ -2,7 +2,7 @@
 
 
 def build(dataset, billing, ledger_v, marker_v, warnings, limits, approx=None,
-          segmentation=None, kirocrew=None) -> dict:
+          segmentation=None, kirocrew=None, kiro_calibration=None) -> dict:
     """kiro-stats 분석 결과를 stats.json 봉투로 패킹한다.
 
     Args:
@@ -23,10 +23,13 @@ def build(dataset, billing, ledger_v, marker_v, warnings, limits, approx=None,
             "kirocrew" 키 자체를 만들지 않는다 — 미선언+소스 부재/자동탐지 미발동
             (kirocrew REQ-007, 하위호환 byte 동일 잠금). approx·views.*와 분리된
             독립 최상위 블록으로만 넣는다(design spec §1 범위 한정).
+        kiro_calibration: `calibration.to_json_block()` 결과(kcal REQ-009).
+            None이면 최상위 "kiro_calibration" 키 자체를 만들지 않는다 —
+            `--acp-sessions` 미활성(하위호환 byte 동일 잠금, kcal REQ-011).
 
     Returns:
         dict: 봉투 {schema_version, tool, dataset, billing, views, warnings, limits,
-            segmentation[, approx][, kirocrew]}
+            segmentation[, approx][, kirocrew][, kiro_calibration]}
     """
     out = {"schema_version": 1, "tool": "kiro-stats", "dataset": dataset,
            "billing": billing,
@@ -37,4 +40,6 @@ def build(dataset, billing, ledger_v, marker_v, warnings, limits, approx=None,
         out["approx"] = approx
     if kirocrew is not None:
         out["kirocrew"] = kirocrew
+    if kiro_calibration is not None:
+        out["kiro_calibration"] = kiro_calibration
     return out

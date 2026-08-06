@@ -67,9 +67,10 @@ def join_explicit(session, records: list[dict]) -> list[JoinedTurn]:
     ]
 
 
-def _parse_record_ts(value) -> datetime:
+def parse_record_ts(value) -> datetime:
     """원장 레코드 ts(로컬 오프셋 ISO, 리뷰 반영으로 naive 거부)를 UTC aware
-    datetime으로 정규화한다. `Z`와 명시 오프셋은 동치로 취급한다."""
+    datetime으로 정규화한다. `Z`와 명시 오프셋은 동치로 취급한다. cli_kiro.py도
+    조인 전 ts 오름차순 정렬(REQ-003)에 이 함수를 공개 인터페이스로 쓴다."""
     if not isinstance(value, str) or not value:
         raise CalibrationError(f"원장 레코드 ts가 유효한 문자열이 아닙니다: {value!r}")
     text = value[:-1] + "+00:00" if value.endswith("Z") else value
@@ -113,7 +114,7 @@ def auto_match(metas, sessions_dir, records: list[dict]):
     """
     if not records:
         raise CalibrationError("자동 매칭 실패 — 원장 레코드가 비어 있습니다.")
-    ts_values = [_parse_record_ts(r.get("ts")) for r in records]
+    ts_values = [parse_record_ts(r.get("ts")) for r in records]
     lo, hi = min(ts_values), max(ts_values)
     n_records = len(records)
 
@@ -316,3 +317,119 @@ def build_view(joined: list[JoinedTurn], calibration_total, session_id, slot,
         "total": total_view,
         "warn_unclassified_share": warn_unclassified_share,
     }
+
+
+# --------------------------------------------------------------- 직렬화(JSON)
+
+def to_json_block(view: dict) -> dict:
+    """`build_view` 반환(렌더 보조 필드 포함 상위집합)에서 stats.json
+    `kiro_calibration` 블록(kcal REQ-009 스키마)만 골라낸다.
+
+    `estimate_omitted_reason`/`warn_unclassified_share`(리포트 각주·경고
+    전용)와 각 버킷의 `has_subagent`(리포트 ⚠ 표기 전용)는 REQ-009 스키마에
+    없으므로 제외한다(Global Constraint — "초과 필드는 직렬화에서 제외")."""
+    def _bucket(b: dict) -> dict:
+        return {k: v for k, v in b.items() if k != "has_subagent"}
+
+    return {
+        "attribution": view["attribution"],
+        "estimate_basis": view["estimate_basis"],
+        "session_id": view["session_id"],
+        "slot": view["slot"],
+        "n_turns": view["n_turns"],
+        "n_skipped_lines": view["n_skipped_lines"],
+        "n_unknown_kind": view["n_unknown_kind"],
+        "n_skipped_meta": view["n_skipped_meta"],
+        "calibration_total": view["calibration_total"],
+        "stages": [_bucket(s) for s in view["stages"]],
+        "unclassified": _bucket(view["unclassified"]),
+        "total": _bucket(view["total"]),
+    }
+
+
+# ------------------------------------------------------------------- 렌더(md)
+
+def _stage_label(stage_id: str, schema) -> str:
+    """`[stage_schema]` 선언 시 role 라벨을 우선 적용(비어 있으면 stage id
+    그대로) — kcal REQ-008 "순서·역할 라벨 적용"(C-17)."""
+    role = schema.role_map.get(stage_id, "") if schema is not None else ""
+    return role or stage_id
+
+
+def _order_stages(stages: list, schema) -> list:
+    """`[stage_schema]` 선언 순 우선 + 스키마 밖 라벨은 등장순으로 뒤에 배치
+    (report.py `_stage_table`과 동일 관례)."""
+    schema_ids = list(schema.ids) if schema is not None else []
+    by_stage = {s["stage"]: s for s in stages}
+    return ([by_stage[sid] for sid in schema_ids if sid in by_stage]
+            + [s for s in stages if s["stage"] not in schema_ids])
+
+
+def _pct(share: float) -> str:
+    return f"{round(share * 100)}%"
+
+
+def render(view: dict, stage_schema=None) -> list[str]:
+    """"## kiro 하이브리드 캘리브레이션" 절 — kcal REQ-008.
+
+    `view`는 `build_view`의 전체 반환값(렌더 보조 필드 포함)이다 — stats.json에
+    실리는 트리밍된 블록(`to_json_block`)과는 별개로, 이 함수는 has_subagent
+    (⚠ 표기)·warn_unclassified_share(30% 경고)·estimate_omitted_reason(0
+    나눗셈 사유)까지 그대로 쓴다."""
+    has_estimate = "estimate" in view["total"]
+    ordered = _order_stages(view["stages"], stage_schema)
+
+    lines = [
+        "", "## kiro 하이브리드 캘리브레이션", "",
+        "- 방법: kirocrew 실측 구조(작업별 credits·비율)에 kiro-cli 직접 실행 총액을"
+        " 눈금 맞춰(calibrated) 추정합니다 — 상수 나눗셈이 아니라 하이브리드"
+        " 캘리브레이션입니다.",
+        f"- 조인 세션: {view['session_id']} (slot={view['slot']})",
+        "- attribution: measured=마커 실측 분류만 기여, heuristic=rules 폴백이"
+        " 하나라도 집계에 기여",
+        "- 서브에이전트 상속 규칙: 턴의 tool_calls에 name == \"use_subagent\"가"
+        " 정확 일치하면 그 턴에 ⚠ 서브에이전트 포함 표기 — 크레딧은 부모 턴"
+        " 라벨을 그대로 물려받는 근사입니다",
+        "- 추정은 calibrated — 실측 아님",
+        f"- 스킵 카운터: n_skipped_lines={view['n_skipped_lines']}, "
+        f"n_unknown_kind={view['n_unknown_kind']}, n_skipped_meta={view['n_skipped_meta']}",
+        "",
+    ]
+
+    if has_estimate:
+        lines += ["| 작업 | 턴 수 | credits(measured) | 비율 | kiro-cli 추정(calibrated) |",
+                  "|---|---|---|---|---|"]
+    else:
+        lines += ["| 작업 | 턴 수 | credits(measured) | 비율 |",
+                  "|---|---|---|---|"]
+
+    def _row(label: str, b: dict) -> str:
+        cells = [label, str(b["n_turns"]), str(b["credits"]), _pct(b.get("share", 0.0))]
+        if has_estimate:
+            cells.append(str(b.get("estimate", "")))
+        return "| " + " | ".join(cells) + " |"
+
+    for s in ordered:
+        label = _stage_label(s["stage"], stage_schema)
+        if s.get("has_subagent"):
+            label += " ⚠ 서브에이전트 포함"
+        lines.append(_row(label, s))
+
+    u = view["unclassified"]
+    u_label = UNCLASSIFIED_LABEL + (" ⚠ 서브에이전트 포함" if u.get("has_subagent") else "")
+    lines.append(_row(u_label, u))
+
+    t = view["total"]
+    total_cells = ["합계", str(t["n_turns"]), str(t["credits"]), "100%"]
+    if has_estimate:
+        total_cells.append(str(t.get("estimate", "")))
+    lines.append("| " + " | ".join(total_cells) + " |")
+    if has_estimate:
+        lines.append("- 합계 행의 추정값은 --calibration-total 입력값 그대로입니다"
+                     "(구간별 추정 반올림 합과 오차로 다를 수 있음 — 잔차 재배분 없음)")
+    if view.get("estimate_omitted_reason"):
+        lines.append(f"- {view['estimate_omitted_reason']}")
+    if view.get("warn_unclassified_share"):
+        lines.append("- unclassified 비중이 높아 구간별 추정의 신뢰도가 낮습니다")
+
+    return lines

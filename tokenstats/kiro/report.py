@@ -1,6 +1,6 @@
 """kiro-stats 리포트 md — 표·수치·limits[]만. 인과 해석 산문 없음."""
 from tokenstats.core import domain
-from tokenstats.kiro import crew_view
+from tokenstats.kiro import calibration, crew_view
 
 
 def collect_limits(billing) -> list[dict]:
@@ -100,7 +100,7 @@ def _approx_section(approx, profile=None) -> list[str]:
     return L
 
 
-def build(stats: dict, profile=None) -> str:
+def build(stats: dict, profile=None, kiro_calibration=None) -> str:
     """stats.json을 마크다운 리포트로 렌더링한다.
 
     표·수치·한계만 포함하며, 해석적 산문은 없다.
@@ -109,6 +109,11 @@ def build(stats: dict, profile=None) -> str:
         stats: stats_json.build()의 결과 딕셔너리
         profile: 단계 표 정렬에 쓸 프로파일(생략 시 도메인 기본값 — 등장순).
             generalization REQ-012.
+        kiro_calibration: `calibration.build_view()`의 전체 반환값(kcal
+            REQ-008) — `stats["kiro_calibration"]`(REQ-009 트리밍 블록)과는
+            별개로, 렌더 전용 필드(has_subagent/warn_unclassified_share/
+            estimate_omitted_reason)까지 그대로 쓴다. None이면 절 자체를
+            렌더하지 않는다(하위호환 byte 동일, kcal REQ-011).
 
     Returns:
         str: 마크다운 문자열
@@ -142,6 +147,11 @@ def build(stats: dict, profile=None) -> str:
     if stats.get("kirocrew") is not None:
         # kirocrew REQ-009: 절 위치 — 근사 토큰 절 뒤·한계 절 앞.
         L += crew_view.render(stats["kirocrew"])
+    if kiro_calibration is not None:
+        # kcal REQ-008: 절 위치 — kirocrew 절 뒤·한계 절 앞.
+        stage_schema = (profile.stage_schema if profile is not None
+                        else domain.DEFAULT_STAGE_SCHEMA)
+        L += calibration.render(kiro_calibration, stage_schema=stage_schema)
     L += ["", "## 한계 (limits)", "", "| code | message |", "|---|---|"]
     for lim in stats.get("limits", []):
         L.append(f"| {lim['code']} | {lim['message']} |")

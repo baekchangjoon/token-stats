@@ -227,17 +227,17 @@ REQ-011, REQ-012 (+REQ-001 E2E 절반 마감)
 **Interfaces (Consumes):** Task 1·2의 전체 공개 함수. 기존
 `crew_ledger.load_records`, `apply_profile_paths`, kirocrew 절 렌더 위치.
 
-- [ ] **Step 1**: CLI 옵션 4종 추가(`--acp-sessions`(Path)·`--acp-session`(str)·
+- [x] **Step 1**: CLI 옵션 4종 추가(`--acp-sessions`(Path)·`--acp-session`(str)·
   `--slot`(str)·`--calibration-total`(float)) + **파싱 직후 검사는 REQ-010 ①
   (CLI `--no-kirocrew` × CLI acp 옵션 모순)만**. `--no-kirocrew` 시 `[paths]`
   에서 `kirocrew_usage`와 함께 `acp_sessions`도 병합 제외(REQ-012). **의존
   검사 ②③은 병합 이후**([paths] acp_sessions 활성화 지원 — 리뷰 반영).
-- [ ] **Step 2**: **병합 후 의존 검사(②③) + 의미 검사**(kirocrew 블록 산출
+- [x] **Step 2**: **병합 후 의존 검사(②③) + 의미 검사**(kirocrew 블록 산출
   이후 — REQ-010 ④⑤⑥: total 유한 양수 검증 포함 C-19) → 조인·분류·계산 →
   절 렌더(report.py — kirocrew 절과 limits 사이, 머리말 문구·카운터 3종·
   ⚠표기·경고·"unclassified" 리터럴 행) → stats_json.py에 `kiro_calibration`
   블록 전달.
-- [ ] **Step 3**: E2E 실패 테스트 일괄 작성 — `test_kcal_req003_*`(명시 조인·
+- [x] **Step 3**: E2E 테스트 일괄 작성 — `test_kcal_req003_*`(명시 조인·
   C-18 혼재·부재·수 불일치), `test_kcal_req004_*`(유일·0건·2건+·C-13),
   `test_kcal_req005_*`(C-14 상속·C-6 rules·술어 양음성·subagent_boundary),
   `test_kcal_req006_e2e_*`(미정의 셋 exit 2), `test_kcal_req007_*`(C-1 수치·
@@ -248,7 +248,9 @@ REQ-011, REQ-012 (+REQ-001 E2E 절반 마감)
   `test_kcal_req012_*`(paths 키·no-kirocrew 병합 제외),
   `test_kcal_req001_e2e_counters_propagate`(C-9). 픽스처는 acp_sessions 빌더 +
   kcbuild(kirocrew 샤드) + kiro fixture(db/ledger) 조합.
-- [ ] **Step 4**: red → 구현 보완 → green → 전체 스위트 + 골든 3종 diff 0 확인 →
+- [x] **Step 4**: green(17개 신규 E2E 전부 1회차 통과 — 코어가 Task 2에서 이미
+  단위 테스트로 확정돼 있어 배선 구현이 명세와 바로 합치) → 전체 스위트
+  581 passed/1 skipped(기준선 564+1 대비 +17) + 골든 3종 diff 0 확인 →
   매트릭스 REQ-001·003~012 🟢, 커밋
   `feat(kiro): kiro-stats 하이브리드 캘리브레이션 절 (kcal REQ-003~012)`.
 
