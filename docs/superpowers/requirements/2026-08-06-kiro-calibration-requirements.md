@@ -290,13 +290,13 @@ schema_snapshot.json` — 개인 경로·내용 제거)로 커밋해 회귀 앵�
 |--------|----------|-------------|-------|--------|
 | REQ-001 | 세션 파일 파싱 | tests/unit/test_acp_sessions.py::test_kcal_req001_* + tests/e2e/test_kiro_stats.py::test_kcal_req001_e2e_* | integration+E2E | 🟡 unit green — E2E(C-9, 카운터 전파) 절반은 Task 3에서 마감 |
 | REQ-002 | 목록·메타 방어 | tests/unit/test_acp_sessions.py::test_kcal_req002_* | integration | 🟢 green |
-| REQ-003 | 명시 세션 조인 | tests/e2e/test_kiro_stats.py::test_kcal_req003_* | E2E | 🔴 planned |
-| REQ-004 | 자동 매칭 | tests/e2e/test_kiro_stats.py::test_kcal_req004_* | E2E | 🔴 planned |
-| REQ-005 | 턴 분류 | tests/e2e/test_kiro_stats.py::test_kcal_req005_* | E2E | 🔴 planned |
-| REQ-006 | acp_marker_set 키 | tests/unit/test_domain_config.py::test_kcal_req006_* + tests/e2e/test_kiro_stats.py::test_kcal_req006_e2e_* | integration+E2E | 🔴 planned |
-| REQ-007 | 캘리브레이션 계산 | tests/e2e/test_kiro_stats.py::test_kcal_req007_* | E2E | 🔴 planned |
-| REQ-008 | 리포트 렌더·정직 | tests/e2e/test_kiro_stats.py::test_kcal_req008_* | E2E | 🔴 planned |
-| REQ-009 | stats.json 블록 | tests/e2e/test_kiro_stats.py::test_kcal_req009_* | E2E | 🔴 planned |
+| REQ-003 | 명시 세션 조인 | tests/unit/test_calibration.py::test_kcal_req003_* + tests/e2e/test_kiro_stats.py::test_kcal_req003_* | integration+E2E | 🔴 planned — 코어 unit green(Task 2), E2E는 Task 3 |
+| REQ-004 | 자동 매칭 | tests/unit/test_calibration.py::test_kcal_req004_* + tests/e2e/test_kiro_stats.py::test_kcal_req004_* | integration+E2E | 🔴 planned — 코어 unit green(Task 2), E2E는 Task 3 |
+| REQ-005 | 턴 분류 | tests/unit/test_calibration.py::test_kcal_req005_* + tests/e2e/test_kiro_stats.py::test_kcal_req005_* | integration+E2E | 🟡 코어 unit green(Task 2) — E2E는 Task 3 |
+| REQ-006 | acp_marker_set 키 | tests/unit/test_domain_config.py::test_kcal_req006_* + tests/e2e/test_kiro_stats.py::test_kcal_req006_e2e_* | integration+E2E | 🟡 unit green(Task 2) — E2E는 Task 3 |
+| REQ-007 | 캘리브레이션 계산 | tests/unit/test_calibration.py::test_kcal_req007_* + tests/e2e/test_kiro_stats.py::test_kcal_req007_* | integration+E2E | 🟡 코어 unit green(Task 2) — E2E는 Task 3 |
+| REQ-008 | 리포트 렌더·정직 | tests/unit/test_calibration.py::test_kcal_req008_* + tests/e2e/test_kiro_stats.py::test_kcal_req008_* | integration+E2E | 🔴 planned — 코어 unit green(Task 2, 30% 경고 판정), 렌더 자체는 Task 3 |
+| REQ-009 | stats.json 블록 | tests/unit/test_calibration.py::test_kcal_req009_* + tests/e2e/test_kiro_stats.py::test_kcal_req009_* | integration+E2E | 🔴 planned — 코어 unit green(Task 2, attribution 유도·블록 형태), 직렬화는 Task 3 |
 | REQ-010 | CLI 의존·배치 | tests/e2e/test_kiro_stats.py::test_kcal_req010_* | E2E | 🔴 planned |
 | REQ-011 | byte 동일 | tests/e2e/test_kiro_stats.py::test_kcal_req011_* + 기존 골든 | E2E | 🔴 planned |
 | REQ-012 | [paths] 키 | tests/e2e/test_kiro_stats.py::test_kcal_req012_* | E2E | 🔴 planned |
@@ -305,7 +305,10 @@ schema_snapshot.json` — 개인 경로·내용 제거)로 커밋해 회귀 앵�
 | REQ-015 | 계약 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kcal_req015_docs_contracts | E2E | 🔴 planned |
 
 Coverage: 1/15 green (7%) — target 100% (대상: Must 15 전부 — Should/Could/Won't
-없음. 명시 배제 4항은 REQ 미생성.) REQ-001은 🟡(unit green, E2E는 Task 3).
+없음. 명시 배제 4항은 REQ 미생성.) REQ-001/005/006/007은 🟡(unit green, E2E는
+Task 3). REQ-003/004/008/009는 🔴로 남지만 코어(join_explicit/auto_match/
+classify_turns/build_view) unit 테스트는 이미 green(Task 2) — 남은 것은 Task 3의
+cli_kiro 배선·렌더·stats.json 직렬화 E2E뿐이다.
 
 ## 커버리지 규칙
 
