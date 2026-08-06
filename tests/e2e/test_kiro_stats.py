@@ -1292,6 +1292,49 @@ def test_kcal_req008_render_honesty_subagent_and_stage_schema(tmp_path):
     assert idx_kc < idx_cal < idx_limits, "절 위치: kirocrew < kiro 캘리브레이션 < 한계"
 
 
+def test_kcal_req008_stage_schema_orders_declared_before_extra_labels(tmp_path):
+    """kcal REQ-008(C-17 뒤 배치 절반): [stage_schema]가 "work"만 선언한
+    상태에서, 스키마 밖 라벨("extra")이 먼저 등장하고 스키마 라벨("work")이
+    나중에 등장해도(등장순이 뒤바뀐 픽스처) 렌더 표에서는 스키마 선언 순이
+    이겨 work 행이 extra 행보다 앞선다 — 위 테스트(역할 라벨 적용)와 달리
+    "뒤 배치" 자체(등장순이 아니라 스키마 순)를 등장순 역전 픽스처로 검증한다
+    (리뷰 fix wave 반영: 기존 테스트는 스키마 라벨이 먼저 등장해 뒤 배치가
+    실질 미검증이었다)."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="kcal8c")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("STAGE_BEGIN extra GLOBAL"),   # 스키마 밖 — 등장순 1번째
+        acp_build.turn("STAGE_BEGIN work GLOBAL"),     # 스키마 선언 — 등장순 2번째
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+    ]})
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcalprof8c"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [stage_schema]
+        [[stage_schema.stages]]
+        id = "work"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1", "--profile", str(prof_path)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    md = out.read_text()
+    cal_section = md.split("## kiro 하이브리드 캘리브레이션")[1]
+    assert "| work |" in cal_section and "| extra |" in cal_section
+    assert cal_section.index("| work |") < cal_section.index("| extra |"), (
+        "스키마 선언 단계(work)가 스키마 밖 라벨(extra)보다 앞서야 한다"
+        "(등장순은 extra가 먼저지만 스키마 순이 이긴다)")
+
+
 def test_kcal_req008_unclassified_30pct_boundary_no_warning(tmp_path):
     """kcal REQ-008(C-16 음성 통제): unclassified 비중이 정확히 30%면 경고가
     없다(30.1%부터 경고 — 위 테스트가 양성 통제)."""
