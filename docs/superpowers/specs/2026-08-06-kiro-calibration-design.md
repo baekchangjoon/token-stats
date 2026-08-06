@@ -83,7 +83,8 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
   count-then-act 레이스 제거: 재로드 금지).
 - write 계열 도구 판정·경로 키(리뷰 반영 — 확정): write 계열 allow-list는
   `{"fs_write"}`(`kiro.py _TOOL_MAP` 선례 — 추가 이름 발견 시 상수 확장),
-  경로 키 우선순위는 `input.path` → `input.file_path`. 서브에이전트 판정도
+  경로 키 우선순위는 `input.path` → `input.file_path`. **input.path가 빈
+  문자열이면 file_path로 폴백한다(falsy 폴백 — 의도된 동작).** 서브에이전트 판정도
   `name == "use_subagent"` 정확 일치. AcpSession 최상위 필드는
   `session_id: str, created_at: datetime(UTC), updated_at: datetime(UTC),
   turns: list[AcpTurn]`로 확정.

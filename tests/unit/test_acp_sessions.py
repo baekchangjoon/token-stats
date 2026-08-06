@@ -79,6 +79,42 @@ def test_kcal_req001_missing_meta_only(tmp_path):
         load_session(tmp_path, "s1")
 
 
+def test_kcal_req001_meta_missing_required_field(tmp_path):
+    """메타 JSON 자체는 유효하나 필수 필드 5종 중 하나(title)가 누락 → AcpSessionError."""
+    b.write_session(tmp_path, "s1", [b.turn("1턴", [])], created_at=T0, updated_at=T1)
+    meta = json.loads((tmp_path / "s1.json").read_text(encoding="utf-8"))
+    del meta["title"]
+    (tmp_path / "s1.json").write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(AcpSessionError):
+        load_session(tmp_path, "s1")
+
+
+def test_kcal_req001_meta_bad_date_raises(tmp_path):
+    """필수 필드는 모두 있으나 created_at 값이 ISO 파싱 불가 — load_session은
+    ValueError를 흘리지 않고 AcpSessionError로 재포장한다."""
+    b.write_session(tmp_path, "s1", [b.turn("1턴", [])], created_at=T0, updated_at=T1)
+    meta = json.loads((tmp_path / "s1.json").read_text(encoding="utf-8"))
+    meta["created_at"] = "not-a-date"
+    (tmp_path / "s1.json").write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(AcpSessionError):
+        load_session(tmp_path, "s1")
+
+
+def test_kcal_req002_bad_date_skipped_not_crash(tmp_path):
+    """list_sessions에서 날짜값 손상 메타는 정상 세션을 유실시키지 않고
+    스킵 + n_skipped_meta로만 카운트된다(정상 세션 유실 금지)."""
+    b.write_session(tmp_path, "s1", [b.turn("1턴", [])], created_at=T0, updated_at=T1)
+    b.write_session(tmp_path, "s2", [b.turn("1턴", [])], created_at=T0, updated_at=T1)
+    meta = json.loads((tmp_path / "s2.json").read_text(encoding="utf-8"))
+    meta["updated_at"] = "not-a-date"
+    (tmp_path / "s2.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    metas, n_skipped_meta = list_sessions(tmp_path)
+
+    assert n_skipped_meta == 1
+    assert {m.session_id for m in metas} == {"s1"}
+
+
 def test_kcal_req001_broken_meta_raises(tmp_path):
     """메타 파손(break_meta) → AcpSessionError."""
     b.write_session(tmp_path, "s1", [b.turn("1턴", [])], created_at=T0, updated_at=T1,

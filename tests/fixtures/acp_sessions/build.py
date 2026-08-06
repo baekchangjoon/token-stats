@@ -63,8 +63,8 @@ def write_session(dir: Path, session_id: str, turns: list, *, created_at, update
     `broken_lines`개의 비-JSON(또는 비-dict) 잡음 줄, `unknown_kinds`개의 미지
     kind 줄을 jsonl 끝에 덧붙인다(파서의 카운터 계약 검증용). `break_meta=True`면
     `<id>.json`을 파싱 불가한 내용으로 기록한다(list_sessions/load_session의
-    메타 파손 방어 경로 검증용) — 이 경우 created_at/updated_at 인자는 jsonl
-    파일명 결정에만 쓰이고 메타 내용에는 반영되지 않는다.
+    메타 파손 방어 경로 검증용) — 이 경우 created_at/updated_at 인자는 사용되지
+    않는다.
     """
     dir = Path(dir)
     dir.mkdir(parents=True, exist_ok=True)
