@@ -266,22 +266,22 @@ REQ-011, REQ-012 (+REQ-001 E2E 절반 마감)
 
 **Interfaces (Consumes):** Task 3의 확정된 CLI 옵션명·절 제목·블록 스키마·문구.
 
-- [ ] **Step 1**: methodology 작성 — 요구사항 REQ-013 목차(원리/데이터 흐름/실증
+- [x] **Step 1**: methodology 작성 — 요구사항 REQ-013 목차(원리/데이터 흐름/실증
   수치(rep3-C 0.3111/1.3713/0.7100, 프레임 프로브 metering 배치, 서브에이전트
   프로브 0.3182)/한계(GetUsageLimits 한 줄 정의 포함)/로드맵). writing-documentation
   규칙 적용.
-- [ ] **Step 2**: tutorial 작성 — REQ-014 목차(전제(README 링크)→kirocrew 1~3회
+- [x] **Step 2**: tutorial 작성 — REQ-014 목차(전제(README 링크)→kirocrew 1~3회
   (프롬프트 템플릿 코드블록)→kiro-cli footer→kiro-stats 명령 1줄→표 해석→FAQ).
   전 명령 복붙 가능(실제 옵션명 그대로).
-- [ ] **Step 3**: guide §12·profile-schema(`[paths] acp_sessions`·
+- [x] **Step 3**: guide §12·profile-schema(`[paths] acp_sessions`·
   `[segmentation] acp_marker_set`)·stats-json-contract(`kiro_calibration` 전체
   필드 + estimate_basis 별도 어휘 표, attribution 4종 표 불변)·README 1줄.
-- [ ] **Step 4**: 문서 게이트 테스트 3건(red→green) —
+- [x] **Step 4**: 문서 게이트 테스트 3건(red→green) —
   `test_kcal_req013_docs_methodology`(문자열: calibrated·실측 아님·서브에이전트·
   30%·프레임 보존·GetUsageLimits), `test_kcal_req014_docs_tutorial`(전제 절·
   README 참조·명령 블록·FAQ), `test_kcal_req015_docs_contracts`(4문서 신 계약
   문자열 + attribution 4종 불변).
-- [ ] **Step 5**: 전체 스위트 green → 매트릭스 15/15 마감, 커밋
+- [x] **Step 5**: 전체 스위트 green → 매트릭스 15/15 마감, 커밋
   `docs(kiro): 캘리브레이션 해설서·튜토리얼 + 계약 동기화 (kcal REQ-013~015)`.
 
 ## 마감 게이트 (플랜 밖 파이프라인 — 참고)

@@ -361,3 +361,24 @@ capture_handshake.py`(전제: 이 머신에 로그인된 `kiro-cli`가 PATH에 �
 함)를 다시 실행해 `handshake.json`을 갱신한다 — 정기 CI가 아니라 수동
 러너북이다(CI에는 실기기 kiro-cli가 없다). **재캡처 주기: 분기(3개월) 1회
 수동 재캡처를 권고한다** — 캘린더 등록 대신 이 문서 명시로 갈음한다.
+
+## 12. kiro 하이브리드 캘리브레이션
+
+`kiro-stats`는 `--acp-sessions <dir>`(ACP 세션 파일 디렉터리) +
+`--slot <name>`(kirocrew 원장 슬롯)을 지정하면, kirocrew 실측 원장과 ACP
+세션 파일을 조인해 작업(구간)별 credits·비율을 보여주고, 여기에
+`--calibration-total <float>`(kiro-cli 직접 실행 1회의 footer 총액)을 더
+지정하면 "kirocrew 오버헤드 없이 kiro-cli로 직접 실행했다면 이 작업이 얼마
+들었을지" 추정값(`calibrated`)까지 낸다. §11의 kirocrew 사용량 로그가
+"이번 실행이 실제로 쓴 크레딧"이라면, 이 절은 그 실측 위에 "다른 실행
+방식이었다면 얼마였을까"를 계산으로 얹은 것이다 — 옵트인 기능이라
+`--acp-sessions`를 지정하지 않으면 기존 리포트와 완전히 동일하다.
+
+- 처음 써 본다면 `docs/kiro-calibration-tutorial.md`를 그대로 따라 한다
+  (설치 확인부터 명령 실행·표 읽는 법까지).
+- 왜 이 계산 방식(상수 배수가 아니라 하이브리드 캘리브레이션)이 정확한지,
+  실증 근거와 한계는 `docs/kiro-calibration-methodology.md`를 읽는다.
+- CLI 옵션·검사 규칙 상세는 `--help` 출력과 `docs/profile-schema.md`의
+  `[paths] acp_sessions`/`[segmentation] acp_marker_set` 절, stats.json
+  스키마는 `docs/stats-json-contract.md`의 `kiro_calibration` 블록 절을
+  본다.

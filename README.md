@@ -197,6 +197,13 @@ rep을 측정 의도로 선언했지만 데이터에는 1회분만 있다). `--s
 (미선언 시 자동 탐지)로 읽어 별도 "kirocrew 사용량 로그 (measured)" 절에 보여준다
 — 상세는 `docs/guide.md` §11 참고.
 
+`--acp-sessions`/`--slot`(+선택 `--calibration-total`)을 더 지정하면 kirocrew
+실측 구조에 kiro-cli 직접 실행 총액을 눈금 맞춘 "kiro 하이브리드 캘리브레이션"
+추정(`calibrated`)까지 낸다 — 따라 하기는
+`docs/kiro-calibration-tutorial.md`, 원리·한계는
+`docs/kiro-calibration-methodology.md`, guide 요약은 `docs/guide.md` §12
+참고.
+
 `--endpoints`를 생략하면 EP 교차보정이 비활성화되며, 그 사실을 `ep_cross_correction_disabled`
 limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profile`의 `[stage_schema]`가
 선언됐는데 데이터의 마커가 그 스키마와 전혀 안 맞아 파이프라인 run이 하나도 안 잡히면,
