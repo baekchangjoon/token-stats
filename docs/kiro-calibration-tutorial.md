@@ -18,6 +18,11 @@ kirocrew로 실행한 작업의 실제 kiro-cli 비용이 얼마였을지 추정
 - **kirocrew 설치** — [kirocrew](https://github.com/kirodotdev/kirocrew)가
   설치돼 있고 `KIROCREW_HOME`(또는 기본값 `~/.kiro/crew`)이 접근 가능해야
   한다. kirocrew 자체의 설치 방법은 kirocrew 저장소 문서를 따른다.
+- **run 원장 파일** — kiro-stats는 기존 계약상 `--ledger`(run_ledger.jsonl)가
+  필수다. 이미 갖고 있지 않다면 `README.md`의 "Kiro 실험 실행 (kiro-run)"
+  절을 따라 `kiro-run --dry-run ... --out out/kiro_run_ledger.jsonl`로 최소
+  원장을 만들어 둔다(캘리브레이션 절 자체는 이 원장 내용과 조인하지 않는다 —
+  선행 요건일 뿐이다).
 
 ## ① 작업을 턴으로 나눠 kirocrew에서 1~3회 실행
 
@@ -75,7 +80,7 @@ kiro-cli chat --no-interactive "<위와 동일한 작업 설명>"
 
 ```bash
 .venv/bin/kiro-stats \
-  --db ~/.kiro/data/kiro-cli-data.sqlite3 \
+  --db ~/Library/Application\ Support/kiro-cli/data.sqlite3 \
   --ledger out/kiro_run_ledger.jsonl \
   --out out/kiro-stats.md --json out/kiro-stats.json \
   --acp-sessions ~/.kiro/sessions/cli \
@@ -87,8 +92,9 @@ kiro-cli chat --no-interactive "<위와 동일한 작업 설명>"
 - `<ACP_SESSION_ID>`는 `~/.kiro/sessions/cli/`에 있는 `.jsonl` 파일 이름에서
   확장자를 뺀 값이다.
 - `<SLOT_NAME>`은 kirocrew 원장에서 이번 실행이 기록된 슬롯 이름이다 —
-  모르면 `--acp-session`만 넘기고 `--slot`을 생략해 실행해 본다. kiro-stats가
-  exit 2와 함께 원장에 존재하는 슬롯 목록을 stderr로 알려준다.
+  모르면 `--slot unknown`처럼 임의 값을 넣어 한 번 실행해 본다. kiro-stats가
+  exit 2와 함께 원장에 실제로 존재하는 슬롯 목록을 stderr로 알려준다
+  (`--slot`을 아예 생략하면 "필수" 오류만 나오고 목록은 나오지 않는다).
 - `--calibration-total`을 생략하면 구조(턴 수·credits(measured)·비율) 표만
   나오고 추정(calibrated) 열은 생략된다 — 총액 없이 구조만 보고 싶을 때
   쓴다.
