@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 
 from tokenstats.core.kiro import _TOOL_MAP
 from tokenstats.kiro import crew_view
-from tokenstats.kiro.acp_sessions import AcpSessionError, SUBAGENT_TOOL, load_session
+from tokenstats.kiro.acp_sessions import AcpSessionError, AcpTurn, SUBAGENT_TOOL, load_session
 
 # unclassified 신뢰도 경고 임계 — unclassified credits 비중이 이 값을 **초과**하면
 # 경고(30.0%는 경고 없음, 30.1%는 경고 — kcal REQ-008).
@@ -42,7 +42,7 @@ class JoinedTurn:
     """조인된 한 턴 — 분류 전엔 stage="unclassified"/source=""(classify_turns가
     채운다), has_subagent은 조인 시점에 이미 확정된다(원문 도구명 정확 일치,
     캐논 매핑 이전)."""
-    turn: object            # AcpTurn
+    turn: AcpTurn
     record: dict            # crew_ledger tokens 레코드 (provider=="acp" 전제)
     stage: str = UNCLASSIFIED_LABEL
     source: str = ""        # "marker" | "rules" | "" (unclassified)
@@ -227,7 +227,7 @@ def _new_bucket() -> dict:
     return {"n_turns": 0, "credits": 0.0, "has_subagent": False}
 
 
-def build_view(joined: list[JoinedTurn], calibration_total, session_id, slot,
+def build_view(joined: list[JoinedTurn], calibration_total: float | None, session_id, slot,
                counters: dict) -> dict:
     """작업(구간)별 credits·비율·캘리브레이션 추정 view 데이터(kcal REQ-007/009).
 
@@ -281,7 +281,7 @@ def build_view(joined: list[JoinedTurn], calibration_total, session_id, slot,
             "share": share,
             "has_subagent": b["has_subagent"],
         }
-        if has_estimate:
+        if has_estimate and calibration_total is not None:
             entry["estimate"] = _round4(calibration_total * share)
         return entry
 
