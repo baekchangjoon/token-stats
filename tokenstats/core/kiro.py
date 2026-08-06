@@ -21,6 +21,7 @@ value JSON 구조 (실제 DB + 오픈소스 aws/amazon-q-developer-cli로 검증
 
 도구 이름 매핑 (Kiro → Claude 캐논, 하류 재사용 목적):
   execute_bash → "Bash"  (input.command)   ← 단계 마커(STAGE_BEGIN) echo 경로
+  shell        → "Bash"  (ACP `kiro-cli acp` 세션의 셸 도구명 — kcal REQ-005)
   fs_write     → "Write" (input.file_path, input.content)  ← 산출물 경로 귀속
   use_subagent → "Task"  (서브에이전트 암)
   그 외(fs_read/grep/glob/web_*/use_aws/code) → 이름 보존
@@ -30,7 +31,11 @@ import sqlite3
 from pathlib import Path
 
 # Kiro 네이티브 도구 → Claude 캐논 도구명. 하류 marker/parse/classify가 캐논명에 의존.
-_TOOL_MAP = {"execute_bash": "Bash", "fs_write": "Write", "use_subagent": "Task"}
+# `shell`은 conversations_v2엔 등장하지 않고 ACP 세션 파일(tokenstats/kiro/
+# calibration.py의 tool_names 술어 캐논 매핑, kcal REQ-005)에서만 쓰인다 —
+# 여기 확장해 두 소비처가 같은 정본을 공유한다.
+_TOOL_MAP = {"execute_bash": "Bash", "shell": "Bash", "fs_write": "Write",
+            "use_subagent": "Task"}
 
 
 def default_db_path() -> Path:

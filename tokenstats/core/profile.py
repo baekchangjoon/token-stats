@@ -147,6 +147,15 @@ def load_profile(name_or_path: str) -> Profile:
             raise ProfileError(
                 f"[segmentation] marker_set '{seg.marker_set}' 이 [marker_sets]에 "
                 f"없습니다 (사용 가능: {sorted(prof.marker_sets)})")
+        if seg.acp_marker_set is not None:
+            if not isinstance(seg.acp_marker_set, str):
+                raise ProfileError(
+                    f"[segmentation] acp_marker_set은 문자열이어야 합니다: "
+                    f"{seg.acp_marker_set!r}")
+            if seg.acp_marker_set not in prof.marker_sets:
+                raise ProfileError(
+                    f"[segmentation] acp_marker_set '{seg.acp_marker_set}' 이 "
+                    f"[marker_sets]에 없습니다 (사용 가능: {sorted(prof.marker_sets)})")
         return prof
     except DomainConfigError as e:
         raise ProfileError(f"프로파일 '{path}' 의 도메인 섹션이 잘못됐습니다 — {e}") from e

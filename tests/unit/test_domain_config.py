@@ -320,6 +320,42 @@ rules = [ {cmd_contains = ["x"]} ]
 """)
 
 
+# ------------------------------------------------------ [segmentation] acp_marker_set (kcal REQ-006)
+
+def test_kcal_req006_acp_marker_set_key(tmp_path):
+    """acp_marker_set은 mode/marker_set과 독립된 신규 키다."""
+    seg = domain.segmentation_from_toml({"acp_marker_set": "grb"}, tmp_path)
+    assert seg.acp_marker_set == "grb"
+
+
+def test_kcal_req006_existing_keys_unchanged(tmp_path):
+    """acp_marker_set 추가가 기존 mode/marker_set/boundaries 파싱을 깨지 않는다."""
+    seg_default = domain.segmentation_from_toml(None, tmp_path)
+    assert seg_default.mode == "markers"
+    assert seg_default.marker_set is None
+    assert seg_default.acp_marker_set is None
+
+    seg_rules = domain.segmentation_from_toml(
+        {"mode": "rules", "marker_set": "x"}, tmp_path)
+    assert seg_rules.mode == "rules"
+    assert seg_rules.marker_set == "x"
+    assert seg_rules.acp_marker_set is None
+
+    # demo 프로파일(기존 [segmentation] 무선언)도 회귀 없이 로드된다.
+    p = _load(tmp_path, "")
+    assert p.segmentation.mode == "markers"
+    assert p.segmentation.acp_marker_set is None
+
+
+def test_kcal_req006_profile_validates_undefined_set(tmp_path):
+    """acp_marker_set이 [marker_sets]에 없는 이름을 가리키면 exit 2 사유로 실패한다."""
+    with pytest.raises(ProfileError, match="acp_marker_set"):
+        _load(tmp_path, """
+[segmentation]
+acp_marker_set = "nope"
+""")
+
+
 # ------------------------------------------- 커스텀 마커+단계 체계 통합 (합성 run)
 
 def _write_custom_run(runs, run_id):

@@ -391,7 +391,7 @@ def marker_sets_from_toml(raw: dict | None) -> dict:
 
 # ---------------------------------------------------------------- 세그먼테이션 (③)
 
-_SEGMENTATION_ALLOWED_KEYS = {"mode", "marker_set", "boundaries"}
+_SEGMENTATION_ALLOWED_KEYS = {"mode", "marker_set", "boundaries", "acp_marker_set"}
 # segmentation REQ-028: 모드 → 리포트/JSON에 병기하는 attribution 라벨. 이 dict가
 # 허용 모드 집합의 유일한 정본이다(REQ-010 검증도 여기서 유도) — 별도
 # _SEGMENTATION_MODES 튜플과 이중 관리하면 한쪽만 고치고 잊었을 때 조용히
@@ -403,10 +403,17 @@ _SEGMENTATION_MODES = tuple(_SEGMENTATION_ATTRIBUTION)
 
 @dataclass(frozen=True)
 class Segmentation:
-    """단계 귀속 모드 선언 (segmentation REQ-010) — 생략 시 markers(현행)."""
+    """단계 귀속 모드 선언 (segmentation REQ-010) — 생략 시 markers(현행).
+
+    `acp_marker_set`(kcal REQ-006)은 `mode`/`marker_set`과 완전 독립이다 —
+    kiro 하이브리드 캘리브레이션(ACP 세션 턴 분류, `tokenstats/kiro/
+    calibration.py`)이 참조하는 `[marker_sets.<이름>]`을 가리키며,
+    tokenstats-segment의 대화 세그먼테이션(mode=rules가 쓰는 marker_set)과는
+    같은 프로파일에서 서로 다른 셋을 동시에 쓸 수 있다."""
     mode: str = "markers"
     marker_set: str | None = None
     boundaries: "Path | None" = None
+    acp_marker_set: str | None = None
 
     @property
     def attribution(self) -> str:
@@ -437,4 +444,6 @@ def segmentation_from_toml(raw: dict | None, base_dir) -> Segmentation:
             raise DomainConfigError(f"[segmentation] boundaries는 문자열: {boundaries!r}")
         p = Path(boundaries).expanduser()
         bpath = p if p.is_absolute() else (Path(base_dir) / p).resolve()
-    return Segmentation(mode=mode, marker_set=marker_set, boundaries=bpath)
+    acp_marker_set = raw.get("acp_marker_set")
+    return Segmentation(mode=mode, marker_set=marker_set, boundaries=bpath,
+                        acp_marker_set=acp_marker_set)
