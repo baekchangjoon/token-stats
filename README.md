@@ -221,6 +221,22 @@ limit으로 리포트에 **명시**한다(조용히 끄지 않는다). `--profil
 연구 질문: **flat(직접 수행) vs subagent_per_endpoint(엔드포인트당 위임)가 비용·구조를
 어떻게 바꾸나.**
 
+최소 동작 `experiment.toml`은 이렇게 생겼다(암 1개만으로도 동작한다 —
+`model`은 kiro-cli 모델명, 단계 마커가 필요하면 아래 `[markers]` 절 참고):
+
+```toml
+name = "my-experiment"
+model = "auto"
+[[arms]]
+name = "flat"
+topology = "flat"
+```
+
+`--sut`는 분석 대상 Java/Spring 클론 경로다 — 따로 준비한 SUT가 없다면
+저장소 동봉 데모(`examples/demo/sut`)를 그대로 써도 된다. dry-run에서
+`reset_sut: ... is not a git repo` 경고가 나오는 것은 git 저장소가 아닌
+SUT 경로에 대한 정상 안내다(실행은 계속된다).
+
 ```bash
 # 크레딧 0 dry-run (가짜 invoker — 파이프라인 점검용, 실제 kiro-cli 미호출)
 .venv/bin/kiro-run --experiment experiment.toml --db "$KIRO_DB" \

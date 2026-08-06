@@ -51,9 +51,23 @@ echo "MYTASK_STAGE_BEGIN verify GLOBAL"
 
 턴 하나에 여러 작업을 섞지 않는다 — 작업을 바꿀 때마다 새 프롬프트(새
 턴)로 시작해야 정확하게 분류된다(`docs/kiro-calibration-methodology.md`의
-"한계" 참고). 실행이 끝나면 kirocrew 원장(`<KIROCREW_HOME>/usage/tokens/
+"한계" 참고).
+
+**어떻게 실행하나 — 반드시 게이트웨이(대시보드) 경유여야 한다.** kirocrew의
+사용량 원장은 게이트웨이 계층이 턴을 완료할 때 기록된다 — **`kirocrew chat`
+CLI로 돌린 턴은 원장에 기록되지 않는다**(실측 확인). 따라서:
+
+1. `kirocrew gateway` 로 게이트웨이를 띄운다(브라우저 대시보드가 열린다).
+2. 대시보드에서 새 채팅 슬롯을 만들고(슬롯 이름을 기억해 둔다 — ③의
+   `--slot` 값이다), 위 마커 프롬프트로 턴을 하나씩 보낸다.
+3. 첫 셸 명령에서 승인(approve) 요청이 뜨면 "신뢰(trust)"를 선택한다 —
+   승인하지 않으면 턴이 셸 승인 대기 상태로 멈춘 채 응답이 오지 않는다
+   (헤드리스·무인 실행에서 흔한 함정이다).
+
+실행이 끝나면 kirocrew 원장(`<KIROCREW_HOME>/usage/tokens/
 YYYY-MM-DD.jsonl`)과 ACP 세션 파일(`~/.kiro/sessions/cli/<id>.jsonl`)이
-남는다.
+남는다. 원장에 이번 슬롯의 레코드가 턴 수만큼 있는지 먼저 확인해 두면
+③에서 헤매지 않는다.
 
 ## ② kiro-cli로 같은 작업을 1회 직접 실행
 
@@ -61,8 +75,13 @@ YYYY-MM-DD.jsonl`)과 ACP 세션 파일(`~/.kiro/sessions/cli/<id>.jsonl`)이
 실측값을 얻는다.
 
 ```bash
-kiro-cli chat --no-interactive "<위와 동일한 작업 설명>"
+kiro-cli chat --no-interactive --trust-all-tools "<위와 동일한 작업 설명>"
 ```
+
+`--trust-all-tools`(단축 `-a`)가 **필수**다 — 이 플래그 없이 헤드리스로
+돌리면 kiro-cli가 셸 명령 실행을 거부해(`Command execute_bash is rejected`)
+실제 작업이 수행되지 않고, footer의 크레딧도 거부 응답 비용일 뿐이라
+캘리브레이션 총액으로 쓸 수 없다.
 
 명령이 끝나면 stderr 마지막에 아래와 같은 footer 줄이 찍힌다. 이 값이
 `--calibration-total`에 넣을 총액이다.
@@ -91,7 +110,9 @@ kiro-cli chat --no-interactive "<위와 동일한 작업 설명>"
 
 - `<ACP_SESSION_ID>`는 `~/.kiro/sessions/cli/`에 있는 `.jsonl` 파일 이름에서
   확장자를 뺀 값이다.
-- `<SLOT_NAME>`은 kirocrew 원장에서 이번 실행이 기록된 슬롯 이름이다 —
+- `<SLOT_NAME>`은 kirocrew 원장에서 이번 실행이 기록된 슬롯 이름이다.
+  여기서 "kirocrew 원장"은 `--ledger`로 준 run 원장 파일과 **다른 파일**
+  (`<KIROCREW_HOME>/usage/tokens/YYYY-MM-DD.jsonl`)이다 —
   모르면 `--slot unknown`처럼 임의 값을 넣어 한 번 실행해 본다. kiro-stats가
   exit 2와 함께 원장에 실제로 존재하는 슬롯 목록을 stderr로 알려준다
   (`--slot`을 아예 생략하면 "필수" 오류만 나오고 목록은 나오지 않는다).
@@ -134,6 +155,13 @@ kirocrew 레코드 수가 다르면 exit 2다 — 세션 id나 슬롯 이름을 
 "턴 수가 맞는 세션이 없다"거나 "시간 구간이 안 겹친다"는 뜻이고, 2건
 이상이면 어느 세션인지 스스로 판단할 수 없다는 뜻이다 — stderr에 나열되는
 후보의 세션 id·시간 창·턴 수를 보고 `--acp-session`으로 직접 지정한다.
+
+캘리브레이션 절에 도달하기 전, `조인된 대화 0건: 모든 conversation_id가
+SQLite에 없습니다`라는 **다른 exit 2**를 만날 수도 있다 — 이것은
+캘리브레이션이 아니라 kiro-stats의 기본 조인(`--ledger`의 run 원장 ↔
+`--db` 대화) 실패다. `--ledger` 파일의 `conversation_id`가 실제 그 DB에
+존재하는 대화를 가리켜야 한다(전제 절에서 만든 dry-run 원장이라면
+`kiro-run`이 기록한 대화 id가 같은 `--db`에 있는지 확인).
 
 **unclassified 턴이 많다**
 
