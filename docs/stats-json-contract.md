@@ -405,6 +405,61 @@ kiro-stats stats.json 전체 어디에도 존재하지 않는다 — 이 두 키
 `labeling_cost`는 `tokenstats-segment` 라벨링 실행 1회의 ACP 실측 비용이다 —
 서로 다른 산출물이며 절대 섞이지 않는다.
 
+### `kiro_calibration` — kiro 하이브리드 캘리브레이션 블록 (kcal REQ-009)
+
+`--acp-sessions`(+`--slot`, 선택 `--calibration-total`)로 kiro 하이브리드
+캘리브레이션이 활성화됐을 때만 최상위 `kiro_calibration` 키가 실린다 —
+미지정 시 이 키 자체가 없다(하위호환 byte 동일, kcal REQ-011). 원리·데이터
+흐름은 `docs/kiro-calibration-methodology.md`, 명령 예시는
+`docs/kiro-calibration-tutorial.md`를 본다.
+
+```jsonc
+"kiro_calibration": {
+  "attribution": "measured",       // "measured" | "heuristic" — 위 attribution 어휘 표와 같은 값
+  "estimate_basis": "calibrated",  // 이 블록에 추정값이 있으면 항상 이 문자열 — 아래 estimate_basis 어휘 참고
+  "session_id": "sess1",
+  "slot": "s1",
+  "n_turns": 3,
+  "n_skipped_lines": 0,            // 세션 jsonl의 깨진 줄 스킵 카운터
+  "n_unknown_kind": 0,             // 세션 jsonl의 미지 kind 스킵 카운터
+  "n_skipped_meta": 0,             // 자동 매칭 후보 중 .json 메타 파손·필드 누락 스킵 카운터
+  "calibration_total": 1.9924,     // --calibration-total 미지정이면 null
+  "stages": [
+    // 등장순, unclassified 제외. calibration_total이 없거나 전체 credits==0이면
+    // 각 원소에 "estimate" 키 자체가 없다(설계 §4 진리표).
+    {"stage": "design", "n_turns": 1, "credits": 0.3111, "share": 0.2,
+     "estimate": 0.3985}
+  ],
+  "unclassified": {"stage": "unclassified", "n_turns": 0, "credits": 0.0,
+                    "share": 0.0},
+  "total": {"n_turns": 3, "credits": 2.3924, "estimate": 1.9924}
+  // total.estimate은 calibration_total 입력값 그대로다(구간별 estimate의
+  // 반올림 합과 오차로 다를 수 있음 — 잔차 재배분 없음, 리포트 각주로도 명시).
+}
+```
+
+- **`attribution`**은 위 "attribution 값 어휘" 표의 `measured`/`heuristic`
+  두 값만 쓴다(하드코딩이 아니라 분류 경로에서 유도 — rules 이벤트가
+  집계에 하나라도 기여하면 `heuristic`, 마커 이벤트+unclassified만이면
+  `measured`). `approx`/`llm`은 이 블록에 등장하지 않는다.
+- **`estimate_basis`는 attribution과 별개의 새 어휘**다 — `calibrated`
+  하나뿐이며, "이 블록의 `estimate` 필드들은 실측이 아니라 캘리브레이션
+  계산값"이라는 뜻만 표시한다. 아래 별도 표 참고.
+- `stages[]`/`unclassified`/`total` 각 원소의 `share`는 전체 credits 대비
+  비율(0~1 float, 반올림 없음 — md 리포트에서만 정수 %로 반올림해 표시).
+- 이 블록은 kirocrew 원장·ACP 세션 파일 조인 결과이며, `views.*`/
+  `kirocrew` 블록과는 별도 집계다(서로 교차 참조하지 않는다 — 위 `kirocrew`
+  블록의 "독립 블록" 원칙과 동일).
+
+### estimate_basis 값 어휘
+
+`attribution` 어휘(아래)와는 분리된 별도 어휘다 — "무엇이 실측인가"와
+"무엇이 계산 추정인가"를 같은 문자열 공간에 섞지 않기 위해서다.
+
+| 값 | 뜻 | 등장 위치 |
+|---|---|---|
+| `calibrated` | kirocrew 실측 비율 × kiro-cli 직접 실행 총액으로 계산한 추정값 — 실측 아님 | `kiro_calibration.estimate_basis` |
+
 ### attribution 값 어휘 (4종)
 
 `segmentation`/`approx`/`views.*`가 공통으로 쓰는 어휘다. 셋이 같은 문자열을

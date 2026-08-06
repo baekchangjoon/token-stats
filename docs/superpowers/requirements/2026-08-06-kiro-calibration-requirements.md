@@ -300,13 +300,13 @@ schema_snapshot.json` — 개인 경로·내용 제거)로 커밋해 회귀 앵�
 | REQ-010 | CLI 의존·배치 | tests/e2e/test_kiro_stats.py::test_kcal_req010_dependency_and_semantic_checks_exit2 | E2E | 🟢 green(Task 3) |
 | REQ-011 | byte 동일 | tests/e2e/test_kiro_stats.py::test_kcal_req011_byte_identical + 기존 골든 | E2E | 🟢 green(Task 3) |
 | REQ-012 | [paths] 키 | tests/e2e/test_kiro_stats.py::test_kcal_req012_paths_key_and_no_kirocrew_merge_exclusion | E2E | 🟢 green(Task 3) |
-| REQ-013 | 해설서 | tests/e2e/test_kiro_stats.py::test_kcal_req013_docs_methodology | E2E | 🔴 planned — Task 4 |
-| REQ-014 | 튜토리얼 | tests/e2e/test_kiro_stats.py::test_kcal_req014_docs_tutorial | E2E | 🔴 planned — Task 4 |
-| REQ-015 | 계약 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kcal_req015_docs_contracts | E2E | 🔴 planned — Task 4 |
+| REQ-013 | 해설서 | tests/e2e/test_kiro_stats.py::test_kcal_req013_docs_methodology | E2E | 🟢 green(Task 4) |
+| REQ-014 | 튜토리얼 | tests/e2e/test_kiro_stats.py::test_kcal_req014_docs_tutorial | E2E | 🟢 green(Task 4) |
+| REQ-015 | 계약 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kcal_req015_docs_contracts | E2E | 🟢 green(Task 4) |
 
-Coverage: 12/15 green (80%) — target 100% (대상: Must 15 전부 — Should/Could/Won't
-없음. 명시 배제 4항은 REQ 미생성.) REQ-001~012는 Task 3에서 전부 🟢(unit +
-E2E). 남은 것은 Task 4의 문서 2종(REQ-013/014) + 계약 문서 동기화(REQ-015) 뿐이다.
+Coverage: 15/15 green (100%) — target 100% (대상: Must 15 전부 — Should/Could/Won't
+없음. 명시 배제 4항은 REQ 미생성.) 전체 스위트 green(586 passed, 1 skipped)으로
+마감.
 
 ## 커버리지 규칙
 

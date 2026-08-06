@@ -158,8 +158,9 @@ CLI 경로 인자의 기본값. **CLI 인자가 항상 우선**하고, 상대경
 위치 기준으로 해석하며 `~`를 확장한다. 각 CLI는 자기가 아는 키만 쓴다 —
 token-stats: `ledger`/`runs`/`endpoints`/`sut`/`out`/`json`, stage-stats:
 `runs`/`endpoints`/`sut`/`out`/`json`, kiro-stats: `db`/`ledger`/`endpoints`/
-`out`/`json`/`kirocrew_usage`(kirocrew REQ-008 — 아래 참고). 값은 문자열이어야
-하며 아니면 로드가 exit 2로 실패한다.
+`out`/`json`/`kirocrew_usage`(kirocrew REQ-008 — 아래 참고)/`acp_sessions`
+(kcal REQ-012 — 아래 참고). 값은 문자열이어야 하며 아니면 로드가 exit
+2로 실패한다.
 
 `kirocrew_usage`는 kiro-stats만 쓰는 키로, `--kirocrew-usage` CLI 인자와 같은
 값을 받는다(CLI가 우선) — kirocrew(https://github.com/kirodotdev/kirocrew)가
@@ -173,6 +174,17 @@ token-stats: `ledger`/`runs`/`endpoints`/`sut`/`out`/`json`, stage-stats:
 CLI `--no-kirocrew`(kirocrew REQ-020)를 지정하면 이 `[paths] kirocrew_usage`
 값은 병합 단계에서부터 무시된다 — CLI가 자동 탐지·명시 지정 둘 다를 억제하고
 승리한다(기존 "CLI 인자가 프로파일보다 우선" 원칙의 연장).
+
+`acp_sessions`(kcal REQ-012)도 kiro-stats만 쓰는 키로, `--acp-sessions` CLI
+인자와 같은 값을 받는다(CLI가 우선) — kirocrew가 구동하는 `kiro-cli acp`
+서브프로세스가 남기는 ACP 세션 파일 디렉터리(`~/.kiro/sessions/cli` 류)를
+가리킨다. `kirocrew_usage`와 마찬가지로 상대경로는 이 TOML 파일 위치
+기준으로 해석되고, `--no-kirocrew`를 지정하면 `kirocrew_usage`와 동일하게
+병합에서 제외된다(침묵 억제 — CLI가 이긴다). 이 키 하나만으로는 기능이
+활성화되지 않는다 — kirocrew 사용량 로그 소스(명시 또는 자동 탐지)와
+`--slot`이 함께 있어야 한다. 상세 계약은
+`docs/kiro-calibration-methodology.md`/`docs/kiro-calibration-tutorial.md`와
+`docs/stats-json-contract.md`의 `kiro_calibration` 블록 절을 본다.
 
 ```toml
 [paths]
@@ -365,6 +377,33 @@ boundaries = "out/b.json"   # llm 모드 필수 — tokenstats-segment 산출물
 | `mode` | str | `markers`(현행 실측 마커) \| `rules`(위 `[marker_sets]` 확장 어휘의 결정적 적용) \| `llm`(`tokenstats-segment`가 만든 boundaries.json 소비) |
 | `marker_set` | str | `mode = "rules"`일 때 필수 — `[marker_sets.<이름>]`으로 선언한 셋 이름 |
 | `boundaries` | str | `mode = "llm"`일 때 필수 — `tokenstats-segment` 산출물(`boundaries.json`) 경로 |
+
+**`acp_marker_set`(kcal REQ-006) — kiro 하이브리드 캘리브레이션의 턴
+분류.** 위 `mode`/`marker_set`/`boundaries`와 **완전히 독립**된 필드다 —
+`mode`가 무엇이든 상관없이, `--acp-sessions`(kiro-stats)가 켜져 있으면 이
+필드가 가리키는 `[marker_sets.<이름>]`을 항상 참조한다.
+
+```toml
+[segmentation]
+acp_marker_set = "myproj"   # kiro 하이브리드 캘리브레이션 전용 — [marker_sets.<이름>] 참조
+```
+
+미선언이면 ACP 턴 분류는 기본 마커 정규식(`STAGE_BEGIN <단계> <대상>`)
+단계에서 끝나고 rules 폴백 단계를 건너뛴다 — 마커 없는 턴은
+`unclassified`로 표기된다.
+
+`[marker_sets.<이름>]`의 규칙은 `tokenstats-segment` 세그먼테이션(위 `mode
+= "rules"`가 쓰는 `marker_set`)과 같은 어휘(`cmd_contains`/`path_*`/
+`tool_names`/`after_turn` 등)를 쓰지만, **`after_turn`의 의미가 다르다**:
+tokenstats-segment 쪽은 캐논 시퀀스(assistant+도구결과 턴)의 1기준
+인덱스를 가리키는 반면, ACP 캘리브레이션 쪽의 `after_turn`은 **ACP
+세션의 Prompt 턴 1기준 인덱스**를 가리킨다 — ACP 세션에는 캐논 시퀀스
+개념이 없기 때문이다. 같은 프로파일 안에서 `marker_set`(대화
+세그먼테이션용)과 `acp_marker_set`(ACP 캘리브레이션용)에 서로 다른
+`[marker_sets.<이름>]`을 지정할 수 있다. `subagent_boundary` 술어는 ACP
+쪽에서 지원하지 않는다(ACP 세션엔 CC의 Task 호출 개념이 없다) — 선언돼
+있으면 exit 2로 정직하게 실패한다. 상세는
+`docs/kiro-calibration-methodology.md` 참고.
 
 | `mode` | 성격 | 귀속 근거 | 리포트/JSON에 병기되는 라벨(attribution) |
 |---|---|---|---|

@@ -1467,3 +1467,67 @@ def test_kcal_req012_paths_key_and_no_kirocrew_merge_exclusion(tmp_path):
     assert p2.returncode == 0, p2.stderr
     stats2 = json.loads(js2.read_text())
     assert "kiro_calibration" not in stats2 and "kirocrew" not in stats2
+
+
+# ---------------------------------------------------------- 문서 게이트 (Task 4)
+
+DOCS = REPO / "docs"
+
+
+def test_kcal_req013_docs_methodology():
+    """kcal REQ-013: 해설서(docs/kiro-calibration-methodology.md)가 존재하고
+    수용기준의 핵심 문자열(calibrated·실측 아님·서브에이전트·30%·프레임 보존·
+    GetUsageLimits)을 포함한다."""
+    path = DOCS / "kiro-calibration-methodology.md"
+    assert path.exists(), f"{path} 가 없습니다"
+    text = path.read_text()
+    for needle in ("calibrated", "실측 아님", "서브에이전트", "30%",
+                   "프레임 보존", "GetUsageLimits"):
+        assert needle in text, f"methodology 문서에 '{needle}' 문자열이 없습니다"
+    # 실증 수치 인용(design §배경 4/5/6) — 재조사 불요 수치가 문서에도 보존돼야 한다.
+    for needle in ("0.3111", "1.3713", "0.7100", "0.3182"):
+        assert needle in text, f"methodology 문서에 실증 수치 '{needle}'이 없습니다"
+
+
+def test_kcal_req014_docs_tutorial():
+    """kcal REQ-014: 초급 튜토리얼(docs/kiro-calibration-tutorial.md)이
+    전제 절(README 참조)·명령 블록·FAQ 절을 갖춘 자기완결 문서다."""
+    path = DOCS / "kiro-calibration-tutorial.md"
+    assert path.exists(), f"{path} 가 없습니다"
+    text = path.read_text()
+    assert "README.md" in text, "튜토리얼에 token-stats 설치 안내(README.md 참조)가 없습니다"
+    assert "kiro-cli whoami" in text, "튜토리얼에 kiro-cli 로그인 확인 명령이 없습니다"
+    assert "kirocrew" in text
+    assert "FAQ" in text, "튜토리얼에 FAQ 절이 없습니다"
+    assert "```" in text, "튜토리얼에 복붙 가능한 명령 블록이 없습니다"
+    # 실제 CLI 옵션명 그대로(cli_kiro.py 정본) — 복붙 가능성 게이트.
+    for opt in ("--acp-sessions", "--acp-session", "--slot", "--calibration-total"):
+        assert opt in text, f"튜토리얼 명령 예시에 실제 옵션 '{opt}'이 없습니다"
+    assert "Credits:" in text, "튜토리얼에 kiro-cli footer의 Credits: 읽는 법이 없습니다"
+
+
+def test_kcal_req015_docs_contracts():
+    """kcal REQ-015: guide.md §12·profile-schema.md·stats-json-contract.md·
+    README.md의 계약 동기화 + 기존 attribution 4종 표 불변."""
+    guide = (DOCS / "guide.md").read_text()
+    assert "## 12." in guide, "guide.md에 신규 §12 절이 없습니다"
+    assert "kiro-calibration-methodology.md" in guide
+    assert "kiro-calibration-tutorial.md" in guide
+
+    profile_schema = (DOCS / "profile-schema.md").read_text()
+    assert "acp_sessions" in profile_schema
+    assert "acp_marker_set" in profile_schema
+    # after_turn의 ACP 의미(Prompt 인덱스) 차이가 profile-schema에 명시돼야 한다.
+    assert "Prompt" in profile_schema
+
+    contract = (DOCS / "stats-json-contract.md").read_text()
+    assert "kiro_calibration" in contract
+    assert "estimate_basis" in contract
+    assert "calibrated" in contract
+    # 기존 attribution 4종 표는 불변 — 4개 값 어휘가 그대로 남아 있어야 한다.
+    assert "### attribution 값 어휘 (4종)" in contract
+    for value in ("`measured`", "`heuristic`", "`approx`", "`llm`"):
+        assert value in contract, f"attribution 4종 표에서 {value}가 사라졌습니다"
+
+    readme = (REPO / "README.md").read_text()
+    assert "kiro-calibration-methodology.md" in readme or "kiro 하이브리드 캘리브레이션" in readme
