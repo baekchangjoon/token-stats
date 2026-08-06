@@ -92,16 +92,22 @@
   + after_turn)가 구간을 열고 다음 이벤트까지 후속 턴이 라벨 **및 출처
   (마커/rules)를 함께 상속**한다(지속형). 첫 이벤트 이전 턴은 `unclassified`.
   마커 우선, rules 폴백(`[segmentation] acp_marker_set`). path_* 술어는
-  write 계열 도구의 path만 대상(REQ-001 계약). `subagent_boundary` 선언 시
-  exit 2 + 사유.
+  write 계열 도구의 path만 대상(REQ-001 계약). **tool_names는 캐논 도구명
+  매핑 후 비교**(core/kiro.py _TOOL_MAP 확장 — fs_write→Write·use_subagent→
+  Task·execute_bash/shell→Bash). **after_turn은 AcpTurn(Prompt) 1기준
+  인덱스**(캐논 시퀀스 아님 — 의도적 이탈, profile-schema에 명시). 규칙
+  평가는 segment/rules.py label_turns의 sentinel+any() 패턴 재사용(0-tool_calls
+  턴 위치 술어 보장). `subagent_boundary` 선언 시 exit 2 + 사유.
 - 수용기준:
   - Given 마커가 첫 턴에만 있는 3턴 세션, When 분류, Then 후속 턴 라벨·출처
     상속 (C-14).
   - Given 마커 없는 턴 + rules 셋(cmd_contains), When 분류, Then rules 분류,
     미매칭 턴 unclassified 행 (C-6).
-  - Given `tool_names: ["fs_write"]` 규칙과 fs_write 호출 턴, When 분류, Then
-    매칭. Given `path_suffix: [".md"]` 규칙과 비-write 도구의 .md path 인자만
-    있는 턴, When 분류, Then **비매칭**(write 한정 음성 통제).
+  - Given `tool_names: ["Write"]` 규칙(캐논명)과 fs_write 호출 턴, When 분류,
+    Then 매칭(캐논 매핑 경유). Given `path_suffix: [".md"]` 규칙과 비-write
+    도구의 .md path 인자만 있는 턴, When 분류, Then **비매칭**(write 한정
+    음성 통제). Given tool_calls가 빈 턴과 `after_turn` 규칙, When 분류,
+    Then 위치 술어가 평가된다(sentinel 보장).
   - Given subagent_boundary 포함 셋, When 실행, Then exit 2.
 - 검증 레벨: E2E black-box
 
@@ -176,13 +182,15 @@
 ### REQ-010 — CLI 의존 규칙·검사 배치
 - 유형: Functional
 - 우선순위: Must
-- 설명: 구문 검사(파싱 직후, 프로파일 병합 이전 — **CLI 인자 동시 지정에만**
-  적용): ① CLI `--no-kirocrew` × CLI(`--acp-sessions`|`--kirocrew-usage`)
-  모순 exit 2 ② `--acp-session`/`--slot`/`--calibration-total`이
-  `--acp-sessions` 없이 지정 exit 2 ③ `--acp-sessions` 지정 시 `--slot` 필수
-  (미지정 exit 2). 의미 검사(소스 해석 후): ④ kirocrew 소스 부재 exit 2
-  ⑤ 슬롯 부재 exit 2 + 원장 슬롯 목록 ⑥ `--acp-sessions` 경로 부재·
-  비디렉터리·열거 불가 exit 2.
+- 설명(리뷰 2차 정정 — [paths] 활성화 정합): 구문 검사(파싱 직후, 병합 이전 —
+  CLI 인자만으로 판정 가능한 것만): ① CLI `--no-kirocrew` ×
+  CLI(`--acp-sessions`|`--kirocrew-usage`) 모순 exit 2. 병합 후 검사:
+  ② acp_sessions 소스(CLI 또는 [paths])가 없는데 `--acp-session`/`--slot`/
+  `--calibration-total` 지정 exit 2 ③ acp_sessions 소스 활성인데 `--slot`
+  미지정 exit 2. 의미 검사(소스 해석 후): ④ kirocrew 소스 부재 exit 2
+  ⑤ 슬롯 부재 exit 2 + 원장 슬롯 목록 ⑥ acp_sessions 경로 부재·비디렉터리·
+  열거 불가 exit 2. ([paths] acp_sessions만으로도 기능이 활성화된다 — 병합
+  전 의존 검사는 프로파일 사용자를 오거부하므로 금지.)
 - 수용기준:
   - Given 위 ①~⑥ 각 위반 유형(6종 개별 — 조합 전수 아님), When 실행, Then
     exit 2 + 해당 사유 (C-8).
@@ -192,12 +200,13 @@
 ### REQ-011 — 하위호환: 미지정 시 byte 동일
 - 유형: Functional
 - 우선순위: Must
-- 설명: 신규 옵션 전부 미지정이면 현행과 byte 동일 — **리포트 md·stats.json·
-  stderr 3산출을 완전 비교**(기존 test_kc_req007의 byte 비교 관례). 기존
-  골든 3종 불변.
+- 설명(리뷰 정정 — 결정적 기준만 사용): 신규 옵션 전부 미지정이면 현행과
+  동일 — 검증 방식은 기존 test_kc_req007 확립 관례: **커밋된 골든 md와 byte
+  동일 + stderr == "" + stats.json에 신규 키 부재**. (브랜치 전/후 이중 실행
+  비교는 회귀 기준이 될 수 없어 쓰지 않는다.) 기존 골든 3종 불변.
 - 수용기준:
-  - Given 기존 demo 호출(신규 옵션 없음), When 브랜치 전/후 실행 비교, Then
-    md·stats.json·stderr byte 동일 + stats.json에 kiro_calibration 없음 (C-7).
+  - Given 기존 demo/fixture 호출(신규 옵션 없음), When 실행, Then 골든 md와
+    byte 동일 + stderr 빈 문자열 + stats.json에 kiro_calibration 키 없음 (C-7).
 - 검증 레벨: E2E black-box (기존 골든 게이트 + byte 비교)
 
 ### REQ-012 — `[paths] acp_sessions` 키
