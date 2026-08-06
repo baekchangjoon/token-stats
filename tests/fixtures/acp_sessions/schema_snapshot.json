@@ -1,0 +1,50 @@
+{
+  "capture_metadata": {
+    "captured_at": "2026-08-06",
+    "kiro_cli_version": "2.16.x"
+  },
+  "session_meta": {
+    "session_id": "<redacted-uuid>",
+    "cwd": "<redacted-path>",
+    "created_at": "2026-08-06T01:00:00Z",
+    "updated_at": "2026-08-06T01:05:00Z",
+    "title": "<redacted-title>",
+    "session_created_reason": "subagent",
+    "session_state": "completed"
+  },
+  "jsonl_records": [
+    {
+      "version": "v1",
+      "kind": "Prompt",
+      "data": {
+        "content": [
+          {"kind": "text", "data": "<redacted prompt text>"}
+        ]
+      }
+    },
+    {
+      "version": "v1",
+      "kind": "AssistantMessage",
+      "data": {
+        "content": [
+          {
+            "kind": "toolUse",
+            "data": {
+              "name": "fs_write",
+              "input": {"command": "", "path": "<redacted-path>/a.md"}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": "v1",
+      "kind": "ToolResults",
+      "data": {
+        "content": [
+          {"kind": "text", "data": "<redacted tool result>"}
+        ]
+      }
+    }
+  ]
+}

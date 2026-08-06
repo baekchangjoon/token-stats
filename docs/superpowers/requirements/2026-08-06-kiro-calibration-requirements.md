@@ -288,8 +288,8 @@ schema_snapshot.json` — 개인 경로·내용 제거)로 커밋해 회귀 앵�
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 세션 파일 파싱 | tests/unit/test_acp_sessions.py::test_kcal_req001_* + tests/e2e/test_kiro_stats.py::test_kcal_req001_e2e_* | integration+E2E | 🔴 planned |
-| REQ-002 | 목록·메타 방어 | tests/unit/test_acp_sessions.py::test_kcal_req002_* | integration | 🔴 planned |
+| REQ-001 | 세션 파일 파싱 | tests/unit/test_acp_sessions.py::test_kcal_req001_* + tests/e2e/test_kiro_stats.py::test_kcal_req001_e2e_* | integration+E2E | 🟡 unit green — E2E(C-9, 카운터 전파) 절반은 Task 3에서 마감 |
+| REQ-002 | 목록·메타 방어 | tests/unit/test_acp_sessions.py::test_kcal_req002_* | integration | 🟢 green |
 | REQ-003 | 명시 세션 조인 | tests/e2e/test_kiro_stats.py::test_kcal_req003_* | E2E | 🔴 planned |
 | REQ-004 | 자동 매칭 | tests/e2e/test_kiro_stats.py::test_kcal_req004_* | E2E | 🔴 planned |
 | REQ-005 | 턴 분류 | tests/e2e/test_kiro_stats.py::test_kcal_req005_* | E2E | 🔴 planned |
@@ -304,8 +304,8 @@ schema_snapshot.json` — 개인 경로·내용 제거)로 커밋해 회귀 앵�
 | REQ-014 | 튜토리얼 | tests/e2e/test_kiro_stats.py::test_kcal_req014_docs_tutorial | E2E | 🔴 planned |
 | REQ-015 | 계약 문서 동기화 | tests/e2e/test_kiro_stats.py::test_kcal_req015_docs_contracts | E2E | 🔴 planned |
 
-Coverage: 0/15 green (0%) — target 100% (대상: Must 15 전부 — Should/Could/Won't
-없음. 명시 배제 4항은 REQ 미생성.)
+Coverage: 1/15 green (7%) — target 100% (대상: Must 15 전부 — Should/Could/Won't
+없음. 명시 배제 4항은 REQ 미생성.) REQ-001은 🟡(unit green, E2E는 Task 3).
 
 ## 커버리지 규칙
 
