@@ -74,25 +74,39 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
 - **시각 정규화(리뷰 반영)**: 세션 메타의 created_at/updated_at(ISO, Z)과
   원장 ts(로컬 오프셋 ISO)는 비교 전 **UTC aware datetime으로 정규화**한다 —
   naive 비교 금지.
-- `list_sessions(dir: Path) -> [SessionMeta]` — `<id>.json` 전부의
-  (session_id, created_at, updated_at, title) — 자동 매칭·후보 나열용.
+- `list_sessions(dir: Path) -> (metas: [SessionMeta], n_skipped_meta: int)` —
+  `<id>.json` 전부의 (session_id, created_at, updated_at, title,
+  session_created_reason) + 파손 메타 스킵 카운터(리뷰 반영 — 반환 계약 확정,
+  카운터는 리포트 머리말·stats.json 블록 `n_skipped_meta`로 공시). 자동
+  매칭의 **턴 수는 후보 세션마다 `load_session`을 호출해 산출**하고, 그
+  로드된 스냅샷을 채택 후 조인에 **그대로 재사용**한다(리뷰 반영 —
+  count-then-act 레이스 제거: 재로드 금지).
+- write 계열 도구 판정·경로 키(리뷰 반영 — 확정): write 계열 allow-list는
+  `{"fs_write"}`(`kiro.py _TOOL_MAP` 선례 — 추가 이름 발견 시 상수 확장),
+  경로 키 우선순위는 `input.path` → `input.file_path`. 서브에이전트 판정도
+  `name == "use_subagent"` 정확 일치. AcpSession 최상위 필드는
+  `session_id: str, created_at: datetime(UTC), updated_at: datetime(UTC),
+  turns: list[AcpTurn]`로 확정.
 - 파싱은 stdlib-only, 파일 포맷 소비(kiro-cli 패키지 의존 없음). 스키마 정본은
   본 문서 §배경 3 스냅샷 — 변동 리스크는 §리스크.
 
 ### 2. 조인 — `tokenstats/kiro/calibration.py` (신규)
 
-- 입력: 원장 레코드(기존 `crew_ledger.load_records` 산출에서 `--slot` 필터,
-  ts 오름차순) + AcpSession.
+- 입력: 원장 레코드(기존 `crew_ledger.load_records` 산출에서 **`slot ==
+  요청값 AND provider == "acp"` 필터** — 리뷰 반영: credits는 acp 레코드에만
+  실리므로 같은 슬롯의 claude_code/bedrock 레코드 혼재 시 조인 수·크레딧이
+  오염된다; ts 오름차순) + AcpSession.
 - **명시 경로**: `--acp-session <id>` — 레코드 수 ≠ Prompt 턴 수면 exit 2
   (사유: 조인 불성립 — 수 불일치 명시).
 - **자동 매칭**(`--acp-session` 미지정 + `--acp-sessions <dir>` 지정 시):
   후보 = "Prompt 턴 수 == 슬롯 레코드 수" AND "세션 [created_at, updated_at]
   구간과 레코드 [min(ts), max(ts)] 구간의 **교집합이 비어 있지 않음(양 끝
   포함)**"(리뷰 반영 — 형식화)인 세션. 유일하면 채택(리포트에 채택 세션 id
-  공시), 0건 또는 2건 이상이면 exit 2 + 후보 나열(각 세션 id·시간 창·턴 수·
-  `session_created_reason`·title — 리뷰 반영: **reason 필드는 배제 필터로
-  쓰지 않는다** — 실측상 ACP 유래 부모 세션도 "subagent"로 기록되므로
-  배제하면 부모까지 걸러진다; 나열 노출로 사용자 구분만 돕는다).
+  공시), 0건 또는 2건 이상이면 exit 2 + 진단(리뷰 반영 — 구분): **2건+**는
+  통과 후보 나열(각 세션 id·시간 창·턴 수·`session_created_reason`·title),
+  **0건**은 검사한 세션들과 각자의 탈락 사유(턴 수 불일치/시간 불겹침/파손)
+  나열. reason 필드는 배제 필터로 쓰지 않는다(실측상 ACP 유래 부모 세션도
+  "subagent"로 기록 — 나열 노출로 사용자 구분만 돕는다).
 - `list_sessions`의 `.json` 메타 파싱 실패·필수 필드 누락 세션은 방어적으로
   스킵하고 카운터로 공시한다(리뷰 반영 — C-13).
 - 조인 결과: `[(AcpTurn, record)]` — 순서 1:1.
@@ -137,9 +151,14 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
 
 ### 4. 캘리브레이션 계산
 
-- `--calibration-total <float>` (선택): 구간별 추정 =
-  total × (구간 credits / 전체 credits). credits 전체 0이면(이론상) 추정 생략 +
-  사유. 미지정 시 추정 열 자체를 렌더하지 않는다(비율까지만).
+- `--calibration-total <float>` (선택): **유한 양수만 허용** — 0·음수·NaN·
+  ±Infinity는 exit 2 + 사유(리뷰 반영). 구간별 추정 = total × (구간 credits /
+  전체 credits). **estimate 존재 진리표(리뷰 반영)**:
+  | 조건 | 표의 추정 열 | stages[].estimate | total.estimate |
+  |---|---|---|---|
+  | total 미지정 | 열 없음 | 키 없음 | 키 없음 |
+  | total 지정 + credits > 0 | 렌더 | float | 입력값 그대로 |
+  | total 지정 + 전체 credits == 0 | 열 없음 + 사유 1줄 | 키 없음 | 키 없음 |
 - **서브에이전트 귀속 규칙(리뷰 반영 — 명시 정의)**: 서브에이전트 크레딧은
   원장 구조상 부모 턴 레코드에 합산돼 있으므로 **부모 턴의 라벨을 그대로
   물려받는다 — 이는 알려진 근사다**(서브에이전트가 부모와 다른 작업을 하면
@@ -173,8 +192,13 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
 - **검사 배치(리뷰 반영 — REQ-020 함정 회피)**: ① 구문 모순 검사
   (`--no-kirocrew` × `--acp-sessions`/`--kirocrew-usage`, 신규 옵션 간 의존)는
   **인자 파싱 직후, `apply_profile_paths` 이전**. ② 의미 검사("kirocrew 소스
-  부재", 슬롯 존재, 세션 파일 존재, 조인 수 일치)는 소스 해석·kirocrew 블록
-  산출 **이후**. 두 부류를 코드에서 분리 배치한다.
+  부재", 슬롯 존재(부재 시 exit 2 + 원장 슬롯 목록), 세션 파일 존재, 조인 수
+  일치, **`--acp-sessions` 경로 부재·비디렉터리·열거 불가 exit 2 + 사유**)는
+  소스 해석·kirocrew 블록 산출 **이후**. 두 부류를 코드에서 분리 배치한다.
+  실패 계층 구분(리뷰 반영): **명시 입력**(--acp-sessions 경로, --acp-session
+  세션)의 손상·부재는 exit 2, **자동 매칭 후보의 개별 손상**은 스킵 + 카운터.
+  구문 모순 exit 2 규칙은 **CLI 인자 동시 지정에만** 적용된다 — 프로파일
+  `[paths]` 유래 값은 병합 제외(침묵 억제)로 처리(REQ-020 관례, 리뷰 반영).
 - 리포트 신규 절 "## kiro 하이브리드 캘리브레이션" — kirocrew 사용량 로그 절
   뒤에 렌더: 머리말(방법 1줄 + 조인 세션 id + attribution 라벨 설명 + 서브
   에이전트 포함 규칙 1줄 + "추정은 calibrated — 실측 아님" 명시), 구간별 표
@@ -186,13 +210,15 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
   "calibration_total": float|null,
   "stages": [{"stage", "n_turns", "credits", "share", "estimate": float|null}],
   "unclassified": {...동형}, "total": {...}}`. 미활성 시 키 없음.
-  **attribution 어휘 준수(리뷰 반영)**: 값은 분류 경로에서 유도한다 — 전 턴이
-  우선순위 1(마커 리터럴)로 분류되면 `measured`, 하나라도 rules 폴백이면
-  `heuristic`(기존 4종 어휘·`_SEGMENTATION_ATTRIBUTION` 매핑과 동일 —
-  하드코딩 금지, 혼합 세션은 보수적으로 heuristic). 추정 라벨은 신규 어휘
-  `calibrated`를 별도 키 `estimate_basis`로 분리해 기존 `attribution` 어휘와
-  섞지 않으며, stats-json-contract.md의 어휘 표에 `calibrated`(추정 —
-  캘리브레이션 산식 산출, 실측 아님)를 추가 정의한다. 스킵 카운터
+  **attribution 어휘 준수(리뷰 반영)**: 값은 분류 경로에서 유도한다 —
+  **상속 턴은 자기를 연 분류 이벤트의 출처를 물려받으며**(리뷰 반영), rules
+  이벤트가 집계에 하나라도 기여하면 `heuristic`, 마커 이벤트(+unclassified)
+  만이면 `measured`(기존 4종 어휘·`_SEGMENTATION_ATTRIBUTION` 매핑과 동일 —
+  하드코딩 금지). 추정 라벨은 신규 어휘 `calibrated`를 별도 키
+  `estimate_basis`로 분리하며, stats-json-contract.md에는 **기존 attribution
+  4종 표는 불변으로 두고 별도의 `estimate_basis` 어휘 표**를 추가한다(리뷰
+  반영 — 분리 원칙 유지). 블록에 `n_skipped_meta`(목록 메타 파손 카운터)도
+  포함한다. 스킵 카운터
   (`n_skipped_lines`/`n_unknown_kind`)는 블록과 리포트 머리말 양쪽에
   공시한다(C-9의 공시 대상 — 리뷰 반영).
 - `[paths]`에 `acp_sessions` 키 추가(기존 관례 — CLI 우선, TOML 상대 해석).
@@ -243,7 +269,10 @@ GRB3 실험(petclinic 3 API × graph-rag-builder × 3러너)과 후속 프로브
 | C-13 | `.json` 메타 파손·필드 누락 세션 혼입(자동 매칭) | 방어 스킵 + 카운터 공시, 정상 후보로 진행 |
 | C-14 | 마커가 첫 턴에만 있는 3턴 세션(지속형) | 후속 턴들이 같은 라벨 상속 — unclassified 아님 |
 | C-15 | 서브에이전트 도구 호출 포함 턴 | 표에 `⚠ 서브에이전트 포함` 표기 |
-| C-16 | unclassified credits 비중 > 30% | 신뢰도 경고 문구 렌더 |
+| C-16 | unclassified credits 비중 > 30% | 신뢰도 경고 문구 렌더. **비중 ≤ 30%면 경고 부재**(음성 통제 — 리뷰 반영) |
+| C-17 | `[stage_schema]` 선언 + 스키마 밖 라벨 혼입 | 스키마 순서·역할 라벨 적용, 스키마 밖 라벨은 자기 라벨 그대로 스키마 뒤 배치 (리뷰 반영) |
+| C-18 | 같은 슬롯에 provider acp/claude_code 혼재 원장 | acp 레코드만 조인(수·크레딧 오염 없음) (리뷰 반영) |
+| C-19 | `--calibration-total` 0·음수·NaN·Infinity | exit 2 + 사유 (리뷰 반영) |
 
 ## 리스크와 완화
 
