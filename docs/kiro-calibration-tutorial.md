@@ -160,8 +160,22 @@ kirocrew 레코드 수가 다르면 exit 2다 — 세션 id나 슬롯 이름을 
 SQLite에 없습니다`라는 **다른 exit 2**를 만날 수도 있다 — 이것은
 캘리브레이션이 아니라 kiro-stats의 기본 조인(`--ledger`의 run 원장 ↔
 `--db` 대화) 실패다. `--ledger` 파일의 `conversation_id`가 실제 그 DB에
-존재하는 대화를 가리켜야 한다(전제 절에서 만든 dry-run 원장이라면
-`kiro-run`이 기록한 대화 id가 같은 `--db`에 있는지 확인).
+존재하는 대화를 가리켜야 한다.
+
+전제 절의 `kiro-run --dry-run`으로 만든 원장이라면 **이 오류는 반드시
+난다** — dry-run은 실제 kiro-cli를 호출하지 않으므로(가짜 invoker) 원장의
+`conversation_id`가 `null`로 남는다. 캘리브레이션 절은 이 원장 내용과
+조인하지 않으므로(전제 절 참고), 원장 각 행의 `conversation_id`를 그 DB에
+이미 존재하는 **아무 대화 id로나** 덮어써도 캘리브레이션 결과에는 영향이
+없다. 존재하는 대화 id는 이렇게 뽑는다:
+
+```bash
+sqlite3 "<--db에 준 경로>" "SELECT conversation_id FROM conversations_v2 LIMIT 1"
+```
+
+뽑은 id를 원장 JSONL의 `"conversation_id": null` 자리에 넣으면 기본 조인이
+통과한다. (실제 kiro 실험 분석까지 겸하려면 dry-run이 아닌 실 실행 원장을
+쓰는 것이 정도다 — README의 kiro-run 절 참고.)
 
 **unclassified 턴이 많다**
 
