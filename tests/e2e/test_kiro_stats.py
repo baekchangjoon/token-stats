@@ -8,10 +8,12 @@ import json
 import os
 import subprocess
 import textwrap
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from tests.fixtures.acp_sessions import build as acp_build
 from tests.fixtures.kiro import build
 from tests.fixtures.kirocrew import build as kcbuild
 
@@ -890,3 +892,578 @@ def test_kc_req019_docs_mention_new_contracts():
     # SKILL.md 2종 — 관련 절.
     assert "kirocrew" in kiro_stats_skill, "kiro-stats SKILL.md: kirocrew 절"
     assert "kirocrew" in instrument_skill, "token-stats-instrument SKILL.md: kirocrew 절"
+
+
+# ── kiro 하이브리드 캘리브레이션 (kcal REQ-001 E2E·003~012) ─────────────────
+
+_T0 = datetime(2026, 8, 1, 0, 0, tzinfo=timezone.utc)
+_T1 = datetime(2026, 8, 1, 1, 0, tzinfo=timezone.utc)
+
+
+def test_kcal_req001_e2e_counters_propagate(tmp_path):
+    """kcal REQ-001 E2E(C-9): 깨진 줄·미지 kind가 섞인 명시 세션(자동 매칭이
+    아닌 명시 경로는 정상본)도 exit 0 + 카운터가 리포트·stats.json에 전파된다."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal1")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(
+        sess_dir, "sess1",
+        [acp_build.turn("첫 턴"), acp_build.turn("둘째 턴"), acp_build.turn("셋째 턴")],
+        created_at=_T0, updated_at=_T1, broken_lines=2, unknown_kinds=1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=3.0, ts="2026-08-01T10:20:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    md = out.read_text()
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    assert kc["n_skipped_lines"] == 2 and kc["n_unknown_kind"] == 1
+    assert "n_skipped_lines=2" in md and "n_unknown_kind=1" in md and "n_skipped_meta=0" in md
+
+
+def test_kcal_req003_explicit_join_success_and_mixed_provider(tmp_path):
+    """kcal REQ-003: 명시 조인 성공(C-1 전제) + 같은 슬롯 acp/claude_code 혼재
+    (C-18)여도 acp만 조인돼 크레딧이 오염되지 않는다."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal3a")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("첫 턴"), acp_build.turn("둘째 턴"), acp_build.turn("셋째 턴"),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=3.0, ts="2026-08-01T10:20:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="claude_code", credits=99.0,
+                             ts="2026-08-01T10:05:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="claude_code", credits=99.0,
+                             ts="2026-08-01T10:15:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    assert kc["total"]["credits"] == 6.0, "claude_code 99×2가 섞이지 않음"
+    assert kc["n_turns"] == 3
+    assert "## kiro 하이브리드 캘리브레이션" in out.read_text()
+
+
+def test_kcal_req003_explicit_missing_session_and_count_mismatch_exit2(tmp_path):
+    """kcal REQ-003(C-3): 명시 세션 부재 및 턴 수·레코드 수 불일치 각각 exit 2."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="kcal3b")
+    sess_dir = tmp_path / "acp"
+    sess_dir.mkdir()
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "nope", "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 2
+    assert "Traceback" not in p.stderr
+
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("1"), acp_build.turn("2"), acp_build.turn("3"),
+    ], created_at=_T0, updated_at=_T1)   # 3턴이지만 원장은 1레코드 — 수 불일치
+    p2 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+               "--acp-session", "sess1", "--slot", "s1"], cwd=tmp_path)
+    assert p2.returncode == 2
+    assert "Traceback" not in p2.stderr
+
+
+def test_kcal_req004_auto_match_unique_candidate(tmp_path):
+    """kcal REQ-004(C-4): 다턴수 세션이 섞여도 유일 후보를 정확히 채택하고
+    리포트에 세션 id를 공시한다."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal4a")
+    sess_dir = tmp_path / "acp"
+    win_created = datetime(2026, 8, 1, 0, 55, tzinfo=timezone.utc)
+    win_updated = datetime(2026, 8, 1, 1, 5, tzinfo=timezone.utc)
+    acp_build.write_session(sess_dir, "good", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=win_created, updated_at=win_updated)
+    acp_build.write_session(sess_dir, "wrong-count", [
+        acp_build.turn("1"), acp_build.turn("2"), acp_build.turn("3"),
+    ], created_at=win_created, updated_at=win_updated)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:05:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    assert kc["session_id"] == "good"
+    assert "good" in out.read_text()
+
+
+def test_kcal_req004_auto_match_zero_and_multiple_candidates_exit2(tmp_path):
+    """kcal REQ-004(C-5): 후보 0건·2건+ 각각 exit 2 + 후보/사유 나열."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="kcal4b")
+    sess_dir = tmp_path / "acp"
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:05:00+09:00"),
+    ]})
+    out_of_window = datetime(2026, 8, 1, 5, 0, tzinfo=timezone.utc)
+    acp_build.write_session(sess_dir, "far", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=out_of_window, updated_at=out_of_window)
+    p0 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+               "--slot", "s1"], cwd=tmp_path)
+    assert p0.returncode == 2 and "Traceback" not in p0.stderr
+
+    win_created = datetime(2026, 8, 1, 0, 55, tzinfo=timezone.utc)
+    win_updated = datetime(2026, 8, 1, 1, 10, tzinfo=timezone.utc)
+    acp_build.write_session(sess_dir, "cand-a", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=win_created, updated_at=win_updated)
+    acp_build.write_session(sess_dir, "cand-b", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=win_created, updated_at=win_updated)
+    p1 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+               "--slot", "s1"], cwd=tmp_path)
+    assert p1.returncode == 2 and "Traceback" not in p1.stderr
+    assert "cand-a" in p1.stderr and "cand-b" in p1.stderr
+
+
+def test_kcal_req004_meta_corruption_skipped_not_fatal(tmp_path):
+    """kcal REQ-004(C-13): 파손된 메타 세션이 섞여도 정상 유일 후보를 채택하고
+    n_skipped_meta로 공시한다."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal4c")
+    sess_dir = tmp_path / "acp"
+    win_created = datetime(2026, 8, 1, 0, 55, tzinfo=timezone.utc)
+    win_updated = datetime(2026, 8, 1, 1, 5, tzinfo=timezone.utc)
+    acp_build.write_session(sess_dir, "good", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=win_created, updated_at=win_updated)
+    acp_build.write_session(sess_dir, "broken", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=win_created, updated_at=win_updated, break_meta=True)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:05:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    assert kc["session_id"] == "good"
+    assert kc["n_skipped_meta"] == 1
+
+
+def test_kcal_req005_marker_persistence(tmp_path):
+    """kcal REQ-005(C-14): 마커가 첫 턴에만 있어도 후속 턴이 라벨·출처(measured)를
+    상속한다 — unclassified로 새지 않는다."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal5a")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("STAGE_BEGIN plan GLOBAL 시작"),
+        acp_build.turn("계속"),
+        acp_build.turn("마무리"),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=3.0, ts="2026-08-01T10:20:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    assert kc["attribution"] == "measured"
+    plan = next(s for s in kc["stages"] if s["stage"] == "plan")
+    assert plan["n_turns"] == 3 and plan["credits"] == 6.0
+    assert kc["unclassified"]["n_turns"] == 0
+
+
+def test_kcal_req005_rules_fallback_and_tool_names_canon(tmp_path):
+    """kcal REQ-005(C-6): 마커 없는 턴 + [marker_sets] rules(tool_names 캐논
+    매핑) 폴백 — 지속형 상속 + attribution=heuristic."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal5b")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("아무 지시", [{"name": "shell", "command": "ls -la"}]),
+        acp_build.turn("빌드", [{"name": "fs_write", "command": "", "path": "/w/a.md"}]),
+        acp_build.turn("계속"),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=3.0, ts="2026-08-01T10:20:00+09:00"),
+    ]})
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcalprof5b"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [marker_sets.acpset]
+        rules = [
+          {stage = "write-stage", tool_names = ["Write"]}
+        ]
+
+        [segmentation]
+        acp_marker_set = "acpset"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1", "--profile", str(prof_path)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    assert kc["attribution"] == "heuristic"
+    write_stage = next(s for s in kc["stages"] if s["stage"] == "write-stage")
+    assert write_stage["n_turns"] == 2   # 지속형 상속(빌드+계속)
+    assert kc["unclassified"]["n_turns"] == 1   # 첫 턴
+
+
+def test_kcal_req005_subagent_boundary_declared_exit2(tmp_path):
+    """kcal REQ-005: acp_marker_set 규칙에 subagent_boundary가 선언되면(ACP
+    세션엔 그 개념이 없다) 정직하게 exit 2로 실패한다."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="kcal5c")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [acp_build.turn("1")],
+                            created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+    ]})
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcalprof5c"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [marker_sets.acpset]
+        rules = [ {stage = "x", subagent_boundary = true} ]
+
+        [segmentation]
+        acp_marker_set = "acpset"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1", "--profile", str(prof_path)],
+             cwd=tmp_path)
+    assert p.returncode == 2
+    assert "subagent_boundary" in p.stderr
+
+
+def test_kcal_req006_e2e_undefined_acp_marker_set_exit2(tmp_path):
+    """kcal REQ-006 E2E: [segmentation] acp_marker_set이 [marker_sets]에 없는
+    이름을 가리키면 exit 2(--acp-sessions 활성 여부와 무관 — 선언 시점 검증)."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="kcal6")
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcalprof6"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [segmentation]
+        acp_marker_set = "nope"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+              "--profile", str(prof_path)], cwd=tmp_path)
+    assert p.returncode == 2
+    assert "acp_marker_set" in p.stderr
+
+
+def test_kcal_req007_calibration_calc_truth_table(tmp_path):
+    """kcal REQ-007: estimate 진리표 3행(C-1/C-2/C-11) + total 유한 양수 검증
+    (C-19: 0·음수·NaN·Infinity 각각 exit 2)."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal7a")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("STAGE_BEGIN plan GLOBAL"),
+        acp_build.turn("STAGE_BEGIN build GLOBAL", [{"name": "fs_write", "path": "/a.md"}]),
+        acp_build.turn("계속"),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=3.0, ts="2026-08-01T10:20:00+09:00"),
+    ]})
+    base_args = ["--db", str(db), "--ledger", str(led),
+                 "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+                 "--acp-session", "sess1", "--slot", "s1"]
+
+    # 행1(C-2): total 미지정 — 추정 열·estimate 키 전부 부재.
+    p1 = _run([*base_args, "--out", str(out), "--json", str(js)], cwd=tmp_path)
+    assert p1.returncode == 0, p1.stderr
+    kc1 = json.loads(js.read_text())["kiro_calibration"]
+    assert all("estimate" not in s for s in kc1["stages"])
+    assert "estimate" not in kc1["total"]
+    assert "kiro-cli 추정(calibrated)" not in out.read_text()
+
+    # 행2(C-1): total 지정 + credits>0 — 손계산 정확 일치.
+    out2, js2 = tmp_path / "kcal7_2.md", tmp_path / "kcal7_2.json"
+    p2 = _run([*base_args, "--out", str(out2), "--json", str(js2),
+               "--calibration-total", "60"], cwd=tmp_path)
+    assert p2.returncode == 0, p2.stderr
+    kc2 = json.loads(js2.read_text())["kiro_calibration"]
+    plan = next(s for s in kc2["stages"] if s["stage"] == "plan")
+    build_s = next(s for s in kc2["stages"] if s["stage"] == "build")
+    assert plan["credits"] == 1.0 and plan["estimate"] == pytest.approx(10.0)
+    assert build_s["credits"] == 5.0 and build_s["estimate"] == pytest.approx(50.0)
+    assert kc2["total"]["estimate"] == 60.0   # 입력값 그대로
+
+    # 행3(C-11): total 지정 + 전체 credits==0 — 추정 생략 + 사유, exit 0.
+    kc_dir0 = tmp_path / "kc0"
+    kcbuild.write_shards(kc_dir0, {"2026-08-01": [
+        kcbuild.token_record(slot="s0", provider="acp", credits=0.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s0", provider="acp", credits=0.0, ts="2026-08-01T10:10:00+09:00"),
+        kcbuild.token_record(slot="s0", provider="acp", credits=0.0, ts="2026-08-01T10:20:00+09:00"),
+    ]})
+    out3, js3 = tmp_path / "kcal7_3.md", tmp_path / "kcal7_3.json"
+    p3 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out3), "--json", str(js3),
+               "--kirocrew-usage", str(kc_dir0), "--acp-sessions", str(sess_dir),
+               "--acp-session", "sess1", "--slot", "s0", "--calibration-total", "60"],
+              cwd=tmp_path)
+    assert p3.returncode == 0, p3.stderr
+    kc3 = json.loads(js3.read_text())["kiro_calibration"]
+    assert "estimate" not in kc3["total"]
+    assert "estimate" not in kc3["unclassified"]
+
+    # C-19: total ∈ {0,-1,nan,inf} — 각각 exit 2.
+    for bad in ("0", "-1", "nan", "inf"):
+        pb = _run([*base_args, "--out", str(out), "--json", str(js),
+                   "--calibration-total", bad], cwd=tmp_path)
+        assert pb.returncode == 2, f"{bad} 이 exit 2가 아님: {pb.stderr}"
+
+
+def test_kcal_req008_render_honesty_subagent_and_stage_schema(tmp_path):
+    """kcal REQ-008: 정직 문구(C-12)·서브에이전트 표기(C-15)·30% 초과 경고
+    (C-16 양성)·[stage_schema] 역할 라벨 적용(C-17) + 절 위치(kirocrew 뒤·
+    한계 앞)."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal8")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("아직 미분류"),
+        acp_build.turn("STAGE_BEGIN work GLOBAL", [{"name": "use_subagent"}]),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=30.1, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=69.9, ts="2026-08-01T10:10:00+09:00"),
+    ]})
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcalprof8"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [stage_schema]
+        [[stage_schema.stages]]
+        id = "work"
+        role = "작업 역할"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1", "--profile", str(prof_path)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    md = out.read_text()
+
+    assert "calibrated" in md and "실측 아님" in md, "C-12: 정직 문구"
+    assert "credits(measured)" in md, "C-12: 열 라벨"
+    assert "⚠ 서브에이전트 포함" in md, "C-15: 서브에이전트 표기"
+    assert "unclassified 비중이 높아" in md, "C-16(양성): 30% 초과 경고"
+    assert "작업 역할" in md, "C-17: [stage_schema] role 라벨 적용"
+    assert "unclassified" in md, "unclassified 리터럴 행"
+
+    idx_kc = md.index("## kirocrew 사용량 로그")
+    idx_cal = md.index("## kiro 하이브리드 캘리브레이션")
+    idx_limits = md.index("## 한계 (limits)")
+    assert idx_kc < idx_cal < idx_limits, "절 위치: kirocrew < kiro 캘리브레이션 < 한계"
+
+
+def test_kcal_req008_unclassified_30pct_boundary_no_warning(tmp_path):
+    """kcal REQ-008(C-16 음성 통제): unclassified 비중이 정확히 30%면 경고가
+    없다(30.1%부터 경고 — 위 테스트가 양성 통제)."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal8b")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("아직 미분류"),
+        acp_build.turn("STAGE_BEGIN work GLOBAL"),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=30.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=70.0, ts="2026-08-01T10:10:00+09:00"),
+    ]})
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1"], cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "unclassified 비중이 높아" not in out.read_text()
+
+
+def test_kcal_req009_stats_json_schema_and_attribution(tmp_path):
+    """kcal REQ-009: 블록 스키마 전체 키 존재 + attribution=heuristic(rules
+    기여) + 렌더 보조 필드(estimate_omitted_reason/warn_unclassified_share/
+    has_subagent) 미유입(초과 필드는 직렬화에서 제외)."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal9")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [
+        acp_build.turn("아무 지시", [{"name": "shell", "command": "npm run build"}]),
+    ], created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=5.0, ts="2026-08-01T10:00:00+09:00"),
+    ]})
+    prof_path = tmp_path / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcalprof9"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [marker_sets.acpset]
+        rules = [ {stage = "build", cmd_contains = ["npm run build"]} ]
+
+        [segmentation]
+        acp_marker_set = "acpset"
+        """))
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+              "--acp-session", "sess1", "--slot", "s1", "--profile", str(prof_path)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    kc = json.loads(js.read_text())["kiro_calibration"]
+    for key in ("attribution", "estimate_basis", "session_id", "slot", "n_turns",
+               "n_skipped_lines", "n_unknown_kind", "n_skipped_meta",
+               "calibration_total", "stages", "unclassified", "total"):
+        assert key in kc, key
+    assert kc["attribution"] == "heuristic"
+    assert kc["estimate_basis"] == "calibrated"
+    for extra in ("estimate_omitted_reason", "warn_unclassified_share"):
+        assert extra not in kc, f"{extra} 는 렌더 보조 필드 — stats.json에서 제외돼야 함"
+    assert all("has_subagent" not in s for s in kc["stages"])
+    assert "has_subagent" not in kc["unclassified"] and "has_subagent" not in kc["total"]
+    assert kc["stages"][0]["share"] == 1.0   # share는 원시 비율(0~1) — 표만 정수%
+
+
+def test_kcal_req010_dependency_and_semantic_checks_exit2(tmp_path):
+    """kcal REQ-010(C-8): ①~⑥ 6종 위반 각 개별 exit 2 + 사유(⑤는 슬롯 목록)."""
+    db, led, out, _ = _min_fixture(tmp_path, prefix="kcal10")
+    sess_dir = tmp_path / "acp"
+    acp_build.write_session(sess_dir, "sess1", [acp_build.turn("1")],
+                            created_at=_T0, updated_at=_T1)
+    kc_dir = tmp_path / "kc"
+    kcbuild.write_shards(kc_dir, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+    ]})
+
+    # ① --no-kirocrew × CLI --acp-sessions 모순.
+    p1 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--no-kirocrew", "--acp-sessions", str(sess_dir)], cwd=tmp_path)
+    assert p1.returncode == 2 and "Traceback" not in p1.stderr
+    assert "--no-kirocrew" in p1.stderr and "--acp-sessions" in p1.stderr
+
+    # ② acp_sessions 소스 없이 --slot 지정.
+    p2 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--slot", "s1"], cwd=tmp_path)
+    assert p2.returncode == 2 and "Traceback" not in p2.stderr
+
+    # ③ --acp-sessions 지정 + --slot 미지정.
+    p3 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir)],
+              cwd=tmp_path)
+    assert p3.returncode == 2 and "Traceback" not in p3.stderr
+
+    # ④ kirocrew 소스 부재(자동 탐지도 없음 — conftest autouse KIROCREW_HOME 격리).
+    p4 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--acp-sessions", str(sess_dir), "--slot", "s1"], cwd=tmp_path)
+    assert p4.returncode == 2 and "Traceback" not in p4.stderr
+    assert "kirocrew" in p4.stderr
+
+    # ⑤ 슬롯 부재 — 원장 슬롯 목록 노출.
+    p5 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(kc_dir), "--acp-sessions", str(sess_dir),
+               "--slot", "no-such-slot"], cwd=tmp_path)
+    assert p5.returncode == 2 and "Traceback" not in p5.stderr
+    assert "s1" in p5.stderr
+
+    # ⑥ --acp-sessions 경로 부재.
+    p6 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out),
+               "--kirocrew-usage", str(kc_dir),
+               "--acp-sessions", str(tmp_path / "does-not-exist"), "--slot", "s1"],
+              cwd=tmp_path)
+    assert p6.returncode == 2 and "Traceback" not in p6.stderr
+
+
+def test_kcal_req011_byte_identical(tmp_path):
+    """kcal REQ-011: 신규 옵션 전부 미지정 시 기존 골든과 byte 동일 + stderr
+    빈 문자열 + stats.json에 kiro_calibration 키 부재(test_kc_req007 방식)."""
+    build.reset_rng()
+    conv = build.bedrock_conv()
+    db, led, out, js = (tmp_path/"k.sqlite3", tmp_path/"l.jsonl",
+                        tmp_path/"r.md", tmp_path/"r.json")
+    build.build_sqlite(db, [("/p/flat/rep1", conv)])
+    build.build_ledger(led, [build.ledger_row(conversation_id=conv["conversation_id"])])
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js)],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert p.stderr == "", "신규 옵션 미지정 시 stderr도 byte 동일(빈 문자열)이어야 한다"
+    golden = (GOLDEN / "kiro-stats.demo.md").read_text()
+    assert out.read_text() == golden, "신규 옵션 미지정 시 기존 골든과 byte 동일해야 한다"
+    assert "kiro_calibration" not in json.loads(js.read_text())
+
+
+def test_kcal_req012_paths_key_and_no_kirocrew_merge_exclusion(tmp_path):
+    """kcal REQ-012: [paths] acp_sessions 상대경로 해석 + --no-kirocrew가
+    kirocrew_usage와 동일하게 acp_sessions도 병합 제외한다."""
+    db, led, out, js = _min_fixture(tmp_path, prefix="kcal12")
+    prof_dir = tmp_path / "profdir12"
+    prof_dir.mkdir()
+    rel_acp = prof_dir / "rel-acp"
+    rel_kc = prof_dir / "rel-kc"
+    acp_build.write_session(rel_acp, "sess1", [acp_build.turn("1"), acp_build.turn("2")],
+                            created_at=_T0, updated_at=_T1)
+    kcbuild.write_shards(rel_kc, {"2026-08-01": [
+        kcbuild.token_record(slot="s1", provider="acp", credits=1.0, ts="2026-08-01T10:00:00+09:00"),
+        kcbuild.token_record(slot="s1", provider="acp", credits=2.0, ts="2026-08-01T10:10:00+09:00"),
+    ]})
+    prof_path = prof_dir / "p.toml"
+    prof_path.write_text(textwrap.dedent("""\
+        name = "kcal12prof"
+        default_reps = [1]
+        n = 1
+        run_id_template = "{arm}-n{n}-r{rep}"
+
+        [paths]
+        kirocrew_usage = "rel-kc"
+        acp_sessions = "rel-acp"
+        """))
+
+    # (a) [paths] 상대경로가 TOML 기준으로 해석돼 활성화된다(CLI는 --acp-session/
+    # --slot만 보탠다).
+    p = _run(["--db", str(db), "--ledger", str(led), "--out", str(out), "--json", str(js),
+              "--profile", str(prof_path), "--acp-session", "sess1", "--slot", "s1"],
+             cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    stats = json.loads(js.read_text())
+    assert stats["kiro_calibration"]["session_id"] == "sess1"
+
+    # (b) --no-kirocrew + [paths] acp_sessions → 병합 제외(침묵 억제), exit 0.
+    out2, js2 = tmp_path / "kcal12b.md", tmp_path / "kcal12b.json"
+    p2 = _run(["--db", str(db), "--ledger", str(led), "--out", str(out2), "--json", str(js2),
+               "--profile", str(prof_path), "--no-kirocrew"], cwd=tmp_path)
+    assert p2.returncode == 0, p2.stderr
+    stats2 = json.loads(js2.read_text())
+    assert "kiro_calibration" not in stats2 and "kirocrew" not in stats2

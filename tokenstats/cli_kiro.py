@@ -9,6 +9,7 @@ mixed_billing_modes로 공시한다. `--endpoints` 없이도 동작하되(REQ-01
 """
 import argparse
 import json
+import math
 import sqlite3
 import sys
 from pathlib import Path
@@ -20,8 +21,9 @@ from tokenstats.core.version import tokenstats_version
 from tokenstats.core.ledger import load_ledger
 from tokenstats.core.profile import ProfileError, load_profile
 from tokenstats.core import domain, kiro
-from tokenstats.kiro import (approx_view, crew_ledger, crew_view, ledger_join,
-                             ledger_view, marker_view, report, stats_json)
+from tokenstats.kiro import (acp_sessions, approx_view, calibration, crew_ledger,
+                             crew_view, ledger_join, ledger_view, marker_view,
+                             report, stats_json)
 from tokenstats.segment.consume import BoundariesError
 
 
@@ -52,6 +54,21 @@ def _parse(argv):
                          " CLI가 이긴다(억제 적용). tokenstats-segment의 ACP 라벨링"
                          "(실제 크레딧 소비)에는 영향을 주지 않는다 — 그쪽 옵트아웃은"
                          " 미대상 (kirocrew REQ-020)")
+    ap.add_argument("--acp-sessions", type=Path, default=None,
+                    help="ACP 세션 파일 디렉터리(kirocrew가 구동하는 kiro-cli acp의"
+                         " ~/.kiro/sessions/cli 류) — 지정해야 kiro 하이브리드"
+                         " 캘리브레이션이 활성화된다(kcal REQ-003~012). --slot과"
+                         " kirocrew 사용량 로그 소스가 함께 필요하다")
+    ap.add_argument("--acp-session", default=None,
+                    help="조인할 ACP 세션 id 명시 — 미지정 시 --acp-sessions"
+                         " 디렉터리에서 자동 매칭을 시도한다(kcal REQ-003/004)")
+    ap.add_argument("--slot", default=None,
+                    help="kirocrew 원장에서 조인할 슬롯 — --acp-sessions 지정 시 필수"
+                         " (kcal REQ-003/010)")
+    ap.add_argument("--calibration-total", type=float, default=None,
+                    help="kiro-cli 직접 실행 1회의 footer 크레딧 총액 — 지정하면"
+                         " 작업별 캘리브레이션 추정(calibrated)을 렌더한다. 유한"
+                         " 양수만 허용(0·음수·NaN·Infinity는 exit 2, kcal REQ-007)")
     return ap.parse_args(argv)
 
 
@@ -63,6 +80,14 @@ def main(argv=None) -> int:
     # 떨어진다(design "구현 순서 제약" 반영).
     if args.no_kirocrew and args.kirocrew_usage is not None:
         print("--no-kirocrew와 --kirocrew-usage는 동시에 지정할 수 없습니다"
+              "(자동 탐지 억제와 명시 지정이 모순)", file=sys.stderr)
+        return 2
+    # kcal REQ-010 ①: CLI --no-kirocrew × CLI --acp-sessions 모순 — 병합 이전,
+    # CLI 인자만으로 판정 가능한 것만 여기서 검사한다(② ③은 병합 이후로 이동 —
+    # [paths] acp_sessions만으로도 기능이 활성화될 수 있어 병합 전 검사는
+    # 프로파일 경로 사용자를 잘못 거부한다).
+    if args.no_kirocrew and args.acp_sessions is not None:
+        print("--no-kirocrew와 --acp-sessions는 동시에 지정할 수 없습니다"
               "(자동 탐지 억제와 명시 지정이 모순)", file=sys.stderr)
         return 2
     # generalization REQ-012가 usability REQ-015("[paths] 해석 용도만")를 대체한다 —
@@ -78,13 +103,35 @@ def main(argv=None) -> int:
             return 2
         path_keys = ["db", "ledger", "endpoints", "out", "json"]
         # kirocrew REQ-020: --no-kirocrew면 프로파일 [paths] kirocrew_usage를
-        # 아예 병합 대상에서 뺀다(CLI 승 — 억제 적용, 프로파일 키 무시).
+        # 아예 병합 대상에서 뺀다(CLI 승 — 억제 적용, 프로파일 키 무시). kcal
+        # REQ-012: acp_sessions도 동일하게 취급(design §5 "CLI 승 일관").
         if not args.no_kirocrew:
             path_keys.append("kirocrew_usage")
+            path_keys.append("acp_sessions")
         apply_profile_paths(args, profile, path_keys)
     if exit2_if_missing(args, ["db", "ledger", "out"], "kiro-stats"):
         return 2
     if exit2_if_outdir("kiro-stats", ("--out", args.out), ("--json", args.json)):
+        return 2
+    # kcal REQ-010 ②③: 병합 후 의존 검사 — acp_sessions 소스(CLI 또는 [paths])
+    # 유무로 판정한다(병합 이후라 소스 출처를 가리지 않는다).
+    if args.acp_sessions is None:
+        if (args.acp_session is not None or args.slot is not None
+                or args.calibration_total is not None):
+            print("--acp-session/--slot/--calibration-total은 --acp-sessions"
+                  "(또는 프로파일 [paths] acp_sessions) 없이 지정할 수 없습니다",
+                  file=sys.stderr)
+            return 2
+    elif args.slot is None:
+        print("--acp-sessions 지정 시 --slot이 필수입니다"
+              "(슬롯 미필터 조인은 오귀속 위험이라 금지)", file=sys.stderr)
+        return 2
+    # kcal REQ-007: --calibration-total은 유한 양수만 허용(0·음수·NaN·Infinity는
+    # exit 2) — argparse type=float는 "nan"/"inf" 문자열도 그대로 통과시킨다.
+    if args.calibration_total is not None and not (
+            math.isfinite(args.calibration_total) and args.calibration_total > 0):
+        print(f"--calibration-total은 유한 양수여야 합니다: {args.calibration_total}",
+              file=sys.stderr)
         return 2
     # REQ-015: 입력 경로 부재 → exit 2 + 어느 경로가 왜 실패했는지.
     for label, p in (("--db", args.db), ("--ledger", args.ledger)):
@@ -104,6 +151,11 @@ def main(argv=None) -> int:
     # 통과했고 프로파일 [paths] kirocrew_usage도 병합 대상에서 뺐으므로, 여기
     # 도달 시점엔 args.no_kirocrew만 보면 된다.
     kirocrew_block = None
+    # kcal REQ-003/010④: 하이브리드 캘리브레이션이 조인할 원장 레코드(전체
+    # provider, 무가공) — None은 "kirocrew 소스 자체가 없다"(자동 탐지 열거
+    # 실패의 "무해 미발동"과 동일 취급), 빈 리스트는 "소스는 있으나 레코드
+    # 0건"(⑤ 슬롯 부재로 걸러진다)로 구분한다.
+    kirocrew_records = None
     if not args.no_kirocrew:
         kc_dir = args.kirocrew_usage
         if kc_dir is not None:
@@ -117,6 +169,7 @@ def main(argv=None) -> int:
                 # 실패할 수 있다 — REQ-005와 동일하게 raw traceback 대신 exit 2 진단.
                 print(f"--kirocrew-usage 경로를 읽을 수 없습니다: {kc_dir} ({e})", file=sys.stderr)
                 return 2
+            kirocrew_records = recs
             kirocrew_block = crew_view.build(recs, nl, ns, kc_dir.resolve(),
                                              auto_detected=False)   # 레코드 0이어도 빈 블록
         else:
@@ -125,14 +178,93 @@ def main(argv=None) -> int:
                 recs, nl, ns = [], 0, 0         # except 경로에서도 바인딩 보장(pyright)
                 try:
                     recs, nl, ns = crew_ledger.load_records(auto_dir)
+                    kirocrew_records = recs
                 except OSError:
                     # 자동 탐지는 kirocrew 미사용자에게 무해해야 한다(REQ-007) —
                     # 권한 등으로 열거가 실패해도 명시 경로처럼 exit 2로 막지 않고
-                    # 조용히 미발동(부재와 동일 취급)한다.
+                    # 조용히 미발동(부재와 동일 취급)한다. kirocrew_records도 None
+                    # 그대로 두어 캘리브레이션에서도 "소스 부재"로 일관 취급한다.
                     recs = []
                 if recs:                       # 유효 레코드 ≥1 게이트 (REQ-006)
                     kirocrew_block = crew_view.build(recs, nl, ns, auto_dir.resolve(),
                                                      auto_detected=True)
+
+    # kcal REQ-003/004/005/007/009/010: kiro 하이브리드 캘리브레이션 — 병합 후
+    # 의미 검사(④⑤⑥) → 조인 → 분류 → 계산. --acp-sessions 미지정이면 전부
+    # 건너뛰어 calib_view=None(하위호환 byte 동일, REQ-011).
+    calib_view = None
+    if args.acp_sessions is not None:
+        # ⑥ acp_sessions 경로 부재·비디렉터리·열거 불가.
+        if not args.acp_sessions.is_dir():
+            print(f"--acp-sessions 경로가 디렉터리가 아닙니다: {args.acp_sessions}",
+                  file=sys.stderr)
+            return 2
+        try:
+            next(args.acp_sessions.iterdir(), None)
+        except OSError as e:
+            print(f"--acp-sessions 경로를 읽을 수 없습니다: {args.acp_sessions} ({e})",
+                  file=sys.stderr)
+            return 2
+        # ④ kirocrew 소스 부재.
+        if kirocrew_records is None:
+            print("kiro 하이브리드 캘리브레이션 활성화 실패 — kirocrew 사용량 로그"
+                  " 소스가 없습니다(--kirocrew-usage 지정 또는 자동 탐지 대상이"
+                  " 필요합니다)", file=sys.stderr)
+            return 2
+        # ⑤ 슬롯 부재 — 원장에 존재하는 슬롯 목록과 함께.
+        existing_slots = sorted({r.get("slot") for r in kirocrew_records if r.get("slot")})
+        if args.slot not in existing_slots:
+            print(f"슬롯 '{args.slot}' 이 kirocrew 원장에 없습니다 — 존재하는 슬롯: "
+                  f"{existing_slots}", file=sys.stderr)
+            return 2
+        # REQ-003 C-18: slot==--slot AND provider=="acp"만 남긴다(claude_code/
+        # bedrock 혼재 시 조인 수·크레딧 오염 방지) — ts 오름차순.
+        try:
+            acp_records = sorted(
+                (r for r in kirocrew_records
+                 if r.get("slot") == args.slot and r.get("provider") == "acp"),
+                key=lambda r: calibration.parse_record_ts(r.get("ts")))
+        except calibration.CalibrationError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+
+        try:
+            if args.acp_session is not None:
+                session = acp_sessions.load_session(args.acp_sessions, args.acp_session)
+                n_skipped_meta = 0
+            else:
+                metas, n_skipped_meta = acp_sessions.list_sessions(args.acp_sessions)
+                session, _meta, _diag = calibration.auto_match(
+                    metas, args.acp_sessions, acp_records)
+            joined = calibration.join_explicit(session, acp_records)
+        except (acp_sessions.AcpSessionError, calibration.CalibrationError) as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        except OSError as e:
+            print(f"--acp-sessions 경로를 읽을 수 없습니다: {args.acp_sessions} ({e})",
+                  file=sys.stderr)
+            return 2
+
+        seg = profile.segmentation if profile is not None else domain.Segmentation()
+        marker_re = profile.marker_re if profile is not None else domain.DEFAULT_MARKER_RE
+        stage_schema_for_calib = (profile.stage_schema if profile is not None
+                                  else domain.DEFAULT_STAGE_SCHEMA)
+        marker_set = None
+        if seg.acp_marker_set is not None:
+            ms_dict = profile.marker_sets if profile is not None else domain.DEFAULT_MARKER_SETS
+            marker_set = ms_dict.get(seg.acp_marker_set)
+
+        try:
+            classified = calibration.classify_turns(joined, marker_re, marker_set,
+                                                     stage_schema_for_calib)
+            calib_view = calibration.build_view(
+                classified, args.calibration_total, session.session_id, args.slot,
+                {"n_skipped_lines": session.n_skipped_lines,
+                 "n_unknown_kind": session.n_unknown_kind,
+                 "n_skipped_meta": n_skipped_meta})
+        except calibration.CalibrationError as e:
+            print(str(e), file=sys.stderr)
+            return 2
 
     try:
         rows = load_ledger(args.ledger)
@@ -257,12 +389,17 @@ def main(argv=None) -> int:
     # 여기서도 명시해 리포트 헤더(report.build)와 stats.json이 같은 값을 본다.
     seg = profile.segmentation if profile is not None else domain.Segmentation()
     segmentation = {"mode": seg.mode, "attribution": seg.attribution}
+    # kcal REQ-009: stats.json에는 트리밍된 블록만 싣는다(렌더 전용 필드 제외) —
+    # 리포트 렌더(report.build)는 calib_view(전체 반환값)를 별도로 받는다.
+    kiro_calibration_block = (calibration.to_json_block(calib_view)
+                              if calib_view is not None else None)
     stats = stats_json.build(dataset={"db": str(args.db), "ledger": str(args.ledger)},
                              billing=billing, ledger_v=lv, marker_v=mv,
                              warnings=warnings, limits=limits, approx=av,
-                             segmentation=segmentation, kirocrew=kirocrew_block)
+                             segmentation=segmentation, kirocrew=kirocrew_block,
+                             kiro_calibration=kiro_calibration_block)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(report.build(stats, profile=profile))
+    args.out.write_text(report.build(stats, profile=profile, kiro_calibration=calib_view))
     print(f"written: {args.out}")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
