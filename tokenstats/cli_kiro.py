@@ -212,7 +212,7 @@ def main(argv=None) -> int:
                   " 필요합니다)", file=sys.stderr)
             return 2
         # ⑤ 슬롯 부재 — 원장에 존재하는 슬롯 목록과 함께.
-        existing_slots = sorted({r.get("slot") for r in kirocrew_records if r.get("slot")})
+        existing_slots = sorted({slot for r in kirocrew_records if (slot := r.get("slot"))})
         if args.slot not in existing_slots:
             print(f"슬롯 '{args.slot}' 이 kirocrew 원장에 없습니다 — 존재하는 슬롯: "
                   f"{existing_slots}", file=sys.stderr)
