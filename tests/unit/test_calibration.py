@@ -196,14 +196,17 @@ def test_kcal_req004_auto_match_all_candidates_broken_zero_candidates(monkeypatc
     """전 후보가 AcpSessionError로 파손된 경우도 0건 경로다 — exit 2 사유에
     '파손' 리터럴 + 각 세션 id가 나열된다(Task 2 품질 리뷰 반영: 커버리지 갭 —
     기존 zero_candidates 테스트는 턴 수 불일치/시간 불겹침만 섞였고, '전부
-    파손'만인 경로는 미검증이었다)."""
+    파손'만인 경로는 미검증이었다). mock 예외 메시지에는 sid를 넣지 않는다 —
+    넣으면 "broken-a"/"broken-b" 어서션이 예외 메시지 자체로도 충족돼(자기충족)
+    나열이 프로덕션 `_format_meta`에서 실제로 나오는지를 검증하지 못한다(리뷰
+    fix wave 반영: 실증됨 — _format_meta를 무력화해도 이 mock으로는 통과했다)."""
     metas = [_meta("broken-a", created_at=_T0, updated_at=_T0 + timedelta(minutes=20)),
              _meta("broken-b", created_at=_T0, updated_at=_T0 + timedelta(minutes=20))]
     records = [_record(ts="2026-08-01T19:00:00+09:00"),
               _record(ts="2026-08-01T19:10:00+09:00")]
 
-    def _load(_dir, sid):
-        raise AcpSessionError(f"세션 파일 없음: {sid}")
+    def _load(_dir, _sid):
+        raise AcpSessionError("세션 파일 없음")
 
     monkeypatch.setattr(cal, "load_session", _load)
 

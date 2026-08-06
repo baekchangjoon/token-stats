@@ -359,8 +359,11 @@ acp_marker_set = "nope"
 def test_kcal_req006_profile_validates_non_string_acp_marker_set(tmp_path):
     """acp_marker_set이 문자열이 아니면(예: 정수) profile.py 로드 시 정직하게
     실패한다 — [marker_sets]에 없는 이름과는 별개의 타입 검증 경로다(Task 2
-    품질 리뷰 반영: 커버리지 갭)."""
-    with pytest.raises(ProfileError, match="acp_marker_set"):
+    품질 리뷰 반영: 커버리지 갭). match는 타입 검증 분기 고유 문면("문자열이어야")
+    으로 좁힌다 — "acp_marker_set"만으로는 존재 검증 분기(미정의 셋) 메시지도
+    매칭돼 isinstance 분기를 삭제해도 통과하는 자기충족 테스트가 된다(리뷰
+    fix wave 반영: 실증됨)."""
+    with pytest.raises(ProfileError, match="문자열이어야"):
         _load(tmp_path, """
 [segmentation]
 acp_marker_set = 123
